@@ -18,7 +18,7 @@ just deps
 cargo run --locked -- --help
 ```
 
-`scripts/check.sh` is the same health pipeline used by CI. It tests the CLI and authority primitives, checks compile-time API boundaries, and runs formatting and lints. `just deps` checks licenses/dependency sources and the RustSec advisory database. Missing test categories return nonzero; they are not passing security tests. See [verification](docs/verification.md) and [bootstrap evidence](docs/bootstrap-evidence.md).
+`scripts/check.sh` runs the Rust checks used by CI: CLI and authority tests, compile-time API boundaries, formatting, Clippy and documentation builds. CI also checks workflows, shell scripts, Markdown and configuration files, runs debug/release tests on Linux, macOS and Windows, and verifies Linux artifact packaging. Successful main builds retain development artifacts in GitHub Actions. `just deps` checks licenses/dependency sources and the RustSec advisory database. Missing test categories return nonzero; they are not passing security tests. See [verification](docs/verification.md) and [bootstrap evidence](docs/bootstrap-evidence.md).
 
 Start a fresh issue-worker context by reading [AGENTS.md](AGENTS.md) and [.agent/NEXT.md](.agent/NEXT.md). Tickets, status, milestones and dependencies live only in [GitHub Issues](https://github.com/NehharShah/soverign-deployment-stack/issues). Start with [#8](https://github.com/NehharShah/soverign-deployment-stack/issues/8); roadmap IDs in design documents correspond to the bracketed identifiers in GitHub issue titles.
 
