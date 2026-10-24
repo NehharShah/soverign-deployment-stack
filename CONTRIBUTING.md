@@ -10,7 +10,7 @@ Inspect code/tests, invariants, ADRs and uncertain upstream APIs before editing.
 
 ## Commands
 
-`./scripts/setup.sh` installs pinned toolchain/helpers. `just check` runs formatting, Clippy, unit and CLI integration tests. `just deps` runs cargo-deny and cargo-audit. CI uses these same script entry points. `just fmt` writes formatting; `just lint`, `just test`, `just test-unit`, `just test-integration` are narrower checks. `just test-kvm`, `just test-security`, `just demo`, and `just benchmark` currently exit 2 with the blocking issue, rather than printing a fake success. Test taxonomy and planned harnesses are in docs/verification.md.
+`./scripts/setup.sh` installs pinned toolchain/helpers. `just check` runs formatting, Clippy, workspace tests, doctests and documentation builds. `just deps` runs cargo-deny and cargo-audit. CI uses the same Cargo commands and dependency script. On Linux x86_64, run `just setup-ci` then `just lint-repository` for workflow, shell, Markdown and configuration checks; Python 3.11 or newer is required. `just package` builds and smoke-tests the Linux development artifact. `just fmt` writes formatting; `just lint`, `just test`, `just test-unit`, `just test-integration` are narrower checks. `just test-kvm`, `just test-security`, `just demo`, and `just benchmark` currently exit 2 with the blocking issue, rather than printing a fake success. CI triggers, build delivery, test taxonomy and planned harnesses are in [docs/verification.md](docs/verification.md).
 
 ## Design and security
 
