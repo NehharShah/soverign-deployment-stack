@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
 
-//! Data types for explicit authority declarations.
+//! Data types for explicit authority declarations and scoped evidence claims.
 //!
 //! Constructing these types does not establish workload identity, authorize an
-//! operation, or provide evidence of enforcement. Policy evaluation and runtime
-//! enforcement are separate work.
+//! operation, or authenticate evidence of enforcement. Policy evaluation, evidence
+//! verification and runtime enforcement are separate work.
 
 pub mod authority;
+pub mod evidence;

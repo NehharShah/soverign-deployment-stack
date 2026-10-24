@@ -9,7 +9,7 @@ edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
 publish = false
-description = "Authority declaration types and bootstrap CLI for Sovereign"
+description = "Authority declarations, scoped evidence metadata and bootstrap CLI for Sovereign"
 
 [lints.rust]
 unsafe_code = "forbid"

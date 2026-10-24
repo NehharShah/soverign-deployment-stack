@@ -3,8 +3,8 @@
 | Category | Current command | Bootstrap meaning |
 |---|---|---|
 | UNIT | `just test-unit` | CLI argument parsing; 2 tests |
-| INTEGRATION | `just test-integration` | CLI processes plus authority primitives; 15 tests on Unix (14 on other platforms) |
-| API BOUNDARIES | `cargo test --locked --workspace --doc` | 4 compile-fail checks: distinct types, private fields, positive limits and no assurance ranking |
+| INTEGRATION | `just test-integration` | CLI processes, authority primitives and scoped evidence; 27 tests on Unix (26 on other platforms) |
+| API BOUNDARIES | `cargo test --locked --workspace --doc` | 10 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope and no assurance ordering/boolean conversion |
 | DEPENDENCIES | `just deps` | cargo-deny source/license/bans and RustSec scan; not runtime security |
 | KVM | `just test-kvm` | Intentionally exits 2 until issue 010; KVM unavailable here |
 | SECURITY / ATTACK | `just test-security` | Intentionally exits 2 until actual issue 018 suite exists |
@@ -29,6 +29,6 @@ The stable `CI checks` status fails when any required job fails, is skipped or i
 
 Both workflows use read-only repository tokens, pinned action commits and hosted runners without deployment credentials. They do not publish a GitHub Release, deploy infrastructure or grant runtime authority (INV-007, INV-014; ADR-0005). The real release gates remain unmet. Artifact checksums detect corruption; they do not provide signing, provenance or production approval. A future deployment workflow needs an implemented target and separately approved authority.
 
-`cargo test --locked --workspace --test issue_008 -- --nocapture` runs the authority primitive acceptance tests. Future commands such as `python3 tests/kvm/issue_018.py` name required deliverables that do not exist yet. Their absence must fail. Record executed test counts; passing an empty filter is not evidence. Explicitly distinguish pass, fail, expected-failure assertions, skipped, disabled and unrun tests.
+`cargo test --locked --workspace --test issue_008 -- --nocapture` runs the authority primitive acceptance tests. `cargo test --locked --workspace --test issue_009 -- --nocapture` runs the scoped claim/evidence acceptance tests. These validate metadata structure and API boundaries, not the truth of a claim or referenced evidence. Future commands such as `python3 tests/kvm/issue_018.py` name required deliverables that do not exist yet. Their absence must fail. Record executed test counts; passing an empty filter is not evidence. Explicitly distinguish pass, fail, expected-failure assertions, skipped, disabled and unrun tests.
 
 KVM CI must be separately provisioned; no untrusted pull request may run with production secrets or unrestricted self-hosted-runner authority. Do not add a fake KVM workflow on the generic hosted runner. Local policy work remains possible without Linux/KVM. Product runtime benchmarks are absent, not zero.
