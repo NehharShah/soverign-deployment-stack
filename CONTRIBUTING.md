@@ -2,7 +2,7 @@
 
 ## One issue per implementation context
 
-Read AGENTS.md and `.agent/NEXT.md`. Confirm the issue is open and explicit blockers closed. Plan narrowly, implement only its scope, update evidence and close/block it, then STOP. Bootstrap is a one-time orchestration exception; it must not continue into runtime implementation. Issues 008 and 009 are intentionally not implemented in the bootstrap.
+Read AGENTS.md and `.agent/NEXT.md`. Confirm the issue is open and explicit blockers closed. Fetch main, create a fresh branch from the updated origin/main, plan narrowly and implement only the issue scope. Push that branch and open a PR targeting main with `Closes #<issue>`. Leave the issue open and stop for the user's PR review. After user approval, squash-merge; then close the issue, update NEXT and fetch the new main before creating the next issue branch. Never push implementation directly to main, reuse the previous issue branch or begin another issue before the current PR is merged. Bootstrap is a one-time orchestration exception; it must not continue into runtime implementation. The original bootstrap did not implement issues 008 or 009.
 
 ## Search and test first
 
