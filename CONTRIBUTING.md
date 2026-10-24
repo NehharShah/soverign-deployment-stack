@@ -2,7 +2,7 @@
 
 ## One issue per implementation context
 
-Read AGENTS.md and `.agent/NEXT.md`. Confirm the issue is open and explicit blockers closed. Plan narrowly, implement only its scope, update evidence and close/block it, then STOP. Bootstrap is a one-time orchestration exception; it must not continue into runtime implementation. Issues 008 and 009 are intentionally not implemented in the bootstrap.
+Read AGENTS.md and `.agent/NEXT.md`. Confirm the issue is open and explicit blockers closed. Fetch main, create a fresh branch from the updated origin/main, plan narrowly and implement only the issue scope. Push that branch and open a PR targeting main with `Closes #<issue>`. Leave the issue open and stop for the user's PR review. After user approval, squash-merge; then close the issue, update NEXT and fetch the new main before creating the next issue branch. Never push implementation directly to main, reuse the previous issue branch or begin another issue before the current PR is merged. Bootstrap is a one-time orchestration exception; it must not continue into runtime implementation. The original bootstrap did not implement issues 008 or 009.
 
 ## Search and test first
 
@@ -10,7 +10,7 @@ Inspect code/tests, invariants, ADRs and uncertain upstream APIs before editing.
 
 ## Commands
 
-`./scripts/setup.sh` installs pinned toolchain/helpers. `just check` runs formatting, Clippy, unit and CLI integration tests. `just deps` runs cargo-deny and cargo-audit. CI uses these same script entry points. `just fmt` writes formatting; `just lint`, `just test`, `just test-unit`, `just test-integration` are narrower checks. `just test-kvm`, `just test-security`, `just demo`, and `just benchmark` currently exit 2 with the blocking issue, rather than printing a fake success. Test taxonomy and planned harnesses are in docs/verification.md.
+`./scripts/setup.sh` installs pinned toolchain/helpers. `just check` runs formatting, Clippy, workspace tests, doctests and documentation builds. `just deps` runs cargo-deny and cargo-audit. CI uses the same Cargo commands and dependency script. On Linux x86_64, run `just setup-ci` then `just lint-repository` for workflow, shell, Markdown and configuration checks; Python 3.11 or newer is required. `just package` builds and smoke-tests the Linux development artifact. `just fmt` writes formatting; `just lint`, `just test`, `just test-unit`, `just test-integration` are narrower checks. `just test-kvm`, `just test-security`, `just demo`, and `just benchmark` currently exit 2 with the blocking issue, rather than printing a fake success. CI triggers, build delivery, test taxonomy and planned harnesses are in [docs/verification.md](docs/verification.md).
 
 ## Design and security
 

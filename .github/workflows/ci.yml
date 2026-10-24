@@ -1,23 +1,109 @@
-name: Repository health
+name: CI
+
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+
 permissions:
   contents: read
+
 concurrency:
-  group: health-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
-  health:
+  rust-lint:
+    name: Rust lint and documentation
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Pinned tools
-        run: ./scripts/setup.sh
-      - name: Format, lint and tests
-        run: ./scripts/check.sh
-      - name: Dependencies and advisories
-        run: ./scripts/dependencies.sh
+      - name: Activate pinned toolchain
+        run: rustup show active-toolchain
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Build API documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --workspace --all-features --no-deps
+
+  repository-lint:
+    name: Workflow, shell, Markdown and configuration lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./scripts/setup-ci.sh
+      - run: ./scripts/lint-repository.sh
+
+  test:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Activate pinned toolchain
+        run: rustup show active-toolchain
+      - run: cargo test --locked --workspace --all-targets --all-features
+      - run: cargo test --locked --workspace --all-features --doc
+      - name: Test optimized builds
+        run: cargo test --locked --workspace --all-targets --all-features --release
+
+  dependencies:
+    name: Dependency licenses, sources and advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INSTALL_ROOT: ${{ github.workspace }}/.local/rust-tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache pinned helper binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/rust-tools
+          key: rust-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup.sh', 'rust-toolchain.toml') }}
+      - name: Activate helpers
+        run: echo "$CARGO_INSTALL_ROOT/bin" >> "$GITHUB_PATH"
+      - run: ./scripts/setup.sh
+      - run: ./scripts/dependencies.sh
+
+  delivery:
+    name: Verify delivery
+    needs: [rust-lint, repository-lint, test, dependencies]
+    uses: ./.github/workflows/cd.yml
+
+  checks:
+    name: CI checks
+    if: ${{ always() }}
+    needs: [rust-lint, repository-lint, test, dependencies, delivery]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every check to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          results = json.loads(os.environ['RESULTS'])
+          failed = [name for name, job in results.items() if job['result'] != 'success']
+          if failed:
+              raise SystemExit('Failed, skipped or cancelled checks: ' + ', '.join(failed))
+          PY

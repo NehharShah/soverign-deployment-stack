@@ -2,7 +2,7 @@
 
 Sovereign is an open-source deployment research project built around a hostile-workload assumption: an application and its entire guest OS may be compromised. The proposed system gives applications narrowly declared external authority through host-enforced gateways. Its purpose is to make the authority inherited after compromise explicit and testable.
 
-**Status: bootstrap only.** There is no deployment runtime, sandbox, connector, manifest language or `prove` command yet. The CLI supports help and version only. Nothing in this repository currently contains RCE. Read the [MODIFY research verdict](docs/research/landscape.md#verdict) before implementing anything.
+**Status: early foundation.** The Rust library provides validated authority declaration types; see [`sovereign::authority`](src/authority.rs). There is no deployment runtime, sandbox, connector, manifest language or `prove` command yet. The CLI supports help and version only. Nothing in this repository currently contains RCE. Read the [MODIFY research verdict](docs/research/landscape.md#verdict) before implementing anything.
 
 The candidate V0 is Firecracker + immutable Linux guest + no general external NIC + vsock + a trusted host gateway. Existing brokers/policy engines should be composed where practical. Unikernels and alternative runtimes are optional research. Allowed operations remain available to an attacker; neither credentials outside the guest nor a VM makes application logic trustworthy.
 
@@ -18,7 +18,7 @@ just deps
 cargo run --locked -- --help
 ```
 
-`scripts/check.sh` is the same health pipeline used by CI. It tests the CLI and checks formatting and lints. `just deps` checks licenses/dependency sources and the RustSec advisory database. Missing test categories return nonzero; they are not passing security tests. See [verification](docs/verification.md) and [bootstrap evidence](docs/bootstrap-evidence.md).
+`scripts/check.sh` runs the Rust checks used by CI: CLI and authority tests, compile-time API boundaries, formatting, Clippy and documentation builds. CI also checks workflows, shell scripts, Markdown and configuration files, runs debug/release tests on Linux, macOS and Windows, and verifies Linux artifact packaging. Successful main builds retain development artifacts in GitHub Actions. `just deps` checks licenses/dependency sources and the RustSec advisory database. Missing test categories return nonzero; they are not passing security tests. See [verification](docs/verification.md) and [bootstrap evidence](docs/bootstrap-evidence.md).
 
 Start a fresh issue-worker context by reading [AGENTS.md](AGENTS.md) and [.agent/NEXT.md](.agent/NEXT.md). Tickets, status, milestones and dependencies live only in [GitHub Issues](https://github.com/NehharShah/soverign-deployment-stack/issues). Start with [#8](https://github.com/NehharShah/soverign-deployment-stack/issues/8); roadmap IDs in design documents correspond to the bracketed identifiers in GitHub issue titles.
 

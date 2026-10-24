@@ -6,7 +6,7 @@ Read the founding brief's scope, inspect repository/host/access, research collis
 
 ## Issue worker (fresh context)
 
-Read AGENTS.md → NEXT → active issue → invariants → ADRs → code/tests. Verify open status and all blockers. Search, plan narrowly, create meaningful failing tests, implement only scope, run targeted/negative/full relevant checks, inspect diff, adversarially self-review, update docs/evidence, request fresh review for high/critical risk, close or block issue, update NEXT and STOP. Do not move on to the next issue.
+Read AGENTS.md → NEXT → active issue → invariants → ADRs → code/tests. Verify open status and all blockers. Fetch main and create a fresh issue branch from the updated origin/main. Search, plan narrowly, create meaningful failing tests, implement only scope, run targeted/negative/full relevant checks, inspect diff, adversarially self-review, update docs/evidence, request fresh review for high/critical risk, push the branch and open a PR against main with a closing issue reference, then STOP for user review. Keep the issue open and NEXT unchanged while review is pending. After user approval, squash-merge; only then update NEXT and begin another issue from a fresh branch based on the new main. If blocked, record the blocker and stop. Never push implementation directly to main.
 
 ## Adversarial reviewer (fresh context)
 

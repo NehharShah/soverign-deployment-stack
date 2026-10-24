@@ -14,12 +14,22 @@ lint:
 
 test:
     cargo test --locked --workspace --all-targets --all-features
+    cargo test --locked --workspace --all-features --doc
+
+setup-ci:
+    ./scripts/setup-ci.sh
+
+lint-repository:
+    ./scripts/lint-repository.sh
+
+package:
+    ./scripts/package.sh
 
 test-unit:
     cargo test --locked --bin sovereign
 
 test-integration:
-    cargo test --locked --test cli
+    cargo test --locked --test cli --test issue_008
 
 test-kvm:
     ./scripts/unavailable.sh KVM 010

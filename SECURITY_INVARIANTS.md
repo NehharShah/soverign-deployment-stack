@@ -189,7 +189,6 @@ They MUST NOT define the core security model.
 
 ---
 
-
 ## Evidence vocabulary
 
 These are orthogonal claim states, not increasing assurance scores. Reports may contain more than one state with separate evidence and scope.

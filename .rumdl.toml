@@ -1,0 +1,10 @@
+[global]
+# Design documents contain long prose, URLs and comparison tables.
+disable = ["MD013"]
+exclude = ["target", ".local"]
+respect-gitignore = true
+
+[per-file-ignores]
+# GitHub supplies the page title for issue and pull request forms.
+".github/ISSUE_TEMPLATE/*.md" = ["MD041"]
+".github/pull_request_template.md" = ["MD041"]
