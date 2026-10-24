@@ -1,0 +1,1243 @@
+[
+  {
+    "id": "srt",
+    "url": "https://raw.githubusercontent.com/anthropic-experimental/sandbox-runtime/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/anthropic-experimental/sandbox-runtime/main/README.md",
+    "bytes": 156873,
+    "sha256": "abe47f5fdb2e9e68beefe8da95730b735111492a235b70fd131d7da9c4a25748",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "srt-package",
+    "url": "https://raw.githubusercontent.com/anthropic-experimental/sandbox-runtime/main/package.json",
+    "resolved_url": "https://raw.githubusercontent.com/anthropic-experimental/sandbox-runtime/main/package.json",
+    "bytes": 2898,
+    "sha256": "1e88127d62f06db6810703f66716ba6e5373ccc77cc3b99f1af73939814337a1",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "srt-issues",
+    "url": "https://github.com/anthropic-experimental/sandbox-runtime/issues",
+    "resolved_url": "https://github.com/anthropics/sandbox-runtime/issues",
+    "bytes": 341570,
+    "sha256": "a0c805f166192b847d40e58bd529d3880cad9d0c3257c30c32a6e9368ffc986d",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "sandlock",
+    "url": "https://raw.githubusercontent.com/multikernel/sandlock/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/multikernel/sandlock/main/README.md",
+    "bytes": 8199,
+    "sha256": "79aa2573db90d513bb6e912e518621e0f6642d8ce30962126bd7251a0e26e2f4",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "bubblewrap",
+    "url": "https://raw.githubusercontent.com/containers/bubblewrap/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/containers/bubblewrap/main/README.md",
+    "bytes": 10687,
+    "sha256": "0c1dc12c6d94017c45e220fc0e5b679f24c0f09494bdd4bc7157d8abcd75c001",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "namespaces",
+    "url": "https://man7.org/linux/man-pages/man7/namespaces.7.html",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "seccomp",
+    "url": "https://raw.githubusercontent.com/torvalds/linux/master/Documentation/userspace-api/seccomp_filter.rst",
+    "resolved_url": "https://raw.githubusercontent.com/torvalds/linux/master/Documentation/userspace-api/seccomp_filter.rst",
+    "bytes": 18940,
+    "sha256": "e6a51e176e594b5635bf5375e886cd64ee203ad4cd63ffc576249ce9f0c0b83d",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "landlock",
+    "url": "https://raw.githubusercontent.com/torvalds/linux/master/Documentation/userspace-api/landlock.rst",
+    "resolved_url": "https://raw.githubusercontent.com/torvalds/linux/master/Documentation/userspace-api/landlock.rst",
+    "bytes": 50316,
+    "sha256": "ca7a0fd2e137ec399f3094d5f01a1f0a37abe3fffa4ac433b60e5c17c5081738",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "capsicum",
+    "url": "https://www.cl.cam.ac.uk/research/security/capsicum/papers/2010usenix-security-capsicum-website.pdf",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "gvisor",
+    "url": "https://gvisor.dev/docs/architecture_guide/security/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "workers",
+    "url": "https://developers.cloudflare.com/workers/reference/security-model/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "v8",
+    "url": "https://v8.dev/blog/sandbox",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "firecracker",
+    "url": "https://raw.githubusercontent.com/firecracker-microvm/firecracker/main/docs/design.md",
+    "resolved_url": "https://raw.githubusercontent.com/firecracker-microvm/firecracker/main/docs/design.md",
+    "bytes": 9988,
+    "sha256": "58cde9cfa1e9cf7a87b687ead69bed5fd7542b331ac45de18e91059d29b6ace6",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "firecracker-vsock",
+    "url": "https://raw.githubusercontent.com/firecracker-microvm/firecracker/main/docs/vsock.md",
+    "resolved_url": "https://raw.githubusercontent.com/firecracker-microvm/firecracker/main/docs/vsock.md",
+    "bytes": 8144,
+    "sha256": "ff7df567fa9aee1cb373e617ec95c858b66282c9d83303a4d91fe0dd290b3708",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "firecracker-prod",
+    "url": "https://raw.githubusercontent.com/firecracker-microvm/firecracker/main/docs/prod-host-setup.md",
+    "resolved_url": "https://raw.githubusercontent.com/firecracker-microvm/firecracker/main/docs/prod-host-setup.md",
+    "bytes": 21548,
+    "sha256": "19cf9cf9965fb4fdd36c0f55ceb7165e06efd8601629e956827069d9f1a3de16",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "rust-vmm",
+    "url": "https://raw.githubusercontent.com/rust-vmm/community/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/rust-vmm/community/main/README.md",
+    "bytes": 16283,
+    "sha256": "dddec5885880b4cd6ba0f24594d778210cb70cce123d495515854f066a750c0d",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "cloud-hypervisor",
+    "url": "https://raw.githubusercontent.com/cloud-hypervisor/cloud-hypervisor/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/cloud-hypervisor/cloud-hypervisor/main/README.md",
+    "bytes": 16090,
+    "sha256": "94737d2ee8e08afc78bcf45903cf81afe6a332eaa27bfe9c402f9732bb357af2",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "kata",
+    "url": "https://raw.githubusercontent.com/kata-containers/kata-containers/main/docs/design/architecture/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/kata-containers/kata-containers/main/docs/design/architecture/README.md",
+    "bytes": 19776,
+    "sha256": "5a48c237fb00f97d4a1dbd327c9fcac4d6d350ced41c19d3c1072a105dce657b",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "edera",
+    "url": "https://docs.edera.dev/architecture/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "lambda",
+    "url": "https://docs.aws.amazon.com/whitepapers/latest/security-overview-aws-lambda/lambda-execution-environment.html",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "cloud-run",
+    "url": "https://cloud.google.com/run/docs/container-contract",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "unikraft",
+    "url": "https://raw.githubusercontent.com/unikraft/unikraft/staging/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/unikraft/unikraft/staging/README.md",
+    "bytes": 13986,
+    "sha256": "f61fb1829810fac539faba6a6e1dedefae605d15a40dcb421eb1d3de2b96b122",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "unikraft-cloud",
+    "url": "https://unikraft.org/docs/platform",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "nanos",
+    "url": "https://raw.githubusercontent.com/nanovms/nanos/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/nanovms/nanos/master/README.md",
+    "bytes": 9452,
+    "sha256": "e76d0b16e7bd4aba75ad32feebec42a3e92b3e485b6154f3451d2526d6e0ad49",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "ops",
+    "url": "https://raw.githubusercontent.com/nanovms/ops/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/nanovms/ops/master/README.md",
+    "bytes": 8586,
+    "sha256": "ccb4a50d8aa981636ce15411e8a7da3e85152d4a0015b502eda9ede7e12f094e",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "mirage",
+    "url": "https://raw.githubusercontent.com/mirage/mirage/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/mirage/mirage/main/README.md",
+    "bytes": 2934,
+    "sha256": "b9d8dc252a9b30ab5cc832ef88ffb3656217fb8e025337cfd9affc6b581f484a",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "osv",
+    "url": "https://raw.githubusercontent.com/cloudius-systems/osv/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/cloudius-systems/osv/master/README.md",
+    "bytes": 31067,
+    "sha256": "e3aa1ccd7838ce422b89dcdffb6c805f3eb4451d89f39c344902902500b5e482",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "includeos",
+    "url": "https://raw.githubusercontent.com/includeos/IncludeOS/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/includeos/IncludeOS/main/README.md",
+    "bytes": 9518,
+    "sha256": "1432c676a53b1f8a296a80bb324af84c691439b676b92f56e25ea4cc427cfcc7",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "rumprun",
+    "url": "https://raw.githubusercontent.com/rumpkernel/rumprun/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/rumpkernel/rumprun/master/README.md",
+    "bytes": 2339,
+    "sha256": "b995d14b3d914ae1802509f2fb65a653ec9eeef84cc0e776d7832505737adc6f",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "wasi",
+    "url": "https://raw.githubusercontent.com/WebAssembly/WASI/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/WebAssembly/WASI/main/README.md",
+    "bytes": 1936,
+    "sha256": "8d6c2db209df59fb17fb419724d8fb78530e523c35ef7d398fa36e64a35f46e5",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "wasmtime",
+    "url": "https://raw.githubusercontent.com/bytecodealliance/wasmtime/main/docs/security.md",
+    "resolved_url": "https://raw.githubusercontent.com/bytecodealliance/wasmtime/main/docs/security.md",
+    "bytes": 7241,
+    "sha256": "7871ae2e549efd89e463fa11afc391917a617e9c939f1304fc2d03f42aa178bb",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "component",
+    "url": "https://raw.githubusercontent.com/WebAssembly/component-model/main/design/mvp/Explainer.md",
+    "resolved_url": "https://raw.githubusercontent.com/WebAssembly/component-model/main/design/mvp/Explainer.md",
+    "bytes": 170256,
+    "sha256": "848e0e1f43d7d005029d501a63266f21e01a157c7de0d8eee46f39b4f76a07f1",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "wasmcloud",
+    "url": "https://raw.githubusercontent.com/wasmCloud/wasmCloud/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/wasmCloud/wasmCloud/main/README.md",
+    "bytes": 13068,
+    "sha256": "f219ea8e5728c62099a219479b2030177fa36cd207219cc073e703b18f6abd30",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "sel4",
+    "url": "https://docs.sel4.systems/projects/sel4/design.html",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "capdl",
+    "url": "https://raw.githubusercontent.com/seL4/capdl/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/seL4/capdl/master/README.md",
+    "bytes": 668,
+    "sha256": "7f883d53600004cb5b993fef5fb713e078ab761817c359e8ffb3e765dc83c7f2",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "cheri",
+    "url": "https://www.cl.cam.ac.uk/research/security/ctsrd/cheri/cheri-faq.html",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "spiffe",
+    "url": "https://raw.githubusercontent.com/spiffe/spiffe/main/standards/SPIFFE-ID.md",
+    "resolved_url": "https://raw.githubusercontent.com/spiffe/spiffe/main/standards/SPIFFE-ID.md",
+    "bytes": 21044,
+    "sha256": "7b6b4f2fe6dc4866faa8846481ae3493b2482b82fe1ba31840169a1cad16938e",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "spire",
+    "url": "https://raw.githubusercontent.com/spiffe/spire/main/doc/spire_agent.md",
+    "resolved_url": "https://raw.githubusercontent.com/spiffe/spire/main/doc/spire_agent.md",
+    "bytes": 71270,
+    "sha256": "4cc5fa8820d8bbc231dc079418ec5a64f6147be90d77922213c8659899d394a4",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "spiffe-federation",
+    "url": "https://raw.githubusercontent.com/spiffe/spiffe/main/standards/SPIFFE_Federation.md",
+    "resolved_url": "https://raw.githubusercontent.com/spiffe/spiffe/main/standards/SPIFFE_Federation.md",
+    "bytes": 44045,
+    "sha256": "fb287faffdf75fd1fe65bd192a319eea8fd4c8c02313cf47d21a937b3ebd4ee1",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "vault",
+    "url": "https://developer.hashicorp.com/vault/docs/secrets/databases",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "secretless",
+    "url": "https://raw.githubusercontent.com/cyberark/secretless-broker/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/cyberark/secretless-broker/master/README.md",
+    "bytes": 18795,
+    "sha256": "cfcd051aad81004890f22ea8018db254d0f22ee375f8aeef1b8f8534654a9bb4",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "aws-federation",
+    "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_oidc.html",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "gcp-identity",
+    "url": "https://cloud.google.com/iam/docs/workload-identity-federation",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "azure-identity",
+    "url": "https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "oci-image",
+    "url": "https://raw.githubusercontent.com/opencontainers/image-spec/main/spec.md",
+    "resolved_url": "https://raw.githubusercontent.com/opencontainers/image-spec/main/spec.md",
+    "bytes": 4247,
+    "sha256": "d0aceadacc2c2950a25743c3599d62639bb6b1884e44c98f6e026d72b2370c69",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "oci-distribution",
+    "url": "https://raw.githubusercontent.com/opencontainers/distribution-spec/main/spec.md",
+    "resolved_url": "https://raw.githubusercontent.com/opencontainers/distribution-spec/main/spec.md",
+    "bytes": 54228,
+    "sha256": "424901daf1487a0921b3dcb09c1541b2c7dc6109c7782507e3f197a9a40d5d22",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "buildkit",
+    "url": "https://raw.githubusercontent.com/moby/buildkit/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/moby/buildkit/master/README.md",
+    "bytes": 42751,
+    "sha256": "27e68c2596285a2a5c757a6942d84ed1a6121ecc576ab18e989637c5d21a8a1c",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "slsa",
+    "url": "https://slsa.dev/spec/v1.1/threats-overview",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "in-toto",
+    "url": "https://raw.githubusercontent.com/in-toto/docs/master/in-toto-spec.md",
+    "resolved_url": "https://raw.githubusercontent.com/in-toto/docs/master/in-toto-spec.md",
+    "bytes": 93385,
+    "sha256": "dc5cdd7086397efd402262ee966035d9ff0854f777dfa3b925e635c179898340",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "cosign",
+    "url": "https://raw.githubusercontent.com/sigstore/cosign/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/sigstore/cosign/main/README.md",
+    "bytes": 34472,
+    "sha256": "ff167bbc67a9ad2a043bc0581c5f5cfd9701cf826bc8ea15c18d01b496920983",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "tuf",
+    "url": "https://theupdateframework.github.io/specification/latest/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "syft",
+    "url": "https://raw.githubusercontent.com/anchore/syft/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/anchore/syft/main/README.md",
+    "bytes": 6730,
+    "sha256": "b072fd6c75f6ba759933b4f035bb9e263309f535e2128f13e6ed50860c328aef",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "spdx",
+    "url": "https://spdx.github.io/spdx-spec/v2.3/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "cyclonedx",
+    "url": "https://cyclonedx.org/specification/overview/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "stagex",
+    "url": "https://codeberg.org/stagex/stagex/raw/branch/main/README.md",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "chainguard",
+    "url": "https://images.chainguard.dev/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "cedar",
+    "url": "https://raw.githubusercontent.com/cedar-policy/cedar/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/cedar-policy/cedar/main/README.md",
+    "bytes": 7867,
+    "sha256": "cd9ecf82da5ad85febba2059f050592a37b9f87547032f6a5a057eaf93986dbc",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "opa",
+    "url": "https://raw.githubusercontent.com/open-policy-agent/opa/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/open-policy-agent/opa/main/README.md",
+    "bytes": 9132,
+    "sha256": "e69b5027d2200383478d14c61a51f07bfd48a66bce826869448c2329e8ad2103",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "zanzibar",
+    "url": "https://research.google/pubs/zanzibar-googles-consistent-global-authorization-system/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "kubernetes",
+    "url": "https://kubernetes.io/docs/concepts/extend-kubernetes/operator/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "runtimeclass",
+    "url": "https://kubernetes.io/docs/concepts/containers/runtime-class/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "terraform",
+    "url": "https://developer.hashicorp.com/terraform/plugin/framework",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "pulumi",
+    "url": "https://www.pulumi.com/docs/iac/concepts/resources/providers/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "helm",
+    "url": "https://helm.sh/docs/topics/charts/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "argo",
+    "url": "https://argo-cd.readthedocs.io/en/stable/core_concepts/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "flux",
+    "url": "https://fluxcd.io/flux/concepts/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "actions",
+    "url": "https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "gitlab",
+    "url": "https://docs.gitlab.com/ci/yaml/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "buildkite",
+    "url": "https://buildkite.com/docs/pipelines/configure/defining-steps",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "tailscale",
+    "url": "https://tailscale.com/kb/1337/acl-syntax",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "tailscale-operator",
+    "url": "https://tailscale.com/kb/1236/kubernetes-operator",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "headscale",
+    "url": "https://raw.githubusercontent.com/juanfont/headscale/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/juanfont/headscale/main/README.md",
+    "bytes": 6508,
+    "sha256": "475a4074034044c0cdf991cab5ba4eef8954f05474bd711f07b91805635d9d7d",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "wireguard",
+    "url": "https://www.wireguard.com/protocol/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "istio",
+    "url": "https://istio.io/latest/docs/concepts/security/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "otel",
+    "url": "https://raw.githubusercontent.com/open-telemetry/opentelemetry-proto/main/docs/specification.md",
+    "resolved_url": "https://raw.githubusercontent.com/open-telemetry/opentelemetry-proto/main/docs/specification.md",
+    "bytes": 43963,
+    "sha256": "59a8e654a1208abfbbd9aa970a31d270f3c2bb5bb2909f30784a7909be4ee2e7",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "prometheus",
+    "url": "https://prometheus.io/docs/concepts/data_model/",
+    "status": "unavailable",
+    "error": "<urlopen error Tunnel connection failed: 403 Forbidden>",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "verus",
+    "url": "https://raw.githubusercontent.com/verus-lang/verus/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/verus-lang/verus/main/README.md",
+    "bytes": 5826,
+    "sha256": "faa585b7f3463e7a837fbd3364ea3e751b207fa141268d60fa011515d20a99ba",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "kani",
+    "url": "https://raw.githubusercontent.com/model-checking/kani/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/model-checking/kani/main/README.md",
+    "bytes": 4788,
+    "sha256": "6e4a517a521ed4eb648f4f47176e7d2d6f242144dd4b6028832e3cbdd7e19fa8",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "tlaplus",
+    "url": "https://raw.githubusercontent.com/tlaplus/tlaplus/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/tlaplus/tlaplus/master/README.md",
+    "bytes": 3292,
+    "sha256": "2fcff2a8593f874cb48773c1c50538b0e624359473175bfb7eb2df1916b88cc4",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "loom",
+    "url": "https://raw.githubusercontent.com/tokio-rs/loom/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/tokio-rs/loom/master/README.md",
+    "bytes": 3018,
+    "sha256": "1c0d0db3f1332c7a9591928d618b5ab35a7196f641c6da966b78753377e64a74",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "proptest",
+    "url": "https://raw.githubusercontent.com/proptest-rs/proptest/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/proptest-rs/proptest/main/README.md",
+    "bytes": 18,
+    "sha256": "6fa2a627e0633d9ea745b929e4c5a582e044518aefca390d31f52d1424b33f1f",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "fuzz",
+    "url": "https://raw.githubusercontent.com/rust-fuzz/cargo-fuzz/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/rust-fuzz/cargo-fuzz/master/README.md",
+    "bytes": 2115,
+    "sha256": "1d45dc2041a4166e8b8156b5cff8e92b940b9d66ac2402dc007262895e9b9eea",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "namespaces",
+    "url": "https://raw.githubusercontent.com/mkerrisk/man-pages/master/man7/namespaces.7",
+    "resolved_url": "https://raw.githubusercontent.com/mkerrisk/man-pages/master/man7/namespaces.7",
+    "bytes": 13945,
+    "sha256": "d93abbdcc0aea1c58b3091d7a852319f5f6fe6255d95e0968835e638e7e33c7d",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "capsicum",
+    "url": "https://raw.githubusercontent.com/freebsd/freebsd-src/main/share/man/man4/capsicum.4",
+    "resolved_url": "https://raw.githubusercontent.com/freebsd/freebsd-src/main/share/man/man4/capsicum.4",
+    "bytes": 6429,
+    "sha256": "fd854599a5436fe519ef37647627583d18d1bc8f45586b60627667c84d2b8575",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "gvisor",
+    "url": "https://raw.githubusercontent.com/google/gvisor/master/website/architecture_guide/security.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "workers",
+    "url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/production/src/content/docs/workers/reference/security-model.mdx",
+    "resolved_url": "https://raw.githubusercontent.com/cloudflare/cloudflare-docs/production/src/content/docs/workers/reference/security-model.mdx",
+    "bytes": 28890,
+    "sha256": "74ab7ac914009f74e4d2d3ce744fe310a01efe254a5db11ec2f3872d44dafc1e",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "v8",
+    "url": "https://raw.githubusercontent.com/v8/v8/main/src/sandbox/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/v8/v8/main/src/sandbox/README.md",
+    "bytes": 7885,
+    "sha256": "0daa351dd167bb2ca0e309396d39b2b57557aa18538ed31f531bb2d79f770e44",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "edera",
+    "url": "https://raw.githubusercontent.com/edera-dev/edera/main/README.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "lambda",
+    "url": "https://raw.githubusercontent.com/awsdocs/aws-lambda-developer-guide/main/doc_source/lambda-runtime-environment.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "cloud-run",
+    "url": "https://raw.githubusercontent.com/GoogleCloudPlatform/knative-gcp/master/README.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "unikraft-cloud",
+    "url": "https://raw.githubusercontent.com/unikraft/docs/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/unikraft/docs/main/README.md",
+    "bytes": 1242,
+    "sha256": "871ecbd8ba9a53a8cf78f90eff79ccde138a4d44da06402f9afbcf9cea5cc225",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "sel4",
+    "url": "https://raw.githubusercontent.com/seL4/sel4web/master/projects/sel4/design.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "cheri",
+    "url": "https://raw.githubusercontent.com/CTSRD-CHERI/cheribsd/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/CTSRD-CHERI/cheribsd/main/README.md",
+    "bytes": 4068,
+    "sha256": "30586c10d606f536fc3697477f232d2d1e775812ed6a4126b30a1b3a7e3f05d2",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "vault",
+    "url": "https://raw.githubusercontent.com/hashicorp/vault/main/website/content/docs/secrets/databases/index.mdx",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "aws-federation",
+    "url": "https://raw.githubusercontent.com/awsdocs/iam-user-guide/main/doc_source/id_roles_providers_oidc.md",
+    "resolved_url": "https://raw.githubusercontent.com/awsdocs/iam-user-guide/main/doc_source/id_roles_providers_oidc.md",
+    "bytes": 2523,
+    "sha256": "304efc11e3a0b88d386554706f227e8db3ae967156c3b0368d63a76beee4c05f",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "gcp-identity",
+    "url": "https://raw.githubusercontent.com/googleapis/google-auth-library-python/main/google/auth/identity_pool.py",
+    "resolved_url": "https://raw.githubusercontent.com/googleapis/google-auth-library-python/main/google/auth/identity_pool.py",
+    "bytes": 24742,
+    "sha256": "0f6789ef8d8afd22cd02e7df5a44f6e64d13b7b47c4721065f7d9b3ce3cf87b8",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "azure-identity",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/entra-docs/main/docs/workload-id/workload-identity-federation.md",
+    "resolved_url": "https://raw.githubusercontent.com/MicrosoftDocs/entra-docs/main/docs/workload-id/workload-identity-federation.md",
+    "bytes": 12810,
+    "sha256": "6b81daa43837f88982ead1a50e0de8fc24d3bc6712417ffc8d56be0622dd0544",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "slsa",
+    "url": "https://raw.githubusercontent.com/slsa-framework/slsa/main/docs/spec/v1.1/threats-overview.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "tuf",
+    "url": "https://raw.githubusercontent.com/theupdateframework/specification/master/tuf-spec.md",
+    "resolved_url": "https://raw.githubusercontent.com/theupdateframework/specification/master/tuf-spec.md",
+    "bytes": 76283,
+    "sha256": "87c7136231b8cb3355736d8e7cfe88380d030cb2994ea283a19e78e03fb171ff",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "spdx",
+    "url": "https://raw.githubusercontent.com/spdx/spdx-spec/development/v2.3/chapters/document-creation-information.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "cyclonedx",
+    "url": "https://raw.githubusercontent.com/CycloneDX/specification/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/CycloneDX/specification/master/README.md",
+    "bytes": 5285,
+    "sha256": "5d08bea938fbe8964d5406f1b5e9975593337bd3202d275678f7275a9a751831",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "stagex",
+    "url": "https://raw.githubusercontent.com/stagex/stagex/main/README.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "chainguard",
+    "url": "https://raw.githubusercontent.com/chainguard-images/images/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/chainguard-images/images/main/README.md",
+    "bytes": 2913,
+    "sha256": "3fefd2fc783a5979325e0326e70312324c720c1b7f34a2ebfa14dc03adff9030",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "kubernetes",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/main/content/en/docs/concepts/extend-kubernetes/operator.md",
+    "resolved_url": "https://raw.githubusercontent.com/kubernetes/website/main/content/en/docs/concepts/extend-kubernetes/operator.md",
+    "bytes": 6709,
+    "sha256": "1ddb2aa884aa80a56ffacacaf9a4163541e18f2dc6095696d5219104c5bdce55",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "runtimeclass",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/main/content/en/docs/concepts/containers/runtime-class.md",
+    "resolved_url": "https://raw.githubusercontent.com/kubernetes/website/main/content/en/docs/concepts/containers/runtime-class.md",
+    "bytes": 7278,
+    "sha256": "335872d09f4274459fcf5c5458974ea460930769215c9ab56cddd296be9191c7",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "terraform",
+    "url": "https://raw.githubusercontent.com/hashicorp/terraform-plugin-framework/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/hashicorp/terraform-plugin-framework/main/README.md",
+    "bytes": 2928,
+    "sha256": "eefaa13366e15d61c8d09afa8a2851ce6f6d916435d242eb7fb858c5391b9ecc",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "pulumi",
+    "url": "https://raw.githubusercontent.com/pulumi/pulumi/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/pulumi/pulumi/master/README.md",
+    "bytes": 10210,
+    "sha256": "3561156e8678a0af1f9289b80d128d64be1a9dfc7fb5f367a75d7dc2608f59d2",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "helm",
+    "url": "https://raw.githubusercontent.com/helm/helm/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/helm/helm/main/README.md",
+    "bytes": 4410,
+    "sha256": "76795af9c4b1a2eb0f3f105319d4e624196dc255bdcb44f55f4cfc6b12e443e8",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "argo",
+    "url": "https://raw.githubusercontent.com/argoproj/argo-cd/master/docs/core_concepts.md",
+    "resolved_url": "https://raw.githubusercontent.com/argoproj/argo-cd/master/docs/core_concepts.md",
+    "bytes": 1294,
+    "sha256": "cf388849164dfcd1a8a2b161a3fa1d9300a485747949f3f65ba16eabe6fe2778",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "flux",
+    "url": "https://raw.githubusercontent.com/fluxcd/flux2/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/fluxcd/flux2/main/README.md",
+    "bytes": 6251,
+    "sha256": "613675c8b4104d1db662fdf4645b50ae37fd30affa95a7b8f4d337f4abbb53e8",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "actions",
+    "url": "https://raw.githubusercontent.com/github/docs/main/content/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "gitlab",
+    "url": "https://raw.githubusercontent.com/gitlabhq/gitlabhq/master/doc/ci/yaml/README.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "buildkite",
+    "url": "https://raw.githubusercontent.com/buildkite/docs/main/pages/pipelines/configure/defining_steps.md",
+    "resolved_url": "https://raw.githubusercontent.com/buildkite/docs/main/pages/pipelines/configure/defining_steps.md",
+    "bytes": 22903,
+    "sha256": "e855eadcc352323f2067fe340902430d6c5d12f55984dd19366ef9fccdebf604",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "tailscale",
+    "url": "https://raw.githubusercontent.com/tailscale/tailscale/main/k8s-operator/README.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "tailscale-operator",
+    "url": "https://raw.githubusercontent.com/tailscale/tailscale/main/cmd/k8s-operator/README.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "headscale-policy",
+    "url": "https://raw.githubusercontent.com/juanfont/headscale/main/hscontrol/policy/policy.go",
+    "resolved_url": "https://raw.githubusercontent.com/juanfont/headscale/main/hscontrol/policy/policy.go",
+    "bytes": 2952,
+    "sha256": "24bd8a44de332a87977a46052b2f3a263015a1bf52c030e00a14ba1059941303",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "wireguard",
+    "url": "https://raw.githubusercontent.com/WireGuard/wireguard-go/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/WireGuard/wireguard-go/master/README.md",
+    "bytes": 3913,
+    "sha256": "b71a3690a654a4ef4571564c2d740f3074e9e1730f8837499058c51960c3bd43",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "istio",
+    "url": "https://raw.githubusercontent.com/istio/istio/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/istio/istio/master/README.md",
+    "bytes": 7377,
+    "sha256": "9971928c4aa3cb3682c63e6073e1228022cd8208feae8f57313794429f2f961d",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "otel-sdk",
+    "url": "https://raw.githubusercontent.com/open-telemetry/opentelemetry-rust/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/open-telemetry/opentelemetry-rust/main/README.md",
+    "bytes": 11671,
+    "sha256": "8ffb6d83659f55b29d0fb097780167f4508238b34e8f4b07cc999aee9032a271",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "prometheus",
+    "url": "https://raw.githubusercontent.com/prometheus/docs/main/content/docs/concepts/data_model.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "proptest",
+    "url": "https://raw.githubusercontent.com/proptest-rs/proptest/main/proptest/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/proptest-rs/proptest/main/proptest/README.md",
+    "bytes": 15322,
+    "sha256": "c477b04a560cb66f0ebe3a6ebeced0ee1333fadccf4284cd97af8ad7a14d75f0",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "sandlock-network",
+    "url": "https://raw.githubusercontent.com/multikernel/sandlock/main/docs/network.md",
+    "resolved_url": "https://raw.githubusercontent.com/multikernel/sandlock/main/docs/network.md",
+    "bytes": 13354,
+    "sha256": "0f804748876e5a46ea179c8d1e7bb1bcbffd7ad454aae6b9b73f4a74aea6407b",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "sandlock-policy",
+    "url": "https://raw.githubusercontent.com/multikernel/sandlock/main/docs/policy-fn.md",
+    "resolved_url": "https://raw.githubusercontent.com/multikernel/sandlock/main/docs/policy-fn.md",
+    "bytes": 13309,
+    "sha256": "e5e4915598a81797c0de827e434f13f563e62bae7ad676ca34455bdbc70210fd",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "nanos-config",
+    "url": "https://raw.githubusercontent.com/nanovms/nanos/master/Kconfig",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "object-capabilities",
+    "url": "https://raw.githubusercontent.com/bytecodealliance/cap-std/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/bytecodealliance/cap-std/main/README.md",
+    "bytes": 12121,
+    "sha256": "b5c14941b984694705205f88e812a37e85cb361fff3c113e625c9f05ba789c8d",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "gvisor",
+    "url": "https://raw.githubusercontent.com/google/gvisor/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/google/gvisor/master/README.md",
+    "bytes": 6901,
+    "sha256": "7a6821718a6750aaa53d8e6f923f23c0c921ff5a75a3902bd7266134a56b869c",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "edera",
+    "url": "https://raw.githubusercontent.com/edera-dev/secure-by-construction/main/README.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "lambda",
+    "url": "https://raw.githubusercontent.com/firecracker-microvm/firecracker/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/firecracker-microvm/firecracker/main/README.md",
+    "bytes": 9107,
+    "sha256": "a89265ce9ed6ee3fdfa8bf52e73c24ee9524e7e95a4e47f45d044c0eb058e36f",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "cloud-run",
+    "url": "https://raw.githubusercontent.com/GoogleCloudPlatform/cloud-run-docs/main/README.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "vault",
+    "url": "https://raw.githubusercontent.com/hashicorp/vault/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/hashicorp/vault/main/README.md",
+    "bytes": 12557,
+    "sha256": "808839850953617c1cfada54bc3e1ce3b9fd12cffeff8d1d73d3eb2220aca815",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "vault-db",
+    "url": "https://raw.githubusercontent.com/hashicorp/vault/main/builtin/logical/database/path_creds_create.go",
+    "resolved_url": "https://raw.githubusercontent.com/hashicorp/vault/main/builtin/logical/database/path_creds_create.go",
+    "bytes": 10815,
+    "sha256": "957940b0e5b42c28e2bfa4b191294f1b466ea3f9ee44880d39447b987f2da800",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "slsa",
+    "url": "https://raw.githubusercontent.com/slsa-framework/slsa/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/slsa-framework/slsa/main/README.md",
+    "bytes": 3699,
+    "sha256": "aeff12d58ae18e38178775a9514cba2bcc6f244f4d0d724a099531ca99118952",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "spdx",
+    "url": "https://raw.githubusercontent.com/spdx/spdx-spec/development/README.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "actions",
+    "url": "https://raw.githubusercontent.com/actions/runner/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/actions/runner/main/README.md",
+    "bytes": 2621,
+    "sha256": "9e0e2e14907032403e4d4a715522569340cdb6dc3eb155fd4068872284f46302",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "gitlab",
+    "url": "https://raw.githubusercontent.com/gitlabhq/gitlabhq/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/gitlabhq/gitlabhq/master/README.md",
+    "bytes": 5869,
+    "sha256": "c96342e8c3e4060dd75a25a9c6d3ecd59c414f73f6e08743e37d68a9829d816d",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "tailscale",
+    "url": "https://raw.githubusercontent.com/tailscale/tailscale/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/tailscale/tailscale/main/README.md",
+    "bytes": 2977,
+    "sha256": "962187747e61973ef5743bfe64831ebf730ab6f79f5b2a9ee5ac1c00a1642a6d",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "tailscale-operator",
+    "url": "https://raw.githubusercontent.com/tailscale/tailscale/main/cmd/k8s-operator/operator.go",
+    "resolved_url": "https://raw.githubusercontent.com/tailscale/tailscale/main/cmd/k8s-operator/operator.go",
+    "bytes": 68598,
+    "sha256": "d662747cef9d746284bf58e1bb1615e9d24fa5ebc082100e506538ac28002a18",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "prometheus",
+    "url": "https://raw.githubusercontent.com/prometheus/prometheus/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/prometheus/prometheus/main/README.md",
+    "bytes": 9689,
+    "sha256": "fb0d761371424c5fe128cbee49d1c2999c0b99d554a5f2332b1148d97b99b04d",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "sel4",
+    "url": "https://raw.githubusercontent.com/seL4/seL4/master/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/seL4/seL4/master/README.md",
+    "bytes": 4710,
+    "sha256": "32c99ca428f53c8386135eb43b07945f512d8bea49f9343099097d8ab4f36244",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "sigstore",
+    "url": "https://raw.githubusercontent.com/sigstore/sigstore/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/sigstore/sigstore/main/README.md",
+    "bytes": 1496,
+    "sha256": "e34ede32f1d02ad8fa56e68e0cafc1fae3d5c0c47922eebc1ad31de25dbc028f",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "oidc",
+    "url": "https://raw.githubusercontent.com/openid/OpenID4VP/main/README.md",
+    "resolved_url": "https://raw.githubusercontent.com/openid/OpenID4VP/main/README.md",
+    "bytes": 1569,
+    "sha256": "d5c15a4d8feef476c034fe37559277c1a257dad80d14e74984b64c7e362141dc",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "reproducible",
+    "url": "https://raw.githubusercontent.com/reproducible-builds/reproducible-website/master/README.md",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "qemu",
+    "url": "https://raw.githubusercontent.com/qemu/qemu/master/README.rst",
+    "resolved_url": "https://raw.githubusercontent.com/qemu/qemu/master/README.rst",
+    "bytes": 5579,
+    "sha256": "d9e0384f45d047137f74f38b32dec1f31488fdbe2557820c8934e1fbc8fc2efd",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "linux-kvm",
+    "url": "https://raw.githubusercontent.com/torvalds/linux/master/Documentation/virt/kvm/api.rst",
+    "resolved_url": "https://raw.githubusercontent.com/torvalds/linux/master/Documentation/virt/kvm/api.rst",
+    "bytes": 356324,
+    "sha256": "8e033d226ac8b64d621f0694da53af279527c7c7f94475f074d35a55fe0b34a8",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "unikraft-hardening",
+    "url": "https://raw.githubusercontent.com/unikraft/unikraft/staging/Config.uk",
+    "resolved_url": "https://raw.githubusercontent.com/unikraft/unikraft/staging/Config.uk",
+    "bytes": 6999,
+    "sha256": "d5caaba324e8e73c60f6c5a066fd243fc2cd472e468e43b82f52418bd9145a1f",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "nanos-memory",
+    "url": "https://raw.githubusercontent.com/nanovms/nanos/master/src/unix/mmap.c",
+    "resolved_url": "https://raw.githubusercontent.com/nanovms/nanos/master/src/unix/mmap.c",
+    "bytes": 57503,
+    "sha256": "cee52dd7a2339d6758b190d64d5a47140ac5b4d33da93897357792416dd91809",
+    "status": "retrieved",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "edera",
+    "url": "https://raw.githubusercontent.com/edera-dev/krata/main/README.md",
+    "status": "retrieved",
+    "sha256": "38c499ad6bdd9b22335e3e4fddacba0ff6da86943835dbb4c6c1d02a31241785",
+    "bytes": 1070,
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "spdx",
+    "url": "https://raw.githubusercontent.com/spdx/spdx-spec/master/README.md",
+    "status": "retrieved",
+    "sha256": "93fddeb2e42cd29f47ec6eaab318853da1acb2a7539d7b18a3bc5a86bf27f88b",
+    "bytes": 4985,
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "oidc-core",
+    "url": "https://raw.githubusercontent.com/openid/connect/main/openid-connect-core-1_0.xml",
+    "status": "unavailable",
+    "error": "HTTP Error 404: Not Found",
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "srt-proxy",
+    "url": "https://raw.githubusercontent.com/anthropic-experimental/sandbox-runtime/c66fb77b28fdbea8b9788aca72377238ae67ca20/docs/srt-proxy.md",
+    "status": "retrieved",
+    "sha256": "5cac5dcf881db9916a5376f066ed164baa4b1c117c10f3e72c3b020ff31cfd74",
+    "bytes": 23860,
+    "accessed": "2026-10-24"
+  },
+  {
+    "id": "gvisor-security",
+    "url": "https://raw.githubusercontent.com/google/gvisor/master/SECURITY.md",
+    "status": "retrieved",
+    "sha256": "f7e59cba18f83f47ce905339fd3cdcbefb43dcf0054a61ca6fb34a4a1e83cc7f",
+    "bytes": 18299,
+    "accessed": "2026-10-24"
+  }
+]

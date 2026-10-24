@@ -1,0 +1,43 @@
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+default:
+    @just --list
+
+setup:
+    ./scripts/setup.sh
+
+fmt:
+    cargo fmt --all
+
+lint:
+    cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
+test:
+    cargo test --locked --workspace --all-targets --all-features
+
+test-unit:
+    cargo test --locked --bin sovereign
+
+test-integration:
+    cargo test --locked --test cli
+
+test-kvm:
+    ./scripts/unavailable.sh KVM 010
+
+test-security:
+    ./scripts/unavailable.sh 'runtime security/attack suites' 018
+
+check:
+    ./scripts/check.sh
+
+deps:
+    ./scripts/dependencies.sh
+
+demo:
+    ./scripts/unavailable.sh 'PHP containment demo' 062
+
+benchmark:
+    ./scripts/unavailable.sh 'runtime benchmarks' 083
+
+planning:
+    python3 scripts/validate-planning.py

@@ -1,0 +1,9 @@
+/target/
+/.local/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+/planning/github-map.json
+/planning/github-map.json.tmp

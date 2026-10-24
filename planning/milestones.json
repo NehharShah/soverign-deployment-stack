@@ -1,0 +1,38 @@
+[
+  {
+    "title": "M0 \u2014 Thesis Validated",
+    "description": "Research verdict, threat model, invariants and bootstrap ADRs reviewed; no production assurance."
+  },
+  {
+    "title": "M1 \u2014 RCE Containment Vertical Slice",
+    "description": "Repository foundation and real guest-RCE containment on KVM."
+  },
+  {
+    "title": "M2 \u2014 Declarative Authority",
+    "description": "Strict manifest, normalized semantics, policy and host identity binding."
+  },
+  {
+    "title": "M3 \u2014 Secretless Connectors",
+    "description": "HTTP/AWS/PostgreSQL with credential and confused-deputy attack evidence."
+  },
+  {
+    "title": "M4 \u2014 Blast Radius + Developer UX",
+    "description": "Authority evidence reports, immutable lifecycle, supply chain and PHP workflow."
+  },
+  {
+    "title": "M5 \u2014 Enterprise Integration Foundation",
+    "description": "Standards-based, optional and self-hostable enterprise adoption."
+  },
+  {
+    "title": "M6 \u2014 Open Source V0",
+    "description": "Hardening, independent review, benchmarks and release gates."
+  },
+  {
+    "title": "Research \u2014 Alternative Runtimes",
+    "description": "Optional controlled runtime comparisons; not a V0 blocker."
+  },
+  {
+    "title": "Research \u2014 High Assurance",
+    "description": "Bounded proof/attestation research; not V0 host-confidentiality claims."
+  }
+]

@@ -1,0 +1,31 @@
+# Sovereign
+
+Sovereign is an open-source deployment research project built around a hostile-workload assumption: an application and its entire guest OS may be compromised. The proposed system gives applications narrowly declared external authority through host-enforced gateways. Its purpose is to make the authority inherited after compromise explicit and testable.
+
+**Status: bootstrap only.** There is no deployment runtime, sandbox, connector, manifest language or `prove` command yet. The CLI supports help and version only. Nothing in this repository currently contains RCE. Read the [MODIFY research verdict](docs/research/landscape.md#verdict) before implementing anything.
+
+The candidate V0 is Firecracker + immutable Linux guest + no general external NIC + vsock + a trusted host gateway. Existing brokers/policy engines should be composed where practical. Unikernels and alternative runtimes are optional research. Allowed operations remain available to an attacker; neither credentials outside the guest nor a VM makes application logic trustworthy.
+
+## Start development
+
+Requires a C linker, Rustup, Python 3.11+ and network access to standard Rust registries. Rust and helper versions are pinned. From the checkout:
+
+```sh
+./scripts/setup.sh
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+just check
+just deps
+cargo run --locked -- --help
+```
+
+`scripts/check.sh` is the same health pipeline used by CI. It tests the CLI, validates the issue DAG/docs, and checks format/lints. `just deps` checks licenses/dependency sources and the RustSec advisory database. Missing test categories return nonzero; they are not passing security tests. See [verification](docs/verification.md) and [bootstrap evidence](docs/bootstrap-evidence.md).
+
+Start a fresh issue-worker context by reading [AGENTS.md](AGENTS.md) and [.agent/NEXT.md](.agent/NEXT.md). Local issue bodies and statuses are preserved in [planning/](planning/README.md); GitHub API access was unavailable during bootstrap.
+
+## Design
+
+- [Threat model](THREAT_MODEL.md), [invariants](SECURITY_INVARIANTS.md), [architecture](ARCHITECTURE.md), [ADRs](docs/adr/README.md)
+- [Enterprise integrations](docs/enterprise/integrations.md), [attack matrix](docs/security/attack-matrix.md)
+- [Contributing](CONTRIBUTING.md), [security reporting](SECURITY.md), [agent workflows](PROMPTS.md)
+
+Licensed under [Apache-2.0](LICENSE). Research is not a claim of production readiness. No hosted Sovereign service is required by the proposed architecture.

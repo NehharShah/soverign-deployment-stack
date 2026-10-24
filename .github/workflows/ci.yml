@@ -1,0 +1,23 @@
+name: Repository health
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: health-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  health:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Pinned tools
+        run: ./scripts/setup.sh
+      - name: Format, lint, tests and backlog
+        run: ./scripts/check.sh
+      - name: Dependencies and advisories
+        run: ./scripts/dependencies.sh
