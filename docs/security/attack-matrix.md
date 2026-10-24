@@ -1,6 +1,6 @@
 # Attack matrix
 
-All scenarios below are **PLANNED / UNRUN** at bootstrap. CLI and planning-script tests are repository-health evidence only. IDs are stable. Attack harnesses MUST use local controlled targets and independently observe host/upstream effects, not just gateway log messages. Record test count, fixture digests, runtime/config/adapter versions and required prerequisites. A failed required prerequisite makes the suite incomplete.
+All scenarios below are **PLANNED / UNRUN** at bootstrap. CLI tests are repository-health evidence only. IDs are stable. Attack harnesses MUST use local controlled targets and independently observe host/upstream effects, not just gateway log messages. Record test count, fixture digests, runtime/config/adapter versions and required prerequisites. A failed required prerequisite makes the suite incomplete.
 
 | ID | Boundary | Attempt | Required result | Invariants (INV-) | Issues |
 |---|---|---|---|---|---|

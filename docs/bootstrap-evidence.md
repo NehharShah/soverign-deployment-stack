@@ -20,6 +20,8 @@ These are completed bootstrap artifacts; broader production hypotheses are still
 
 ## Checks
 
+The results below record the original bootstrap. The temporary ticket files and publication/validation helpers were subsequently removed after all 93 issues were created in GitHub. Current supported commands are listed in [verification.md](verification.md); `just check` now runs the six Rust tests, formatting and Clippy.
+
 Initial Rust run: **2 unit + 4 CLI process tests passed**, zero failures/ignored/filtered tests. Non-UTF-8 arguments and unsupported runtime commands fail without pretending to deploy or prove anything.
 
 Final outcomes follow. No KVM, application containment, connector, performance, model-checking or upstream project test ran. No actual GitHub Actions run or fresh-task snapshot restoration is established by local checks.
@@ -28,11 +30,11 @@ Final outcomes follow. No KVM, application containment, connector, performance, 
 
 - `./scripts/setup.sh` executed twice successfully against the installed toolchain/helpers; it retained the pinned versions and Cargo.lock. The complete cloud install script was also exercised successfully.
 - `just check` / `./scripts/check.sh`: formatting and Clippy passed; **6 Rust tests** (2 unit, 4 CLI integration) passed, zero skipped/ignored/filtered; **12 Python tooling tests** passed. Python publication tests use an in-memory fake API, not GitHub.
-- `python3 scripts/validate-planning.py`: all **93** issue bodies, exact IDs, acyclic dependencies, labels/milestones, completion references and local Markdown targets passed; **008** is uniquely unblocked. This is structural validation, not completion evidence for future issues.
+- The retired backlog validator: all **93** issue bodies, exact IDs, acyclic dependencies, labels/milestones, completion references and local Markdown targets passed; **008** is uniquely unblocked. This is structural validation, not completion evidence for future issues.
 - `just deps`: cargo-deny advisories/bans/licenses/sources passed; cargo-audit loaded 1,352 RustSec advisories and reported no vulnerability in the dependency-free workspace lockfile on this date. Unused license allowances were removed.
 - `cargo run --locked -- --help`: actual binary returns documented bootstrap-only usage. Unknown deploy/prove/dev/build commands return exit 2 in process tests.
 - `just test-kvm`, `just test-security`, `just demo`, `just benchmark`: each **exit 2 as intentionally unavailable**. No product security test, demo or benchmark ran. These are unimplemented outcomes, not passing runtime suites.
-- `./scripts/create-github-issues.sh --dry-run`: 93 issues, 33 labels, 9 milestones with topological order; no network/writes. Actual `--publish` stopped at read-only repository API preflight with denial. **0 remote GitHub issues/labels/milestones created**. Native Git read works; `curl --head https://api.github.com` independently returned proxy CONNECT 403.
+- The retired issue publisher dry run: 93 issues, 33 labels, 9 milestones with topological order; no network/writes. Actual `--publish` stopped at read-only repository API preflight with denial. **0 remote GitHub issues/labels/milestones created**. Native Git read works; `curl --head https://api.github.com` independently returned proxy CONNECT 403.
 - Pinned checkout action commit was verified by `git ls-remote` against `v4.2.2`. GitHub Actions itself has not run.
 - Fresh review corrected two HIGH and three MEDIUM findings, including a reproduced stale-snapshot publishing overwrite. Final create-only publishing preserves existing remote content, with same-checkout locking and documented cross-host serialization. No residual HIGH/CRITICAL bootstrap finding.
 

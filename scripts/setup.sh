@@ -2,7 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command -v rustup >/dev/null || { echo 'Install Rustup from https://rustup.rs with normal TLS/checksum verification, then rerun.' >&2; exit 1; }
-python3 -c 'import sys; assert sys.version_info >= (3, 11), "Python 3.11+ required"'
 command -v cc >/dev/null || { echo 'A C linker is required.' >&2; exit 1; }
 rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy
 install_tool() {

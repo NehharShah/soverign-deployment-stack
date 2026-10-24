@@ -38,6 +38,3 @@ demo:
 
 benchmark:
     ./scripts/unavailable.sh 'runtime benchmarks' 083
-
-planning:
-    python3 scripts/validate-planning.py

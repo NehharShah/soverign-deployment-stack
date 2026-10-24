@@ -1,6 +1,6 @@
 # Next issue
 
-- Milestone: **M1 — RCE Containment Vertical Slice** (foundation work).
-- Highest-priority unblocked issue: **008 — Define core typed authority primitives**; [local issue](../planning/issues/008.md), pending GitHub publication.
-- Blockers: none for 008. GitHub API publication is denied; local planning is canonical until published. `/dev/kvm` is absent and blocks later required KVM experiments, not 008.
-- Reason: 001–007 bootstrap deliverables are complete; 008 is the first open issue with every explicit dependency closed. Implement only 008 in a fresh context, then stop.
+- Milestone: **M1 - RCE Containment Vertical Slice**.
+- Highest-priority unblocked issue: [#8 - Define typed authority primitives](https://github.com/NehharShah/soverign-deployment-stack/issues/8).
+- Blockers: none for #8. Later KVM work requires a host with `/dev/kvm`.
+- Reason: bootstrap prerequisites are closed. Confirm live GitHub dependencies before starting; implement only this issue in a fresh context, then stop.

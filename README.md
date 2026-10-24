@@ -8,7 +8,7 @@ The candidate V0 is Firecracker + immutable Linux guest + no general external NI
 
 ## Start development
 
-Requires a C linker, Rustup, Python 3.11+ and network access to standard Rust registries. Rust and helper versions are pinned. From the checkout:
+Requires a C linker, Rustup and network access to standard Rust registries. Rust and helper versions are pinned. From the checkout:
 
 ```sh
 ./scripts/setup.sh
@@ -18,9 +18,9 @@ just deps
 cargo run --locked -- --help
 ```
 
-`scripts/check.sh` is the same health pipeline used by CI. It tests the CLI, validates the issue DAG/docs, and checks format/lints. `just deps` checks licenses/dependency sources and the RustSec advisory database. Missing test categories return nonzero; they are not passing security tests. See [verification](docs/verification.md) and [bootstrap evidence](docs/bootstrap-evidence.md).
+`scripts/check.sh` is the same health pipeline used by CI. It tests the CLI and checks formatting and lints. `just deps` checks licenses/dependency sources and the RustSec advisory database. Missing test categories return nonzero; they are not passing security tests. See [verification](docs/verification.md) and [bootstrap evidence](docs/bootstrap-evidence.md).
 
-Start a fresh issue-worker context by reading [AGENTS.md](AGENTS.md) and [.agent/NEXT.md](.agent/NEXT.md). Local issue bodies and statuses are preserved in [planning/](planning/README.md); GitHub API access was unavailable during bootstrap.
+Start a fresh issue-worker context by reading [AGENTS.md](AGENTS.md) and [.agent/NEXT.md](.agent/NEXT.md). Tickets, status, milestones and dependencies live only in [GitHub Issues](https://github.com/NehharShah/soverign-deployment-stack/issues). Start with [#8](https://github.com/NehharShah/soverign-deployment-stack/issues/8); roadmap IDs in design documents correspond to the bracketed identifiers in GitHub issue titles.
 
 ## Design
 

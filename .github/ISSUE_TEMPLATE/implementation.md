@@ -1,18 +1,18 @@
 ---
 name: Scoped implementation
-about: One dependency-ordered implementation issue
+about: One coherent change with testable acceptance criteria
 ---
 
-## Problem
-## Outcome
-## Dependencies
-## Scope
-## Non-goals
-## Security Invariants
-## Architecture / Standards
-## Acceptance Criteria
-- [ ] Observable positive behavior with evidence
-## Negative / Attack Cases
-## Verification
-## Documentation
-## Definition of Done
+## What
+
+<!-- Describe the concrete change in one paragraph. Name known files/components and link prerequisite GitHub issues. -->
+
+## Why
+
+<!-- Explain the problem and impact in one paragraph. -->
+
+## Acceptance criteria
+
+- <!-- Specific, testable outcome. -->
+- <!-- Edge case or regression that must hold. -->
+- <!-- Relevant verification and observable result. -->

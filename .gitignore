@@ -5,5 +5,3 @@ __pycache__/
 .env
 .env.*
 !.env.example
-/planning/github-map.json
-/planning/github-map.json.tmp

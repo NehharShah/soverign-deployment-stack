@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - name: Pinned tools
         run: ./scripts/setup.sh
-      - name: Format, lint, tests and backlog
+      - name: Format, lint and tests
         run: ./scripts/check.sh
       - name: Dependencies and advisories
         run: ./scripts/dependencies.sh
