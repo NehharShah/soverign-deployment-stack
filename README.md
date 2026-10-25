@@ -6,6 +6,8 @@ Sovereign is an open-source deployment research project built around a hostile-w
 
 The candidate V0 is Firecracker + immutable Linux guest + no general external NIC + vsock + a trusted host gateway. Existing brokers/policy engines should be composed where practical. Unikernels and alternative runtimes are optional research. Allowed operations remain available to an attacker; neither credentials outside the guest nor a VM makes application logic trustworthy.
 
+A test-only Firecracker/jailer harness now exercises real guest boot, device inventory and cleanup on a disposable KVM runner. See the [experiment evidence](docs/evidence/010.md) and [reproduction prerequisites](docs/verification.md#reproduce-the-kvm-launch-experiment). This fixture does not implement the production runtime or establish RCE containment.
+
 ## Start development
 
 Requires a C linker, Rustup and network access to standard Rust registries. Rust and helper versions are pinned. From the checkout:

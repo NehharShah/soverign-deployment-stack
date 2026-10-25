@@ -13,3 +13,5 @@ Firecracker's small device model and documented vsock make the boundary tractabl
 ## Consequences
 
 Linux/KVM is required for production-boundary tests, not policy/type development. This onboarding host lacks `/dev/kvm`; no VM test ran. macOS/Windows local execution must report DEGRADED isolation. GPU, confidential computing, CRI and alternative unikernels are deferred. The KVM spike must record launch/stop, host endpoint ownership, device inventory and measured resources before this candidate is treated as validated.
+
+Follow-up experiment, 2026-10-25: issue #10 obtained real jailed guest boot/device/cleanup evidence on a disposable GitHub-hosted Linux KVM runner; see [the scoped record](../evidence/010.md). The onboarding workspace still lacks KVM. This validates the launch experiment only; it does not change the production candidate, threat assumptions or remaining containment gates.
