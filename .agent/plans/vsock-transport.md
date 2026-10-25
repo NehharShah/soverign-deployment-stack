@@ -45,4 +45,8 @@ Move all host transport/security logic from Python into reusable Rust code in th
 
 ## Outcome
 
-The Rust revision is in progress on PR #97. Local checks passed 10 Rust transport tests and 22 Python harness/process tests. Production identity and malicious-kernel containment remain UNKNOWN. Real KVM and fresh reviewer clearance for this replacement are pending; earlier Python endpoint results do not certify the Rust implementation. Previous interruption-cleanup fixes remain in the Python orchestration and are exercised against real Rust endpoint processes.
+PR #97 now uses the `sovereign-transport` Rust workspace crate for all host framing, parsing, process binding, generations, revocation and socket ownership checks. The Python endpoint implementation was removed; Python only orchestrates VMs and Rust fixture processes and sends test probes.
+
+Local validation passed 10 Rust transport tests, 22 Python harness/process tests, existing product tests/doctests, lint/docs and both dependency audits. Real KVM run 40223399853 at head `1f271bc` passed six transport/cancellation scenarios (13 guest and Rust endpoint lifetimes) plus four original launch scenarios, with no failures/errors/skips. Every Rust endpoint exited0 and removed its socket; every VM cleaned up.
+
+Fresh review found and verified the fix for a HIGH child-spawn ownership gap under interruption. SIGINT/SIGTERM now defer through registration/readiness, and regression probes verify no orphan. No unresolved HIGH/CRITICAL findings remain. Production identity and malicious-kernel containment stay UNKNOWN. User review and merge remain pending; no next issue started.
