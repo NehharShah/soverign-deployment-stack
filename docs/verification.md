@@ -6,7 +6,8 @@
 | INTEGRATION | `just test-integration` | CLI processes, authority primitives and scoped evidence; 27 tests on Unix (26 on other platforms) |
 | API BOUNDARIES | `cargo test --locked --workspace --doc` | 10 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope and no assurance ordering/boolean conversion |
 | DEPENDENCIES | `just deps` | cargo-deny source/license/bans and RustSec scan; not runtime security |
-| KVM | `just test-kvm` | Intentionally exits 2 until issue 010; KVM unavailable here |
+| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios on an isolated Linux x86_64 KVM host; missing prerequisites fail |
+| KVM HARNESS | `just test-kvm-harness` | 11 hardware-independent failure/fixture checks; not guest execution evidence |
 | SECURITY / ATTACK | `just test-security` | Intentionally exits 2 until actual issue 018 suite exists |
 | SLOW | per-issue future harness | KVM/fuzz/model/benchmark results require named hardware, duration and bounds |
 | DEMO / BENCHMARK | `just demo`, `just benchmark` | Intentionally exit 2 until 062/083 |
@@ -22,6 +23,7 @@
 - Actionlint for workflows, ShellCheck for every tracked shell script, rumdl for Markdown, and syntax parsing for every tracked JSON/TOML file and Cargo.lock. `just setup-ci` installs checksum-pinned Linux x86_64 linters; `just lint-repository` runs them and requires Python 3.11 or newer. Markdown line length is unrestricted for prose/tables; GitHub templates do not require a page heading.
 - Cargo-deny licenses, sources and dependency bans, plus a freshly fetched RustSec advisory database. Only pinned helper binaries are cached; advisory results are never cached.
 - A release build and smoke tests of the binary extracted from its delivery archive, including help/version and rejection of the unimplemented deploy command.
+- A required Firecracker/KVM job on disposable hosted Ubuntu: real KVM preflight, checksum-pinned preparation, harness regression tests, and actual jailed guest launch/cleanup. Availability is checked on every run; it is not inferred from the runner label. Seven-day Actions artifacts retain the machine-readable report and console logs, and a check annotation retains the escaped report.
 
 The stable `CI checks` status fails when any required job fails, is skipped or is cancelled. Maintainers can select this status in branch protection; adding the workflow does not configure repository protection rules.
 
@@ -31,4 +33,20 @@ Both workflows use read-only repository tokens, pinned action commits and hosted
 
 `cargo test --locked --workspace --test issue_008 -- --nocapture` runs the authority primitive acceptance tests. `cargo test --locked --workspace --test issue_009 -- --nocapture` runs the scoped claim/evidence acceptance tests. These validate metadata structure and API boundaries, not the truth of a claim or referenced evidence. Future commands such as `python3 tests/kvm/issue_018.py` name required deliverables that do not exist yet. Their absence must fail. Record executed test counts; passing an empty filter is not evidence. Explicitly distinguish pass, fail, expected-failure assertions, skipped, disabled and unrun tests.
 
-KVM CI must be separately provisioned; no untrusted pull request may run with production secrets or unrestricted self-hosted-runner authority. Do not add a fake KVM workflow on the generic hosted runner. Local policy work remains possible without Linux/KVM. Product runtime benchmarks are absent, not zero.
+The KVM job uses disposable GitHub-hosted runners with read-only repository tokens, no persisted checkout credentials and no production secrets. A real KVM_CREATE_VM and jailed guest boot were observed on `ubuntu-24.04`; a future runner without those capabilities must fail. No persistent privileged self-hosted runner is used. Local policy work remains possible without Linux/KVM. Product runtime benchmarks are absent, not zero.
+
+## Reproduce the KVM launch experiment
+
+Use a disposable Linux x86_64 test host with readable/writable `/dev/kvm`, cgroup v2 with memory/pids/CPU controllers available at its root, Python 3.11+, util-linux `unshare`, `dpkg-deb`, and root privileges for the jailer. Do not use a production host. No cloud credentials or guest network connection are needed.
+
+```sh
+python3 scripts/kvm/prepare.py
+python3 -m unittest discover -s tests/kvm -p 'test_*.py' -v
+sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_010.py
+```
+
+Preparation verifies the fixed upstream hashes in `tests/kvm/artifacts.json` and generates an uncompressed initramfs with fixed entry order, owners, modes, inodes and timestamps. Its digest is committed too. The kernel, BusyBox and Firecracker binaries are upstream builds, not locally reproducible compiler builds. The boot-only initramfs is an experiment fixture, not the production guest image planned in #12; there is no persistent root disk, scratch disk or vsock interface yet.
+
+Four scenarios boot the real guest and verify normal pause/stop, cleanup after an injected exception, and SIGTERM both before and during cleanup. The controller handles SIGINT/SIGTERM through bounded cleanup; SIGKILL, a host crash or forced runner destruction cannot run Python cleanup and rely on disposal of the runner. The harness has no daemon mode and uses private jail, socket and cgroup paths. It rejects premature VMM exits, stop timeouts, surviving processes, stale sockets or residual directories. Caller timestamps and guest console inventory are observations corroborated by host/API checks, not attestation.
+
+See [issue #10 evidence](evidence/010.md) for the exact measured scope, source pins, run identifiers and review findings. Runtime attack suites, host-escape resistance and production isolation are not established by booting this fixture.

@@ -23,6 +23,22 @@ prepare = load("prepare", ROOT / "scripts/kvm/prepare.py")
 
 
 class HarnessTests(unittest.TestCase):
+    def test_first_signal_during_cleanup_is_deferred_until_jail_is_removed(self):
+        for number in [signal.SIGTERM, signal.SIGINT]:
+            machine = harness.Machine("cleanup-signal-helper")
+            machine.process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+
+            class SignalOnClose:
+                def close(self):
+                    signal.raise_signal(number)
+
+            machine.log = SignalOnClose()
+            with self.assertRaises(harness.HarnessInterrupted), harness.handle_interrupts():
+                machine.close()
+            self.assertEqual(machine.process.poll(), -signal.SIGTERM)
+            self.assertFalse(machine.base.exists())
+            self.assertTrue(machine.record["cleanup_verified"])
+
     def test_premature_process_exit_cannot_count_as_successful_stop(self):
         machine = harness.Machine("premature-exit-helper")
         machine.process = subprocess.Popen([sys.executable, "-c", "raise SystemExit(23)"])

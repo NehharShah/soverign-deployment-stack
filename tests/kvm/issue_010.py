@@ -132,6 +132,27 @@ def handle_interrupts():
             signal.signal(number, handler)
 
 
+@contextmanager
+def defer_interrupts():
+    """Finish bounded teardown before propagating a first graceful interruption."""
+    watched = (signal.SIGINT, signal.SIGTERM)
+    old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, watched)
+    previous = {number: signal.getsignal(number) for number in watched}
+    pending = []
+    try:
+        for number in watched:
+            signal.signal(number, lambda sig, _frame: pending.append(sig))
+        signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_BLOCK, watched)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+    if pending:
+        raise HarnessInterrupted(pending[0])
+
+
 class Machine:
     def __init__(self, name):
         self.name = name
@@ -197,7 +218,7 @@ class Machine:
         require(status["Gid"].split() == ["65534"] * 4, "Jailer did not drop GID")
         require(int(status["CapEff"].strip(), 16) == 0, "VMM retains effective capabilities")
         require(status["Seccomp"].strip() == "2", "VMM seccomp filter is not active")
-        require((proc / "root").stat().st_ino == self.jail.stat().st_ino, "VMM is not in its jail root")
+        require((proc / "root").samefile(self.jail), "VMM is not in its jail root")
         for namespace in ["mnt", "net"]:
             require(os.readlink(proc / "ns" / namespace) != os.readlink(Path("/proc/self/ns") / namespace),
                     "VMM shares host " + namespace + " namespace")
@@ -216,11 +237,21 @@ class Machine:
         self.record.update({"boot_observed": True, "pid": self.process.pid,
                             "guest_inventory": inventory, "vmm_configuration": config,
                             "uid": status["Uid"].split(), "seccomp": status["Seccomp"].strip(),
+                            "effective_capabilities": status["CapEff"].strip(),
                             "mount_namespace_isolated": True, "network_namespace_isolated": True,
+                            "resource_observation": {
+                                "vmm_rss_kib": int(status["VmRSS"].split()[0]),
+                                "cgroup_memory_bytes": int((self.cgroup / "memory.current").read_text()),
+                                "cgroup_cpu_stat": dict(line.split() for line in
+                                                        (self.cgroup / "cpu.stat").read_text().splitlines())},
                             "cgroup_limits": {name: (self.cgroup / name).read_text().strip()
                                               for name in ["memory.max", "pids.max", "cpu.max"]}})
 
     def close(self):
+        with defer_interrupts():
+            self._close()
+
+    def _close(self):
         errors = []
 
         def attempt(label, operation):
@@ -302,6 +333,24 @@ class LaunchTests(unittest.TestCase):
         self.assertTrue(machine.record["boot_observed"])
         self.assertTrue(machine.record["cleanup_verified"])
 
+    def test_sigterm_during_cleanup(self):
+        machine = Machine("sigterm-during-cleanup")
+        with self.assertRaises(HarnessInterrupted), handle_interrupts():
+            try:
+                machine.start()
+                log = machine.log
+
+                class SignalOnClose:
+                    def close(self):
+                        log.close()
+                        os.kill(os.getpid(), signal.SIGTERM)
+
+                machine.log = SignalOnClose()
+            finally:
+                machine.close()
+        self.assertTrue(machine.record["boot_observed"])
+        self.assertTrue(machine.record["cleanup_verified"])
+
 
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
@@ -313,6 +362,8 @@ def main():
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(LaunchTests))
     report = {"commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
               "kernel": platform.release(), "architecture": platform.machine(), "asset_sha256": hashes,
+              "os": {key: value for key, value in platform.freedesktop_os_release().items()
+                     if key in ("ID", "VERSION_ID")}, "python": platform.python_version(),
               "tests_run": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
               "skipped": len(result.skipped), "scenarios": RECORDS,
               "diagnostics": [text for _, text in result.errors + result.failures],
@@ -324,7 +375,7 @@ def main():
     # Metadata only, never raw guest console bytes or workflow command strings.
     message = json.dumps(report).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     print("::notice title=KVM experiment evidence::" + message)
-    return 0 if result.wasSuccessful() and result.testsRun == 3 and not result.skipped else 1
+    return 0 if result.wasSuccessful() and result.testsRun == 4 and not result.skipped else 1
 
 
 if __name__ == "__main__":
