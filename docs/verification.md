@@ -6,8 +6,8 @@
 | INTEGRATION | `just test-integration` | CLI processes, authority primitives and scoped evidence; 27 tests on Unix (26 on other platforms) |
 | API BOUNDARIES | `cargo test --locked --workspace --doc` | 10 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope and no assurance ordering/boolean conversion |
 | DEPENDENCIES | `just deps` | cargo-deny source/license/bans and RustSec scan; not runtime security |
-| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios and 5 vsock transport/cancellation scenarios on an isolated Linux x86_64 KVM host; missing prerequisites fail |
-| KVM HARNESS | `just test-kvm-harness` | 23 hardware-independent failure/fixture checks; not guest execution evidence |
+| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios and 6 vsock transport/cancellation scenarios on an isolated Linux x86_64 KVM host; missing prerequisites fail |
+| KVM HARNESS | `just test-kvm-harness` | 24 hardware-independent failure/fixture checks; not guest execution evidence |
 | SECURITY / ATTACK | `just test-security` | Intentionally exits 2 until actual issue 018 suite exists |
 | SLOW | per-issue future harness | KVM/fuzz/model/benchmark results require named hardware, duration and bounds |
 | DEMO / BENCHMARK | `just demo`, `just benchmark` | Intentionally exit 2 until 062/083 |
@@ -54,4 +54,4 @@ Four scenarios boot the real guest and verify normal pause/stop, cleanup after a
 
 See [issue #10 evidence](evidence/010.md) for the exact measured scope, source pins, run identifiers and review findings. Runtime attack suites, host-escape resistance and production isolation are not established by booting this fixture.
 
-The [issue #11 evidence](evidence/011.md) records the separate transport experiment. `target/kvm/issue011-report.json` contains five scenarios with eleven guest lifetimes, including two concurrent guests and one same-CID replacement and SIGTERM while two guests have active channels. The host endpoint is test-only echo instrumentation, not a production gateway or identity provider.
+The [issue #11 evidence](evidence/011.md) records the separate transport experiment. `target/kvm/issue011-report.json` contains six scenarios with thirteen guest lifetimes, including two concurrent guests and one same-CID replacement and SIGTERM both during active operation and during nested teardown. The host endpoint is test-only echo instrumentation, not a production gateway or identity provider.

@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 from pathlib import Path
 import socket
 import struct
@@ -16,6 +17,33 @@ import issue_010 as launch
 
 
 class TransportTests(unittest.TestCase):
+    def test_nested_cleanup_signal_does_not_abandon_remaining_resources(self):
+        closed = []
+        class OrdinaryResource:
+            def close(self):
+                closed.append('ordinary')
+
+        class NestedResource:
+            def close(self):
+                with launch.defer_interrupts():
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    closed.append('nested')
+
+        class InterruptedProbe(issue_011.VsockTests):
+            def setUp(self):
+                self.addCleanup(self.cleanup)
+                self.own(OrdinaryResource())
+                self.own(NestedResource())
+
+            def operation(self):
+                pass
+
+        probe = InterruptedProbe('operation')
+        with self.assertRaises(launch.HarnessInterrupted), launch.handle_interrupts():
+            probe.run(unittest.TestResult())
+        self.assertEqual(closed, ['nested', 'ordinary'])
+        self.assertEqual(probe.resources, [])
+
     def test_interrupt_during_setup_or_operation_still_cleans_endpoint(self):
         for phase in ['setup', 'operation']:
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as directory:

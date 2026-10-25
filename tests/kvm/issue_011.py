@@ -112,14 +112,20 @@ class VsockTests(unittest.TestCase):
         if not self.resources:
             return
         errors = []
+        interruptions = []
         with launch.defer_interrupts():
             pending = list(reversed(self.resources))
             self.resources.clear()
             for resource in pending:
                 try:
                     resource.close()
-                except Exception as error:
-                    errors.append(repr(error))
+                except BaseException as error:
+                    if isinstance(error, Exception):
+                        errors.append(repr(error))
+                    else:
+                        # Machine.close has its own signal deferral. Its exit
+                        # can propagate cancellation before this outer scope ends.
+                        interruptions.append(error)
             OBSERVATIONS.append(dict(scenario=self._testMethodName, cleanup_errors=errors,
                                      machines=[{key: m.record.get(key) for key in
                                                 ('id', 'boot_observed', 'cleanup_verified', 'exit_code',
@@ -130,6 +136,10 @@ class VsockTests(unittest.TestCase):
                                                      revoked=e.revoked.is_set(),
                                                      socket_removed=not e.path.exists())
                                                 for e in self.endpoints]))
+            if interruptions:
+                if errors:
+                    raise interruptions[0] from RuntimeError('; '.join(errors))
+                raise interruptions[0]
             launch.require(not errors, '; '.join(errors))
 
     def allowed(self, instance, message='hello', opcode=1):
@@ -215,6 +225,16 @@ class VsockTests(unittest.TestCase):
 
 
 class CancellationTests(unittest.TestCase):
+    def assert_clean_probe(self, probe):
+        self.assertEqual(probe.resources, [])
+        self.assertEqual(len(probe.machines), 2)
+        for machine in probe.machines:
+            self.assertTrue(machine.record['boot_observed'])
+            self.assertTrue(machine.record['cleanup_verified'])
+        for endpoint in probe.endpoints:
+            self.assertFalse(endpoint.thread.is_alive())
+            self.assertFalse(endpoint.path.exists())
+
     def test_sigterm_cleans_both_guests_and_endpoints(self):
         class InterruptProbe(VsockTests):
             def interrupt_active_guests(self):
@@ -226,14 +246,26 @@ class CancellationTests(unittest.TestCase):
         probe = InterruptProbe('interrupt_active_guests')
         with self.assertRaises(launch.HarnessInterrupted), launch.handle_interrupts():
             probe.run(unittest.TestResult())
-        self.assertEqual(probe.resources, [])
-        self.assertEqual(len(probe.machines), 2)
-        for machine in probe.machines:
-            self.assertTrue(machine.record['boot_observed'])
-            self.assertTrue(machine.record['cleanup_verified'])
-        for endpoint in probe.endpoints:
-            self.assertFalse(endpoint.thread.is_alive())
-            self.assertFalse(endpoint.path.exists())
+        self.assert_clean_probe(probe)
+
+    def test_first_sigterm_during_nested_machine_cleanup(self):
+        class InterruptProbe(VsockTests):
+            def interrupt_during_cleanup(self):
+                self.allowed(self.a)
+                self.allowed(self.b)
+                log = self.b[0].log
+
+                class SignalOnClose:
+                    def close(self):
+                        log.close()
+                        os.kill(os.getpid(), signal.SIGTERM)
+
+                self.b[0].log = SignalOnClose()
+
+        probe = InterruptProbe('interrupt_during_cleanup')
+        with self.assertRaises(launch.HarnessInterrupted), launch.handle_interrupts():
+            probe.run(unittest.TestResult())
+        self.assert_clean_probe(probe)
 
 
 def notice(title, value):
@@ -268,8 +300,8 @@ def main():
         notice('Vsock scenario ' + record['scenario'], record)
     for index, diagnostic in enumerate(report['diagnostics']):
         notice(f'Vsock failure {index}', diagnostic[-1800:])
-    return 0 if (result.wasSuccessful() and result.testsRun == 5 and not result.skipped
-                 and report['machines_run'] == report['machines_booted'] == report['machines_cleaned'] == 11) else 1
+    return 0 if (result.wasSuccessful() and result.testsRun == 6 and not result.skipped
+                 and report['machines_run'] == report['machines_booted'] == report['machines_cleaned'] == 13) else 1
 
 
 if __name__ == '__main__':
