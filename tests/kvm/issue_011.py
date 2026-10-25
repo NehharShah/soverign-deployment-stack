@@ -225,7 +225,9 @@ class VsockTests(unittest.TestCase):
 
 
 class CancellationTests(unittest.TestCase):
-    def assert_clean_probe(self, probe):
+    def assert_clean_probe(self, probe, interrupted, result):
+        self.assertIsNone(interrupted.__cause__, 'Cancellation masked a cleanup failure')
+        self.assertFalse(result.errors or result.failures, 'Interrupted probe also failed')
         self.assertEqual(probe.resources, [])
         self.assertEqual(len(probe.machines), 2)
         for machine in probe.machines:
@@ -244,9 +246,10 @@ class CancellationTests(unittest.TestCase):
                 self.fail('SIGTERM was not propagated')
 
         probe = InterruptProbe('interrupt_active_guests')
-        with self.assertRaises(launch.HarnessInterrupted), launch.handle_interrupts():
-            probe.run(unittest.TestResult())
-        self.assert_clean_probe(probe)
+        result = unittest.TestResult()
+        with self.assertRaises(launch.HarnessInterrupted) as caught, launch.handle_interrupts():
+            probe.run(result)
+        self.assert_clean_probe(probe, caught.exception, result)
 
     def test_first_sigterm_during_nested_machine_cleanup(self):
         class InterruptProbe(VsockTests):
@@ -263,9 +266,10 @@ class CancellationTests(unittest.TestCase):
                 self.b[0].log = SignalOnClose()
 
         probe = InterruptProbe('interrupt_during_cleanup')
-        with self.assertRaises(launch.HarnessInterrupted), launch.handle_interrupts():
-            probe.run(unittest.TestResult())
-        self.assert_clean_probe(probe)
+        result = unittest.TestResult()
+        with self.assertRaises(launch.HarnessInterrupted) as caught, launch.handle_interrupts():
+            probe.run(result)
+        self.assert_clean_probe(probe, caught.exception, result)
 
 
 def notice(title, value):
@@ -301,6 +305,7 @@ def main():
     for index, diagnostic in enumerate(report['diagnostics']):
         notice(f'Vsock failure {index}', diagnostic[-1800:])
     return 0 if (result.wasSuccessful() and result.testsRun == 6 and not result.skipped
+                 and len(OBSERVATIONS) == 6 and all(not r['cleanup_errors'] for r in OBSERVATIONS)
                  and report['machines_run'] == report['machines_booted'] == report['machines_cleaned'] == 13) else 1
 
 
