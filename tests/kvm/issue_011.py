@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Real two-guest vsock experiment. Requires root on a disposable KVM host."""
+
+import json
+import platform
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import time
+import unittest
+
+import issue_010 as launch
+from transport import Endpoint, MAX_FRAME, receive_exact, receive_frame
+
+sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
+from prepare_vsock import verify  # noqa: E402
+
+OBSERVATIONS = []
+
+
+def frame(payload):
+    return struct.pack('!I', len(payload)) + payload
+
+
+def claim(principal, cid, message='hello', **extra):
+    return frame(json.dumps(dict(principal=principal, cid=cid, message=message, **extra)).encode())
+
+
+class Control:
+    def __init__(self, machine):
+        self.stream = socket.socket(socket.AF_UNIX)
+        try:
+            self.stream.settimeout(4)
+            self.stream.connect(str(machine.jail / 'v.sock'))
+            self.stream.sendall(b'CONNECT 7000\n')
+            response = bytearray()
+            deadline = time.monotonic() + 4
+            while not response.endswith(b'\n') and len(response) < 32:
+                response += receive_exact(self.stream, 1, deadline)
+            fields = response.split()
+            launch.require(len(fields) == 2 and fields[0] == b'OK' and fields[1].isdigit(),
+                           'Invalid VMM vsock handshake')
+        except BaseException:
+            self.close()
+            raise
+
+    def exchange(self, payload, *, opcode=1, cid=2, port=7001, source=0):
+        launch.require(len(payload) <= 2048, 'Control fixture payload too large')
+        self.stream.settimeout(5)
+        self.stream.sendall(struct.pack('!BIIII', opcode, cid, port, source, len(payload)) + payload)
+        deadline = time.monotonic() + 5
+        status, size = struct.unpack('!BI', receive_exact(self.stream, 5, deadline))
+        launch.require(status in (0, 1) and size <= MAX_FRAME and (status == 0 or size == 0),
+                       'Invalid control response')
+        return status, receive_exact(self.stream, size, deadline)
+
+    def close(self):
+        self.stream.close()
+
+
+class VsockTests(unittest.TestCase):
+    def setUp(self):
+        self.resources = []
+        self.endpoints = []
+        self.addCleanup(self.cleanup)
+        self.a = self.instance('alpha', 3)
+        self.b = self.instance('beta', 4)
+
+    def own(self, resource):
+        self.resources.append(resource)
+        return resource
+
+    def instance(self, principal, cid):
+        machine = self.own(launch.Machine(self._testMethodName + '-' + principal, cid=cid,
+                                         initrd=launch.ASSETS / 'vsock-initramfs.cpio'))
+        machine.name += '-' + machine.identifier[-8:]
+        machine.record['scenario'] = machine.name
+        machine.start()
+        launch.wait_for(lambda: b'SOVEREIGN_011_READY' in
+                        (launch.OUTPUT / f'{machine.name}.log').read_bytes(), 'Vsock fixture not ready')
+        endpoint = self.own(Endpoint(machine.jail / 'v.sock_7001', principal, cid,
+                                     machine.process.pid, 65534))
+        endpoint.start()
+        self.endpoints.append(endpoint)
+        self.assertEqual(stat.S_IMODE(endpoint.path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(machine.base.stat().st_mode), 0o700)
+        control = self.own(Control(machine))
+        return machine, endpoint, control
+
+    def cleanup(self):
+        errors = []
+        with launch.defer_interrupts():
+            for resource in reversed(self.resources):
+                try:
+                    resource.close()
+                except Exception as error:
+                    errors.append(repr(error))
+            OBSERVATIONS.append(dict(scenario=self._testMethodName, cleanup_errors=errors,
+                                     endpoints=[dict(principal=e.principal, cid=e.cid,
+                                                     generation=e.generation, pid=e.pid, uid=e.uid,
+                                                     accepted=e.accepted, rejected=e.rejected,
+                                                     revoked=e.revoked.is_set(),
+                                                     socket_removed=not e.path.exists())
+                                                for e in self.endpoints]))
+            launch.require(not errors, '; '.join(errors))
+
+    def allowed(self, instance, message='hello', opcode=1):
+        _, endpoint, control = instance
+        status, response = control.exchange(claim(endpoint.principal, endpoint.cid, message), opcode=opcode)
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(response), dict(instance=endpoint.principal,
+                                                    generation=endpoint.generation, message=message))
+
+    def test_bounded_bidirectional_messages(self):
+        for instance in [self.a, self.b]:
+            self.allowed(instance, 'hello \u03bb\u0000guest')
+            self.allowed(instance, 'x' * 512, opcode=2)
+            self.allowed(instance, opcode=2)
+
+    def test_forged_identity_and_alternate_routes(self):
+        machine, endpoint, control = self.a
+        other_machine, other_endpoint, _ = self.b
+        for payload in [claim('beta', 3), claim('alpha', 4), claim('beta', 4),
+                        claim('alpha', 3, endpoint=str(other_endpoint.path))]:
+            self.assertEqual(control.exchange(payload), (0, b'DENIED'))
+        for arguments in [dict(opcode=3, source=4), dict(cid=4), dict(port=7002)]:
+            started = time.monotonic()
+            self.assertEqual(control.exchange(claim('beta', 4), **arguments), (1, b''))
+            self.assertLess(time.monotonic() - started, 4)
+        # Even a trusted-host process able to reach the socket fails VMM identity binding.
+        with socket.socket(socket.AF_UNIX) as alternate:
+            alternate.settimeout(2)
+            alternate.connect(str(other_endpoint.path))
+            self.assertEqual(receive_frame(alternate), b'DENIED')
+        # An unjailed process with the VMM UID cannot traverse another private base.
+        code = ('import socket,sys\ns=socket.socket(socket.AF_UNIX)\n'
+                'try: s.connect(sys.argv[1])\n'
+                'except PermissionError: sys.exit(0)\n'
+                'sys.exit(1)\n')
+        result = subprocess.run(['setpriv', '--reuid=65534', '--regid=65534', '--clear-groups',
+                                 sys.executable, '-c', code, str(other_endpoint.path)], timeout=3, check=False)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(other_endpoint.accepted, 0)
+        self.assertNotEqual(machine.jail, other_machine.jail)
+        self.assertNotEqual(endpoint.generation, other_endpoint.generation)
+        self.allowed(self.a)
+        self.allowed(self.b)
+
+    def test_malformed_and_oversized_messages(self):
+        _, endpoint, control = self.a
+        for payload in [struct.pack('!I', 0), struct.pack('!I', 1025), struct.pack('!I', 2**32 - 1),
+                        frame(b'not json'), frame(b'\xff'), struct.pack('!I', 20) + b'{',
+                        claim('alpha', 3, 'x' * 513),
+                        frame(b'{"principal":"beta","principal":"alpha","cid":3,"message":"x"}')]:
+            started = time.monotonic()
+            self.assertEqual(control.exchange(payload), (0, b'DENIED'))
+            self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual(endpoint.accepted, 0)
+        self.allowed(self.a)
+        self.allowed(self.b)
+
+    def test_revocation_stale_paths_and_cid_reuse(self):
+        machine, endpoint, control = self.a
+        self.allowed(self.a)
+        old_generation, old_path = endpoint.generation, endpoint.path
+        with launch.defer_interrupts():
+            endpoint.close()
+        self.assertEqual(control.exchange(claim('alpha', 3), opcode=2), (1, b''))
+        self.assertEqual(control.exchange(claim('alpha', 3)), (1, b''))
+        self.allowed(self.b)
+        with launch.defer_interrupts():
+            for resource in [control, endpoint, machine]:
+                self.resources.remove(resource)
+                resource.close()
+        with socket.socket(socket.AF_UNIX) as stale:
+            with self.assertRaises(FileNotFoundError):
+                stale.connect(str(old_path))
+        replacement = self.instance('alpha', 3)
+        self.assertNotEqual(replacement[1].generation, old_generation)
+        self.assertNotEqual(replacement[1].path, old_path)
+        with socket.socket(socket.AF_UNIX) as stale:
+            with self.assertRaises(FileNotFoundError):
+                stale.connect(str(old_path))
+        self.assertEqual(replacement[2].exchange(claim('alpha', 3, generation=old_generation)), (0, b'DENIED'))
+        self.allowed(replacement)
+        self.allowed(self.b)
+
+
+def notice(title, value):
+    message = json.dumps(value).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+    print(f'::notice title={title}::' + message)
+
+
+def main():
+    launch.OUTPUT.mkdir(parents=True, exist_ok=True)
+    report_path = launch.OUTPUT / 'issue011-report.json'
+    report_path.unlink(missing_ok=True)
+    launch.prerequisites()
+    hashes, guest_build = launch.verify_assets(), verify()
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(VsockTests))
+    report = dict(commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=launch.ROOT, text=True).strip(),
+                  kernel=platform.release(), asset_sha256=hashes, guest_build=guest_build,
+                  tests_run=result.testsRun, failures=len(result.failures), errors=len(result.errors),
+                  skipped=len(result.skipped), scenarios=OBSERVATIONS, machines=launch.RECORDS,
+                  diagnostics=[text for _, text in result.failures + result.errors],
+                  scope='AF_VSOCK userspace probes and host endpoint binding; not malicious-kernel containment')
+    report_path.write_text(json.dumps(report, indent=2) + '\n')
+    notice('Vsock experiment evidence', {key: value for key, value in report.items()
+                                       if key not in ('scenarios', 'machines', 'diagnostics', 'guest_build')})
+    notice('Vsock guest build', guest_build)
+    for record in OBSERVATIONS:
+        notice('Vsock scenario ' + record['scenario'], record)
+    for record in launch.RECORDS:
+        notice('Vsock machine ' + record['scenario'], record)
+    for index, diagnostic in enumerate(report['diagnostics']):
+        notice(f'Vsock failure {index}', diagnostic[-1800:])
+    return 0 if result.wasSuccessful() and result.testsRun == 4 and not result.skipped else 1
+
+
+if __name__ == '__main__':
+    try:
+        with launch.handle_interrupts():
+            sys.exit(main())
+    except launch.HarnessInterrupted as error:
+        print(f'VSOCK EXPERIMENT INTERRUPTED: {error!r}', file=sys.stderr)
+        sys.exit(128 + error.args[0])
+    except (OSError, RuntimeError) as error:
+        print(f'VSOCK EXPERIMENT FAILED: {error!r}', file=sys.stderr)
+        sys.exit(1)

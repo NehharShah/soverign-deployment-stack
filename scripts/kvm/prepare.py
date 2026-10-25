@@ -42,14 +42,15 @@ def member(data, name):
         return archive.extractfile(entry).read()
 
 
-def initramfs(busybox, init):
+def initramfs(busybox, init, extras=()):
     """Canonical uncompressed newc archive: fixed order, uid/gid, inode and mtime."""
     entries = [(name, stat.S_IFDIR | 0o755, b"", 0, 0)
                for name in ["bin", "dev", "proc", "sys"]]
     entries += [("dev/console", stat.S_IFCHR | 0o600, b"", 5, 1),
                 ("bin/busybox", stat.S_IFREG | 0o755, busybox, 0, 0),
-                ("init", stat.S_IFREG | 0o755, init, 0, 0),
-                ("TRAILER!!!", 0, b"", 0, 0)]
+                ("init", stat.S_IFREG | 0o755, init, 0, 0)]
+    entries += [(name, stat.S_IFREG | 0o755, data, 0, 0) for name, data in extras]
+    entries += [("TRAILER!!!", 0, b"", 0, 0)]
     output = bytearray()
     for inode, (name, mode, data, major, minor) in enumerate(entries, 1):
         encoded = name.encode() + b"\0"
