@@ -13,7 +13,11 @@ INV-001/002/005/008/009/010/014 and ADR-0002 apply. This is a launch/device/clea
 ## Progress
 
 - Confirmed the local KVM prerequisite failure and existing GitHub Actions access.
-- Added a real KVM API/version/VM-creation probe for a disposable Ubuntu hosted runner.
+- The hosted runner passed real KVM API/VM creation in run `40217078216`.
+- Pinned upstream inputs and a deterministic boot fixture; four actual jailed guest scenarios passed in run `40218677697`, with inventory and cleanup evidence.
+- Added 12 hardware-independent regressions. Rust checks, dependency checks and repository lint pass.
+- Fresh review identified interruption/cleanup and premature-exit issues; all were fixed and independently cleared at `4f13b4e`.
+- Record the run and limits, finish PR #96, and stop for user review.
 
 ## Decisions
 
@@ -41,4 +45,4 @@ Terminate only processes created by this experiment, remove only its private soc
 
 ## Outcome
 
-Host discovery in progress. Do not report issue #10 complete before actual jailed guest execution and fresh review.
+The runner prerequisite is resolved and the bounded launch experiment is verified. Full evidence is in `docs/evidence/010.md`. PR #96 remains open for user review; issue #10 stays open until its approved merge. No later issue has been started, and no production containment claim is made.
