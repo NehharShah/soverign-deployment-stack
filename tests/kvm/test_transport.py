@@ -5,18 +5,52 @@ import os
 import signal
 from pathlib import Path
 import socket
-import struct
 import tempfile
-import threading
-import time
 import unittest
+from unittest.mock import patch
 
-from transport import Endpoint, receive_frame, send_frame
+from host_endpoint import Endpoint
+from probe_io import receive_frame, send_frame
 import issue_011
 import issue_010 as launch
+import host_endpoint
 
 
 class TransportTests(unittest.TestCase):
+    def test_signal_between_spawn_and_assignment_does_not_orphan_rust_process(self):
+        for signum in [signal.SIGINT, signal.SIGTERM]:
+            with self.subTest(signal=signum), tempfile.TemporaryDirectory() as directory:
+                endpoint = Endpoint(Path(directory) / 'v.sock_7001', 'alpha', 3, os.getpid(), os.getuid())
+                original = host_endpoint.subprocess.Popen
+                children = []
+                def spawn_and_signal(*args, **kwargs):
+                    child = original(*args, **kwargs)
+                    children.append(child)
+                    os.kill(os.getpid(), signum)
+                    return child
+                try:
+                    with patch('host_endpoint.subprocess.Popen', side_effect=spawn_and_signal), launch.handle_interrupts():
+                        with self.assertRaises(launch.HarnessInterrupted) as raised:
+                            endpoint.start()
+                    self.assertEqual(raised.exception.args, (signum,))
+                    self.assertIsNone(raised.exception.__cause__)
+                    self.assertEqual(endpoint.process.returncode, 0)
+                    self.assertFalse(endpoint.path.exists())
+                finally:
+                    for child in children:
+                        if child.poll() is None:
+                            child.kill()
+                            child.wait(timeout=5)
+
+    def test_startup_cancellation_preserves_cleanup_error_as_cause(self):
+        with tempfile.TemporaryDirectory() as directory:
+            endpoint = Endpoint(Path(directory) / 'v.sock_7001', 'alpha', 3, os.getpid(), os.getuid())
+            with patch('host_endpoint.subprocess.Popen', side_effect=launch.HarnessInterrupted(15)), \
+                 patch.object(endpoint, 'close', side_effect=RuntimeError('injected cleanup error')):
+                with self.assertRaises(launch.HarnessInterrupted) as raised:
+                    endpoint.start()
+            self.assertIn('injected cleanup error', str(raised.exception.__cause__))
+
     def test_nested_cleanup_signal_does_not_abandon_remaining_resources(self):
         closed = []
         class OrdinaryResource:
@@ -63,7 +97,7 @@ class TransportTests(unittest.TestCase):
                 with self.assertRaises(launch.HarnessInterrupted):
                     probe.run(unittest.TestResult())
                 self.assertEqual(probe.resources, [])
-                self.assertFalse(probe.endpoint.thread.is_alive())
+                self.assertIsNotNone(probe.endpoint.process.poll())
                 self.assertFalse(probe.endpoint.path.exists())
 
     def test_interrupt_is_preserved_when_resource_cleanup_also_fails(self):
@@ -84,51 +118,6 @@ class TransportTests(unittest.TestCase):
         self.assertIsInstance(raised.exception.__cause__, RuntimeError)
         self.assertIn('injected cleanup failure', str(raised.exception.__cause__))
 
-    def test_frame_rejects_size_before_reading_body(self):
-        reader, writer = socket.socketpair()
-        with reader, writer:
-            writer.sendall(struct.pack('!I', 1025))
-            with self.assertRaises(ValueError):
-                receive_frame(reader)
-
-    def test_incomplete_frame_has_a_total_deadline(self):
-        reader, writer = socket.socketpair()
-        with reader, writer:
-            writer.sendall(b'\0')
-            started = time.monotonic()
-            with self.assertRaises(TimeoutError):
-                receive_frame(reader, timeout=0.05)
-            self.assertLess(time.monotonic() - started, 0.5)
-
-    def test_valid_frame_preserves_exact_bytes(self):
-        reader, writer = socket.socketpair()
-        with reader, writer:
-            send_frame(writer, b'hello\x00world')
-            self.assertEqual(receive_frame(reader), b'hello\x00world')
-
-    def test_trickling_bytes_does_not_reset_frame_deadline(self):
-        reader, writer = socket.socketpair()
-        stop = threading.Event()
-        def trickle():
-            while not stop.wait(0.015):
-                try:
-                    writer.sendall(b'x')
-                except OSError:
-                    return
-        with reader, writer:
-            writer.sendall(struct.pack('!I', 1000))
-            worker = threading.Thread(target=trickle)
-            worker.start()
-            try:
-                started = time.monotonic()
-                with self.assertRaises(TimeoutError):
-                    receive_frame(reader, timeout=0.1)
-                self.assertLess(time.monotonic() - started, 0.5)
-            finally:
-                stop.set()
-                worker.join(timeout=1)
-            self.assertFalse(worker.is_alive())
-
     def test_cleanup_rejects_replacement_even_if_symlink_target_is_missing(self):
         with tempfile.TemporaryDirectory() as directory:
             endpoint = Endpoint(Path(directory) / 'v.sock_7001', 'alpha', 3, os.getpid(), os.getuid())
@@ -138,7 +127,7 @@ class TransportTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'was replaced'):
                 endpoint.close()
             self.assertTrue(endpoint.path.is_symlink())
-            self.assertFalse(endpoint.thread.is_alive())
+            self.assertIsNotNone(endpoint.process.poll())
 
     def test_endpoint_identity_is_not_taken_from_payload(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -189,7 +178,7 @@ class TransportTests(unittest.TestCase):
                 self.assertNotEqual(receive_frame(client), b'DENIED')
                 endpoint.close()
                 self.assertEqual(client.recv(1), b'')
-            self.assertFalse(endpoint.thread.is_alive())
+            self.assertIsNotNone(endpoint.process.poll())
             self.assertFalse(endpoint.path.exists())
 
     def test_unexpected_peer_pid_is_rejected(self):

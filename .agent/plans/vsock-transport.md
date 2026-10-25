@@ -17,7 +17,7 @@ Issue #10 is closed. A disposable GitHub-hosted Ubuntu KVM runner is available a
 
 Reuse the tested jailer lifecycle with optional vsock configuration; keep the original no-vsock fixture and issue #10 regressions intact. Use two concurrent guests with separate private jail/socket paths, instance generations and host endpoint records. Guest claims never select another endpoint or establish identity. Validate accepted Unix peer PID/UID against the live, host-owned VMM record. Revocation closes active channels and removes the endpoint; replacement gets a fresh generation/path even if the CID is reused.
 
-Use a test-only Rust guest fixture with safe upstream vsock/nix APIs and forbidden unsafe source. Keep its dependencies locked and audited separately from the dependency-free product library. A Python test endpoint validates length-prefixed, deadline-bounded records and exact schema; no general proxy, filesystem lookup or downstream service access is implemented. The guest's control protocol is test instrumentation, not a production trusted bridge.
+Use a test-only Rust guest fixture with safe upstream vsock/nix APIs and forbidden unsafe source. Keep its dependencies locked and audited separately from the dependency-free product library. A Rust workspace transport crate owns framing, strict parsing, host process bindings, generation and revocation. Python only controls VMs and a thin Rust fixture process; no general proxy, filesystem lookup or downstream service access is implemented. The guest's control protocol is test instrumentation, not a production trusted bridge.
 
 ## Discoveries
 
@@ -39,8 +39,10 @@ Host/KVM/VMM and the test controller remain trusted. Guest metadata is hostile; 
 
 Revoke test endpoints, close accepted streams, stop both owned VMMs and remove only their private socket/jail/cgroup paths. No external service, credential, policy grant or persistent cloud resource exists. Revert the experiment changes without changing the previous launch evidence.
 
+## Revision requested by user
+
+Move all host transport/security logic from Python into reusable Rust code in this PR. Keep Python for VM orchestration and probes. Port parser, frame bounds, process binding, revocation and path-ownership regressions into Rust; rerun real KVM scenarios against the compiled Rust endpoint and obtain fresh review. Previous Python-endpoint hardware results do not validate the replacement.
+
 ## Outcome
 
-Issue #11 is implemented in PR #97 from merged main `310b2f1`. Real KVM run 40221644718 at head `a91d820` passed six transport/cancellation scenarios (13 guest lifetimes) and all four original launch scenarios, with zero failures/errors/skips. Every owned endpoint and VM was cleaned up. Local product tests, 24 helper tests, lint/docs and dependency audits passed.
-
-Fresh review identified interruption paths that could bypass cleanup or stop teardown before remaining resources were attempted. Both HIGH findings were fixed and covered locally and on real guests. Expected-cancellation assertions were also tightened to reject hidden cleanup errors. Final review cleared all identified findings; scope remains experimental, with production identity and malicious-kernel containment UNKNOWN. GitHub's per-step notice limit is handled using bounded per-scenario lifecycle summaries, while full reports remain in artifacts. User PR review and merge remain pending; no next issue has started.
+The Rust revision is in progress on PR #97. Local checks passed 10 Rust transport tests and 22 Python harness/process tests. Production identity and malicious-kernel containment remain UNKNOWN. Real KVM and fresh reviewer clearance for this replacement are pending; earlier Python endpoint results do not certify the Rust implementation. Previous interruption-cleanup fixes remain in the Python orchestration and are exercised against real Rust endpoint processes.

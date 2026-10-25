@@ -29,7 +29,7 @@ jobs:
         run: sudo python3 scripts/kvm/preflight.py
       - name: Prepare pinned VMM and deterministic guest fixture
         run: python3 scripts/kvm/prepare.py
-      - name: Build locked static vsock test fixture
+      - name: Build Rust host transport and locked static guest fixture
         run: |
           rustup target add x86_64-unknown-linux-musl
           python3 scripts/kvm/prepare_vsock.py

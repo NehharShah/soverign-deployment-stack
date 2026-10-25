@@ -41,6 +41,7 @@ prepare-kvm:
     python3 scripts/kvm/prepare_vsock.py
 
 test-kvm-harness:
+    cargo build --locked -p sovereign-transport --bin transport-harness
     python3 -m unittest discover -s tests/kvm -p 'test_*.py' -v
 
 test-security:

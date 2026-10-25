@@ -15,7 +15,8 @@ import time
 import unittest
 
 import issue_010 as launch
-from transport import Endpoint, MAX_FRAME, receive_exact, receive_frame
+from host_endpoint import Endpoint
+from probe_io import MAX_FRAME, receive_exact, receive_frame
 
 sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
 from prepare_vsock import verify  # noqa: E402
@@ -99,7 +100,8 @@ class VsockTests(unittest.TestCase):
         launch.wait_for(lambda: b'SOVEREIGN_011_READY' in
                         (launch.OUTPUT / f'{machine.name}.log').read_bytes(), 'Vsock fixture not ready')
         endpoint = self.own(Endpoint(machine.jail / 'v.sock_7001', principal, cid,
-                                     machine.process.pid, 65534))
+                                     machine.process.pid, 65534,
+                                     binary=launch.ASSETS / 'transport-harness'))
         endpoint.start()
         self.endpoints.append(endpoint)
         self.assertEqual(stat.S_IMODE(endpoint.path.stat().st_mode), 0o600)
@@ -132,8 +134,10 @@ class VsockTests(unittest.TestCase):
                                                  'guest_inventory')} for m in self.machines],
                                      endpoints=[dict(principal=e.principal, cid=e.cid,
                                                      generation=e.generation, pid=e.pid, uid=e.uid,
+                                                     host_pid=e.process.pid,
+                                                     host_exit_code=e.process.returncode,
                                                      accepted=e.accepted, rejected=e.rejected,
-                                                     revoked=e.revoked.is_set(),
+                                                     revoked=e.revoked,
                                                      socket_removed=not e.path.exists())
                                                 for e in self.endpoints]))
             if interruptions:
@@ -234,7 +238,7 @@ class CancellationTests(unittest.TestCase):
             self.assertTrue(machine.record['boot_observed'])
             self.assertTrue(machine.record['cleanup_verified'])
         for endpoint in probe.endpoints:
-            self.assertFalse(endpoint.thread.is_alive())
+            self.assertIsNotNone(endpoint.process.poll())
             self.assertFalse(endpoint.path.exists())
 
     def test_sigterm_cleans_both_guests_and_endpoints(self):
