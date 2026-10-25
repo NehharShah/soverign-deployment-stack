@@ -29,7 +29,7 @@ test-unit:
     cargo test --locked --bin sovereign
 
 test-integration:
-    cargo test --locked --test cli --test issue_008
+    cargo test --locked --test cli --test issue_008 --test issue_009
 
 test-kvm:
     ./scripts/unavailable.sh KVM 010
