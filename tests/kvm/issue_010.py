@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Real, fail-closed Firecracker lifecycle experiment on an isolated KVM host.
+
+Run scripts/kvm/prepare.py first, then execute as root with
+SOVEREIGN_KVM_TEST_HOST=1. Local absence of hardware is a failure, never a skip.
+"""
+
+import fcntl
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+ASSETS = ROOT / ".local/kvm"
+OUTPUT = ROOT / "target/kvm"
+RECORDS = []
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def prerequisites(kvm_path=Path("/dev/kvm"), jailer=ASSETS / "jailer"):
+    require(platform.system() == "Linux" and platform.machine() == "x86_64", "Linux x86_64 is required")
+    require(kvm_path.exists(), "Required /dev/kvm is missing; no guest test executed")
+    require(stat.S_ISCHR(kvm_path.stat().st_mode), "KVM path is not a character device")
+    require(jailer.is_file() and os.access(jailer, os.X_OK), "Jailer is missing or inaccessible")
+    require(os.geteuid() == 0 and os.environ.get("SOVEREIGN_KVM_TEST_HOST") == "1",
+            "Use root with SOVEREIGN_KVM_TEST_HOST=1 on an isolated disposable test host")
+    with kvm_path.open("rb+", buffering=0) as kvm:
+        require(fcntl.ioctl(kvm, 0xAE00, 0) == 12, "Unsupported KVM API")
+        vm = fcntl.ioctl(kvm, 0xAE01, 0)
+        os.close(vm)
+    require(Path("/sys/fs/cgroup/cgroup.controllers").is_file(), "cgroup v2 is required")
+    require(shutil.which("unshare") is not None, "util-linux unshare is required")
+
+
+def verify_assets():
+    pins = json.loads((ROOT / "tests/kvm/artifacts.json").read_text())
+    expected = {"firecracker": pins["firecracker"]["binary_sha256"],
+                "jailer": pins["firecracker"]["jailer_sha256"],
+                "vmlinux": pins["kernel"]["sha256"],
+                "initramfs.cpio": pins["initramfs"]["sha256"]}
+    for name, digest in expected.items():
+        path = ASSETS / name
+        require(path.is_file(), f"Missing pinned asset {name}; run scripts/kvm/prepare.py")
+        require(hashlib.sha256(path.read_bytes()).hexdigest() == digest, f"Digest mismatch: {name}")
+    return expected
+
+
+class UnixHTTP(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost", timeout=2)
+        self.path = str(path)
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
+def api(path, method, endpoint, body=None):
+    connection = UnixHTTP(path)
+    try:
+        connection.request(method, endpoint, None if body is None else json.dumps(body),
+                           {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        data = response.read(1024 * 1024)
+        require(response.status in (200, 204), f"Firecracker {endpoint}: HTTP {response.status}: {data!r}")
+        return json.loads(data) if data else None
+    finally:
+        connection.close()
+
+
+def wait_for(predicate, message, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.05)
+    raise RuntimeError(message)
+
+
+def assert_clean(process, socket_path, cgroup, jail):
+    require(process is None or process.poll() is not None, "Leaked VMM/jailer process")
+    require(not socket_path.exists(), "Leaked API socket")
+    require(not cgroup.exists(), "Leaked cgroup or descendant process")
+    require(not jail.exists(), "Leaked jail directory")
+
+
+class InjectedFailure(Exception):
+    """A deliberate harness failure after real guest readiness."""
+
+
+class Machine:
+    def __init__(self, name):
+        self.name = name
+        self.identifier = "sovereign-010-" + uuid.uuid4().hex
+        self.base = Path(tempfile.mkdtemp(prefix="sv010-", dir="/tmp"))
+        self.jail = self.base / "firecracker" / self.identifier / "root"
+        self.socket = self.jail / "api.socket"
+        self.cgroup = Path("/sys/fs/cgroup") / self.identifier
+        self.process = None
+        self.log = None
+        self.record = {"scenario": name, "id": self.identifier, "boot_observed": False,
+                       "cleanup_verified": False}
+
+    def start(self):
+        self.cgroup.mkdir()
+        # No host-wide controller or firewall changes. Missing controllers fail.
+        for name, value in {"memory.max": "536870912", "pids.max": "64",
+                            "cpu.max": "100000 100000"}.items():
+            require((self.cgroup / name).is_file(), "Required cgroup controller unavailable: " + name)
+            (self.cgroup / name).write_text(value)
+        self.jail.mkdir(parents=True)
+        for name in ["vmlinux", "initramfs.cpio"]:
+            shutil.copyfile(ASSETS / name, self.jail / name)
+            (self.jail / name).chmod(0o444)
+        self.log = (OUTPUT / f"{self.name}.log").open("wb")
+        command = ["unshare", "--net", str(ASSETS / "jailer"),
+                   "--id", self.identifier, "--exec-file", str(ASSETS / "firecracker"),
+                   "--uid", "65534", "--gid", "65534", "--chroot-base-dir", str(self.base),
+                   "--cgroup-version", "2", "--parent-cgroup", self.identifier,
+                   "--resource-limit", "fsize=2097152", "--resource-limit", "no-file=256",
+                   "--", "--api-sock", "/api.socket"]
+        self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=self.log,
+                                        stderr=subprocess.STDOUT, start_new_session=True,
+                                        env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+        def ready():
+            require(self.process.poll() is None, "Jailer exited before API readiness")
+            return self.socket.exists()
+        wait_for(ready, "Jailer/API socket readiness timeout")
+        api(self.socket, "PUT", "/machine-config", {"vcpu_count": 1, "mem_size_mib": 128})
+        api(self.socket, "PUT", "/boot-source", {
+            "kernel_image_path": "/vmlinux", "initrd_path": "/initramfs.cpio",
+            "boot_args": "console=ttyS0 reboot=k panic=1 pci=off rdinit=/init"})
+        api(self.socket, "PUT", "/actions", {"action_type": "InstanceStart"})
+        def booted():
+            require(self.process.poll() is None, "VMM exited before guest readiness")
+            return b"SOVEREIGN_010_READY" in (OUTPUT / f"{self.name}.log").read_bytes()
+        wait_for(booted, "Guest readiness timeout", timeout=45)
+        self.inspect()
+
+    def inspect(self):
+        config = api(self.socket, "GET", "/vm/config")
+        state = api(self.socket, "GET", "/")
+        require(state["state"] == "Running", "VMM is not running")
+        for device in ["network-interfaces", "drives"]:
+            require(config.get(device) == [], "Unexpected configured devices: " + device)
+        require(config.get("vsock") is None and config.get("mmds-config") is None,
+                "Unexpected vsock or metadata configuration")
+        proc = Path("/proc") / str(self.process.pid)
+        status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines() if ":" in line)
+        require(status["Uid"].split() == ["65534"] * 4, "Jailer did not drop UID")
+        require(status["Gid"].split() == ["65534"] * 4, "Jailer did not drop GID")
+        require(int(status["CapEff"].strip(), 16) == 0, "VMM retains effective capabilities")
+        require(status["Seccomp"].strip() == "2", "VMM seccomp filter is not active")
+        require((proc / "root").stat().st_ino == self.jail.stat().st_ino, "VMM is not in its jail root")
+        for namespace in ["mnt", "net"]:
+            require(os.readlink(proc / "ns" / namespace) != os.readlink(Path("/proc/self/ns") / namespace),
+                    "VMM shares host " + namespace + " namespace")
+        require((proc / "cgroup").read_text().strip() == "0::/" + self.identifier,
+                "VMM is outside its dedicated cgroup")
+        lines = (OUTPUT / f"{self.name}.log").read_text(errors="replace").splitlines()
+        start = lines.index("SOVEREIGN_010_INVENTORY_BEGIN")
+        end = lines.index("SOVEREIGN_010_READY", start)
+        inventory = {kind: [] for kind in ["net", "block", "virtio"]}
+        for line in lines[start + 1:end]:
+            kind, _, value = line.partition(":")
+            if kind in inventory:
+                inventory[kind].append(value)
+        require(inventory["net"] == ["lo"] and inventory["virtio"] == [],
+                "Unexpected guest NIC or virtio device")
+        self.record.update({"boot_observed": True, "pid": self.process.pid,
+                            "guest_inventory": inventory, "vmm_configuration": config,
+                            "uid": status["Uid"].split(), "seccomp": status["Seccomp"].strip(),
+                            "mount_namespace_isolated": True, "network_namespace_isolated": True,
+                            "cgroup_limits": {name: (self.cgroup / name).read_text().strip()
+                                              for name in ["memory.max", "pids.max", "cpu.max"]}})
+
+    def close(self):
+        errors = []
+
+        def attempt(label, operation):
+            try:
+                operation()
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                errors.append(f"{label}: {error!r}")
+
+        def stop():
+            if self.process is not None and self.process.poll() is None:
+                self.process.terminate()
+                try:
+                    self.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    errors.append("VMM did not stop on SIGTERM")
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                    self.process.wait(timeout=5)
+
+        def remove_cgroup():
+            if self.cgroup.exists():
+                if (self.cgroup / "cgroup.procs").read_text().strip():
+                    errors.append("Processes survived VMM shutdown")
+                    (self.cgroup / "cgroup.kill").write_text("1")
+                    wait_for(lambda: not (self.cgroup / "cgroup.procs").read_text().strip(),
+                             "Cgroup processes survived cleanup", timeout=5)
+                self.cgroup.rmdir()
+
+        attempt("stop VMM", stop)
+        attempt("remove cgroup", remove_cgroup)
+        if self.log is not None:
+            attempt("close log", self.log.close)
+        if self.process is None or self.process.poll() is not None:
+            attempt("remove socket", lambda: self.socket.unlink(missing_ok=True))
+            attempt("remove jail", lambda: shutil.rmtree(self.base))
+        attempt("verify cleanup", lambda: assert_clean(self.process, self.socket, self.cgroup, self.base))
+        self.record["cleanup_verified"] = not errors
+        self.record["cleanup_errors"] = errors
+        self.record["exit_code"] = None if self.process is None else self.process.returncode
+        RECORDS.append(self.record)
+        require(not errors, "; ".join(errors))
+
+
+class LaunchTests(unittest.TestCase):
+    def test_launch_inventory_and_stop(self):
+        machine = Machine("normal")
+        try:
+            machine.start()
+            api(machine.socket, "PATCH", "/vm", {"state": "Paused"})
+            self.assertEqual(api(machine.socket, "GET", "/")["state"], "Paused")
+        finally:
+            machine.close()
+
+    def test_cleanup_after_injected_harness_failure(self):
+        machine = Machine("injected-failure")
+        with self.assertRaises(InjectedFailure):
+            try:
+                machine.start()
+                raise InjectedFailure("controlled failure after real guest readiness")
+            finally:
+                machine.close()
+        self.assertTrue(machine.record["boot_observed"])
+        self.assertTrue(machine.record["cleanup_verified"])
+
+
+def main():
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    report_path = OUTPUT / "report.json"
+    report_path.unlink(missing_ok=True)
+    # Preflight precedes test discovery: no zero-test/skip result can report success.
+    prerequisites()
+    hashes = verify_assets()
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(LaunchTests))
+    report = {"commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+              "kernel": platform.release(), "architecture": platform.machine(), "asset_sha256": hashes,
+              "tests_run": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
+              "skipped": len(result.skipped), "scenarios": RECORDS,
+              "diagnostics": [text for _, text in result.errors + result.failures],
+              "scope": "controlled jailed guest boot, inventory and cleanup; not RCE containment"}
+    if not result.wasSuccessful():
+        report["escaped_console_tails"] = {p.name: p.read_bytes()[-3000:].decode(errors="replace")
+                                           for p in OUTPUT.glob("*.log")}
+    report_path.write_text(json.dumps(report, indent=2) + "\n")
+    # Metadata only, never raw guest console bytes or workflow command strings.
+    message = json.dumps(report).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print("::notice title=KVM experiment evidence::" + message)
+    return 0 if result.wasSuccessful() and result.testsRun == 2 and not result.skipped else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError) as error:
+        print(f"KVM EXPERIMENT FAILED: {error!r}", file=sys.stderr)
+        sys.exit(1)

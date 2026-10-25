@@ -32,7 +32,13 @@ test-integration:
     cargo test --locked --test cli --test issue_008 --test issue_009
 
 test-kvm:
-    ./scripts/unavailable.sh KVM 010
+    python3 tests/kvm/issue_010.py
+
+prepare-kvm:
+    python3 scripts/kvm/prepare.py
+
+test-kvm-harness:
+    python3 -m unittest discover -s tests/kvm -p 'test_*.py' -v
 
 test-security:
     ./scripts/unavailable.sh 'runtime security/attack suites' 018
