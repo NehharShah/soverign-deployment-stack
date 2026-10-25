@@ -6,6 +6,7 @@ SOVEREIGN_KVM_TEST_HOST=1. Local absence of hardware is a failure, never a skip.
 """
 
 import fcntl
+from contextlib import contextmanager
 import hashlib
 import http.client
 import json
@@ -106,6 +107,31 @@ class InjectedFailure(Exception):
     """A deliberate harness failure after real guest readiness."""
 
 
+class HarnessInterrupted(KeyboardInterrupt):
+    """Abort the suite while allowing each active machine's finally to clean up."""
+
+
+@contextmanager
+def handle_interrupts():
+    watched = (signal.SIGINT, signal.SIGTERM)
+    previous = {number: signal.getsignal(number) for number in watched}
+
+    def interrupted(number, _frame):
+        # A second graceful signal must not interrupt bounded cleanup. SIGKILL
+        # cannot be handled; the disposable runner remains the final boundary.
+        for sig in watched:
+            signal.signal(sig, signal.SIG_IGN)
+        raise HarnessInterrupted(number)
+
+    try:
+        for number in watched:
+            signal.signal(number, interrupted)
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
 class Machine:
     def __init__(self, name):
         self.name = name
@@ -159,10 +185,12 @@ class Machine:
         config = api(self.socket, "GET", "/vm/config")
         state = api(self.socket, "GET", "/")
         require(state["state"] == "Running", "VMM is not running")
-        for device in ["network-interfaces", "drives"]:
+        for device in ["network-interfaces", "drives", "pmem"]:
             require(config.get(device) == [], "Unexpected configured devices: " + device)
         require(config.get("vsock") is None and config.get("mmds-config") is None,
                 "Unexpected vsock or metadata configuration")
+        for device in ["balloon", "entropy", "memory-hotplug"]:
+            require(config.get(device) is None, "Unexpected configured device: " + device)
         proc = Path("/proc") / str(self.process.pid)
         status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines() if ":" in line)
         require(status["Uid"].split() == ["65534"] * 4, "Jailer did not drop UID")
@@ -256,6 +284,18 @@ class LaunchTests(unittest.TestCase):
         self.assertTrue(machine.record["boot_observed"])
         self.assertTrue(machine.record["cleanup_verified"])
 
+    def test_cleanup_after_sigterm(self):
+        machine = Machine("sigterm")
+        with self.assertRaises(HarnessInterrupted), handle_interrupts():
+            try:
+                machine.start()
+                os.kill(os.getpid(), signal.SIGTERM)
+                self.fail("SIGTERM did not interrupt the controller")
+            finally:
+                machine.close()
+        self.assertTrue(machine.record["boot_observed"])
+        self.assertTrue(machine.record["cleanup_verified"])
+
 
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
@@ -278,12 +318,16 @@ def main():
     # Metadata only, never raw guest console bytes or workflow command strings.
     message = json.dumps(report).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     print("::notice title=KVM experiment evidence::" + message)
-    return 0 if result.wasSuccessful() and result.testsRun == 2 and not result.skipped else 1
+    return 0 if result.wasSuccessful() and result.testsRun == 3 and not result.skipped else 1
 
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        with handle_interrupts():
+            sys.exit(main())
+    except HarnessInterrupted as error:
+        print("KVM EXPERIMENT INTERRUPTED; active machine cleanup was attempted", file=sys.stderr)
+        sys.exit(128 + error.args[0])
     except (OSError, RuntimeError) as error:
         print(f"KVM EXPERIMENT FAILED: {error!r}", file=sys.stderr)
         sys.exit(1)

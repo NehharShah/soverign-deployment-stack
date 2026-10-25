@@ -3,6 +3,7 @@
 import importlib.util
 from pathlib import Path
 import socket
+import signal
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,18 @@ prepare = load("prepare", ROOT / "scripts/kvm/prepare.py")
 
 
 class HarnessTests(unittest.TestCase):
+    def test_sigterm_and_sigint_run_finally_and_restore_handlers(self):
+        for number in [signal.SIGTERM, signal.SIGINT]:
+            previous = signal.getsignal(number)
+            cleaned = []
+            with self.assertRaises(harness.HarnessInterrupted), harness.handle_interrupts():
+                try:
+                    signal.raise_signal(number)
+                finally:
+                    cleaned.append(True)
+            self.assertEqual(cleaned, [True])
+            self.assertEqual(signal.getsignal(number), previous)
+
     def test_missing_kvm_is_a_failure_not_a_skip(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(RuntimeError, "KVM|kvm"):
