@@ -171,7 +171,7 @@ class Endpoint:
             self.thread.join(timeout=3)
             if self.thread.is_alive():
                 raise RuntimeError('Endpoint worker survived revocation')
-        if self.path_identity is not None and self.path.exists():
+        if self.path_identity is not None and os.path.lexists(self.path):
             identity = self.path.lstat()
             if not stat.S_ISSOCK(identity.st_mode) or (identity.st_dev, identity.st_ino) != self.path_identity:
                 raise RuntimeError('Endpoint path was replaced; refusing to unlink it')

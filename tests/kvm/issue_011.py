@@ -2,7 +2,10 @@
 """Real two-guest vsock experiment. Requires root on a disposable KVM host."""
 
 import json
+from datetime import datetime, timezone
+import os
 import platform
+import signal
 import socket
 import stat
 import struct
@@ -61,9 +64,22 @@ class Control:
 
 
 class VsockTests(unittest.TestCase):
-    def setUp(self):
+    def run(self, result=None):
         self.resources = []
         self.endpoints = []
+        self.machines = []
+        try:
+            return super().run(result)
+        except BaseException as interrupted:
+            # unittest bypasses addCleanup on KeyboardInterrupt, including our
+            # SIGINT/SIGTERM exception. Retain cancellation if teardown also fails.
+            try:
+                self.cleanup()
+            except BaseException as cleanup_error:
+                raise interrupted from cleanup_error
+            raise
+
+    def setUp(self):
         self.addCleanup(self.cleanup)
         self.a = self.instance('alpha', 3)
         self.b = self.instance('beta', 4)
@@ -73,8 +89,10 @@ class VsockTests(unittest.TestCase):
         return resource
 
     def instance(self, principal, cid):
-        machine = self.own(launch.Machine(self._testMethodName + '-' + principal, cid=cid,
-                                         initrd=launch.ASSETS / 'vsock-initramfs.cpio'))
+        with launch.defer_interrupts():
+            machine = self.own(launch.Machine(self._testMethodName + '-' + principal, cid=cid,
+                                             initrd=launch.ASSETS / 'vsock-initramfs.cpio'))
+            self.machines.append(machine)
         machine.name += '-' + machine.identifier[-8:]
         machine.record['scenario'] = machine.name
         machine.start()
@@ -86,18 +104,26 @@ class VsockTests(unittest.TestCase):
         self.endpoints.append(endpoint)
         self.assertEqual(stat.S_IMODE(endpoint.path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(machine.base.stat().st_mode), 0o700)
-        control = self.own(Control(machine))
+        with launch.defer_interrupts():
+            control = self.own(Control(machine))
         return machine, endpoint, control
 
     def cleanup(self):
+        if not self.resources:
+            return
         errors = []
         with launch.defer_interrupts():
-            for resource in reversed(self.resources):
+            pending = list(reversed(self.resources))
+            self.resources.clear()
+            for resource in pending:
                 try:
                     resource.close()
                 except Exception as error:
                     errors.append(repr(error))
             OBSERVATIONS.append(dict(scenario=self._testMethodName, cleanup_errors=errors,
+                                     machines=[{key: m.record.get(key) for key in
+                                                ('id', 'boot_observed', 'cleanup_verified', 'exit_code',
+                                                 'guest_inventory')} for m in self.machines],
                                      endpoints=[dict(principal=e.principal, cid=e.cid,
                                                      generation=e.generation, pid=e.pid, uid=e.uid,
                                                      accepted=e.accepted, rejected=e.rejected,
@@ -188,6 +214,28 @@ class VsockTests(unittest.TestCase):
         self.allowed(self.b)
 
 
+class CancellationTests(unittest.TestCase):
+    def test_sigterm_cleans_both_guests_and_endpoints(self):
+        class InterruptProbe(VsockTests):
+            def interrupt_active_guests(self):
+                self.allowed(self.a)
+                self.allowed(self.b)
+                os.kill(os.getpid(), signal.SIGTERM)
+                self.fail('SIGTERM was not propagated')
+
+        probe = InterruptProbe('interrupt_active_guests')
+        with self.assertRaises(launch.HarnessInterrupted), launch.handle_interrupts():
+            probe.run(unittest.TestResult())
+        self.assertEqual(probe.resources, [])
+        self.assertEqual(len(probe.machines), 2)
+        for machine in probe.machines:
+            self.assertTrue(machine.record['boot_observed'])
+            self.assertTrue(machine.record['cleanup_verified'])
+        for endpoint in probe.endpoints:
+            self.assertFalse(endpoint.thread.is_alive())
+            self.assertFalse(endpoint.path.exists())
+
+
 def notice(title, value):
     message = json.dumps(value).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
     print(f'::notice title={title}::' + message)
@@ -199,9 +247,15 @@ def main():
     report_path.unlink(missing_ok=True)
     launch.prerequisites()
     hashes, guest_build = launch.verify_assets(), verify()
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(VsockTests))
+    suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(case)
+                               for case in (VsockTests, CancellationTests))
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
     report = dict(commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=launch.ROOT, text=True).strip(),
+                  timestamp=datetime.now(timezone.utc).isoformat(),
                   kernel=platform.release(), asset_sha256=hashes, guest_build=guest_build,
+                  machines_run=len(launch.RECORDS),
+                  machines_booted=sum(r['boot_observed'] for r in launch.RECORDS),
+                  machines_cleaned=sum(r['cleanup_verified'] for r in launch.RECORDS),
                   tests_run=result.testsRun, failures=len(result.failures), errors=len(result.errors),
                   skipped=len(result.skipped), scenarios=OBSERVATIONS, machines=launch.RECORDS,
                   diagnostics=[text for _, text in result.failures + result.errors],
@@ -212,11 +266,10 @@ def main():
     notice('Vsock guest build', guest_build)
     for record in OBSERVATIONS:
         notice('Vsock scenario ' + record['scenario'], record)
-    for record in launch.RECORDS:
-        notice('Vsock machine ' + record['scenario'], record)
     for index, diagnostic in enumerate(report['diagnostics']):
         notice(f'Vsock failure {index}', diagnostic[-1800:])
-    return 0 if result.wasSuccessful() and result.testsRun == 4 and not result.skipped else 1
+    return 0 if (result.wasSuccessful() and result.testsRun == 5 and not result.skipped
+                 and report['machines_run'] == report['machines_booted'] == report['machines_cleaned'] == 11) else 1
 
 
 if __name__ == '__main__':

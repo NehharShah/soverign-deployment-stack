@@ -41,4 +41,4 @@ Revoke test endpoints, close accepted streams, stop both owned VMMs and remove o
 
 ## Outcome
 
-Implementation and real vsock validation pending.
+The initial four transport scenarios and four launch scenarios passed real KVM run 40221074170. Fresh review found a HIGH interruption cleanup defect; guaranteed runner cleanup and local regressions now address it. A fifth real guest cancellation scenario and final reviewer clearance are pending. Local helper count is 23. GitHub limits notices per step, so bounded per-scenario annotations now include compact machine lifecycle records; complete reports remain in the artifact.
