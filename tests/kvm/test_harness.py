@@ -23,6 +23,14 @@ prepare = load("prepare", ROOT / "scripts/kvm/prepare.py")
 
 
 class HarnessTests(unittest.TestCase):
+    def test_cancellation_survives_a_simultaneous_cleanup_failure(self):
+        with self.assertRaises(harness.HarnessInterrupted) as caught, harness.handle_interrupts():
+            with harness.defer_interrupts():
+                signal.raise_signal(signal.SIGTERM)
+                raise RuntimeError("controlled cleanup failure")
+        self.assertIsInstance(caught.exception.__context__, RuntimeError)
+        self.assertEqual(str(caught.exception.__context__), "controlled cleanup failure")
+
     def test_first_signal_during_cleanup_is_deferred_until_jail_is_removed(self):
         for number in [signal.SIGTERM, signal.SIGINT]:
             machine = harness.Machine("cleanup-signal-helper")

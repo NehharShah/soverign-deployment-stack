@@ -149,8 +149,8 @@ def defer_interrupts():
         for number, handler in previous.items():
             signal.signal(number, handler)
         signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
-    if pending:
-        raise HarnessInterrupted(pending[0])
+        if pending:
+            raise HarnessInterrupted(pending[0])
 
 
 class Machine:
@@ -372,9 +372,18 @@ def main():
         report["escaped_console_tails"] = {p.name: p.read_bytes()[-3000:].decode(errors="replace")
                                            for p in OUTPUT.glob("*.log")}
     report_path.write_text(json.dumps(report, indent=2) + "\n")
-    # Metadata only, never raw guest console bytes or workflow command strings.
-    message = json.dumps(report).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-    print("::notice title=KVM experiment evidence::" + message)
+    # Separate bounded records avoid GitHub's per-annotation truncation. The full
+    # report and console logs remain in the artifact. Never emit raw guest bytes.
+    def notice(title, value):
+        message = json.dumps(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::notice title={title}::" + message)
+
+    notice("KVM experiment evidence", {key: value for key, value in report.items()
+                                       if key not in ("scenarios", "diagnostics", "escaped_console_tails")})
+    for record in RECORDS:
+        notice("KVM scenario " + record["scenario"], record)
+    for index, diagnostic in enumerate(report["diagnostics"]):
+        notice(f"KVM failure {index}", diagnostic[-1500:])
     return 0 if result.wasSuccessful() and result.testsRun == 4 and not result.skipped else 1
 
 
@@ -384,6 +393,8 @@ if __name__ == "__main__":
             sys.exit(main())
     except HarnessInterrupted as error:
         print("KVM EXPERIMENT INTERRUPTED; active machine cleanup was attempted", file=sys.stderr)
+        if error.__context__ is not None:
+            print(f"Interruption context: {error.__context__!r}", file=sys.stderr)
         sys.exit(128 + error.args[0])
     except (OSError, RuntimeError) as error:
         print(f"KVM EXPERIMENT FAILED: {error!r}", file=sys.stderr)

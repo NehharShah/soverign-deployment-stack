@@ -7,7 +7,7 @@
 | API BOUNDARIES | `cargo test --locked --workspace --doc` | 10 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope and no assurance ordering/boolean conversion |
 | DEPENDENCIES | `just deps` | cargo-deny source/license/bans and RustSec scan; not runtime security |
 | KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios on an isolated Linux x86_64 KVM host; missing prerequisites fail |
-| KVM HARNESS | `just test-kvm-harness` | 11 hardware-independent failure/fixture checks; not guest execution evidence |
+| KVM HARNESS | `just test-kvm-harness` | 12 hardware-independent failure/fixture checks; not guest execution evidence |
 | SECURITY / ATTACK | `just test-security` | Intentionally exits 2 until actual issue 018 suite exists |
 | SLOW | per-issue future harness | KVM/fuzz/model/benchmark results require named hardware, duration and bounds |
 | DEMO / BENCHMARK | `just demo`, `just benchmark` | Intentionally exit 2 until 062/083 |
@@ -23,7 +23,7 @@
 - Actionlint for workflows, ShellCheck for every tracked shell script, rumdl for Markdown, and syntax parsing for every tracked JSON/TOML file and Cargo.lock. `just setup-ci` installs checksum-pinned Linux x86_64 linters; `just lint-repository` runs them and requires Python 3.11 or newer. Markdown line length is unrestricted for prose/tables; GitHub templates do not require a page heading.
 - Cargo-deny licenses, sources and dependency bans, plus a freshly fetched RustSec advisory database. Only pinned helper binaries are cached; advisory results are never cached.
 - A release build and smoke tests of the binary extracted from its delivery archive, including help/version and rejection of the unimplemented deploy command.
-- A required Firecracker/KVM job on disposable hosted Ubuntu: real KVM preflight, checksum-pinned preparation, harness regression tests, and actual jailed guest launch/cleanup. Availability is checked on every run; it is not inferred from the runner label. Seven-day Actions artifacts retain the machine-readable report and console logs, and a check annotation retains the escaped report.
+- A required Firecracker/KVM job on disposable hosted Ubuntu: real KVM preflight, checksum-pinned preparation, harness regression tests, and actual jailed guest launch/cleanup. Availability is checked on every run; it is not inferred from the runner label. Seven-day Actions artifacts retain the machine-readable report and console logs, and check annotations retain the escaped summary and individual scenarios.
 
 The stable `CI checks` status fails when any required job fails, is skipped or is cancelled. Maintainers can select this status in branch protection; adding the workflow does not configure repository protection rules.
 
