@@ -6,13 +6,14 @@
 | INTEGRATION | `just test-integration` | CLI processes, authority primitives and scoped evidence; 27 tests on Unix (26 on other platforms) |
 | API BOUNDARIES | `cargo test --locked --workspace --doc` | 10 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope and no assurance ordering/boolean conversion |
 | DEPENDENCIES | `just deps` | cargo-deny source/license/bans and RustSec scan; not runtime security |
-| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios on an isolated Linux x86_64 KVM host; missing prerequisites fail |
-| KVM HARNESS | `just test-kvm-harness` | 12 hardware-independent failure/fixture checks; not guest execution evidence |
+| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios and 6 vsock transport/cancellation scenarios on an isolated Linux x86_64 KVM host; missing prerequisites fail |
+| RUST TRANSPORT | `cargo test --locked -p sovereign-transport` | 10 Linux-only transport checks; no guest execution |
+| KVM HARNESS | `just test-kvm-harness` | 22 hardware-independent failure/fixture checks; not guest execution evidence |
 | SECURITY / ATTACK | `just test-security` | Intentionally exits 2 until actual issue 018 suite exists |
 | SLOW | per-issue future harness | KVM/fuzz/model/benchmark results require named hardware, duration and bounds |
 | DEMO / BENCHMARK | `just demo`, `just benchmark` | Intentionally exit 2 until 062/083 |
 
-`just check` runs formatting, Clippy, Rust tests, rustdoc compile-fail checks and documentation builds with warnings denied. CI runs the same Cargo commands and the `just deps` script. Run `./scripts/setup.sh` from any directory; it resolves the checkout and uses locked pinned tools. No live service is required for bootstrap; snapshot restoration never implies a process is running.
+`just check` runs formatting, Clippy, Rust tests, rustdoc compile-fail checks and documentation builds with warnings denied. On Linux it also lints the separate vsock fixture and builds the Rust transport driver and runs Python harness/process regressions. CI runs the same Cargo commands and the `just deps` script. Run `./scripts/setup.sh` from any directory; it resolves the checkout and uses locked pinned tools. No live service is required for bootstrap; snapshot restoration never implies a process is running.
 
 ## CI and build delivery
 
@@ -21,9 +22,9 @@
 - Rust formatting, Clippy on all workspace targets/features, and API documentation with warnings denied.
 - Debug and release tests on Linux, macOS and Windows, plus doctests. The Unix-only invalid-UTF-8 argv test is excluded on Windows; this is CLI portability coverage, not runtime platform support.
 - Actionlint for workflows, ShellCheck for every tracked shell script, rumdl for Markdown, and syntax parsing for every tracked JSON/TOML file and Cargo.lock. `just setup-ci` installs checksum-pinned Linux x86_64 linters; `just lint-repository` runs them and requires Python 3.11 or newer. Markdown line length is unrestricted for prose/tables; GitHub templates do not require a page heading.
-- Cargo-deny licenses, sources and dependency bans, plus a freshly fetched RustSec advisory database. Only pinned helper binaries are cached; advisory results are never cached.
+- Cargo-deny licenses, sources and dependency bans, plus a freshly fetched RustSec advisory database. Both the product and separate vsock fixture lockfiles are checked. Only pinned helper binaries are cached; advisory results are never cached.
 - A release build and smoke tests of the binary extracted from its delivery archive, including help/version and rejection of the unimplemented deploy command.
-- A required Firecracker/KVM job on disposable hosted Ubuntu: real KVM preflight, checksum-pinned preparation, harness regression tests, and actual jailed guest launch/cleanup. Availability is checked on every run; it is not inferred from the runner label. Seven-day Actions artifacts retain the machine-readable report and console logs, and check annotations retain the escaped summary and individual scenarios.
+- A required Firecracker/KVM job on disposable hosted Ubuntu: real KVM preflight, checksum-pinned preparation, harness regression tests, and actual jailed guest launch/cleanup and cross-instance vsock probes. Availability is checked on every run; it is not inferred from the runner label. Seven-day Actions artifacts retain the machine-readable report and console logs, and check annotations retain the escaped summary and individual scenarios.
 
 The stable `CI checks` status fails when any required job fails, is skipped or is cancelled. Maintainers can select this status in branch protection; adding the workflow does not configure repository protection rules.
 
@@ -37,16 +38,21 @@ The KVM job uses disposable GitHub-hosted runners with read-only repository toke
 
 ## Reproduce the KVM launch experiment
 
-Use a disposable Linux x86_64 test host with readable/writable `/dev/kvm`, cgroup v2 with memory/pids/CPU controllers available at its root, Python 3.11+, util-linux `unshare`, `dpkg-deb`, and root privileges for the jailer. Do not use a production host. No cloud credentials or guest network connection are needed.
+Use a disposable Linux x86_64 test host with readable/writable `/dev/kvm`, cgroup v2 with memory/pids/CPU controllers available at its root, Python 3.11+, util-linux `unshare`/`setpriv`, `dpkg-deb`, the pinned Rust toolchain with its musl target, and root privileges for the jailer. Do not use a production host. No cloud credentials or guest network connection are needed.
 
 ```sh
 python3 scripts/kvm/prepare.py
+rustup target add x86_64-unknown-linux-musl
+python3 scripts/kvm/prepare_vsock.py
 python3 -m unittest discover -s tests/kvm -p 'test_*.py' -v
 sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_010.py
+sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_011.py
 ```
 
-Preparation verifies the fixed upstream hashes in `tests/kvm/artifacts.json` and generates an uncompressed initramfs with fixed entry order, owners, modes, inodes and timestamps. Its digest is committed too. The kernel, BusyBox and Firecracker binaries are upstream builds, not locally reproducible compiler builds. The boot-only initramfs is an experiment fixture, not the production guest image planned in #12; there is no persistent root disk, scratch disk or vsock interface yet.
+Preparation verifies the fixed upstream hashes in `tests/kvm/artifacts.json` and generates an uncompressed initramfs with fixed entry order, owners, modes, inodes and timestamps. Its digest is committed too. The kernel, BusyBox and Firecracker binaries are upstream builds, not locally reproducible compiler builds. The boot-only initramfs is an experiment fixture, not the production guest image planned in #12; it has no persistent root or scratch disk. Issue #11 builds a separate static Rust vsock fixture with a locked dependency graph, recorded source/toolchain/output hashes and the same pinned kernel/BusyBox. Preparation also builds the Rust host transport driver and records/verifies its source and binary hashes. It adds only a vsock device. The original #10 fixture remains unchanged.
 
 Four scenarios boot the real guest and verify normal pause/stop, cleanup after an injected exception, and SIGTERM both before and during cleanup. The controller handles SIGINT/SIGTERM through bounded cleanup; SIGKILL, a host crash or forced runner destruction cannot run Python cleanup and rely on disposal of the runner. The harness has no daemon mode and uses private jail, socket and cgroup paths. It rejects premature VMM exits, stop timeouts, surviving processes, stale sockets or residual directories. Caller timestamps and guest console inventory are observations corroborated by host/API checks, not attestation.
 
 See [issue #10 evidence](evidence/010.md) for the exact measured scope, source pins, run identifiers and review findings. Runtime attack suites, host-escape resistance and production isolation are not established by booting this fixture.
+
+The [issue #11 evidence](evidence/011.md) records the separate transport experiment. `target/kvm/issue011-report.json` contains six scenarios with thirteen guest lifetimes, including two concurrent guests and one same-CID replacement and SIGTERM both during active operation and during nested teardown. The host endpoint uses the `sovereign-transport` Rust library through a thin Rust fixture driver. Python is VM/process orchestration and probe code only. The echo experiment does not implement a production gateway or identity provider.

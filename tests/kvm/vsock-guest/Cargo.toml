@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "sovereign-vsock-fixture"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+vsock = "=0.5.4"
+nix = { version = "=0.31.2", features = ["socket"] }
+
+[profile.release]
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"

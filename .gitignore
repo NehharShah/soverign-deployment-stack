@@ -1,4 +1,5 @@
 /target/
+tests/kvm/vsock-guest/target/
 /.local/
 __pycache__/
 *.pyc

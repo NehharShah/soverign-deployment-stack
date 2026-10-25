@@ -1,6 +1,6 @@
 # Next issue
 
 - Milestone: **M1 - RCE Containment Vertical Slice**.
-- Current issue: [#10 - Validate Firecracker launch and cleanup on a KVM host](https://github.com/NehharShah/soverign-deployment-stack/issues/10).
-- Dependencies #5 and #9 are closed. PR #95 was squash-merged as `0dcaa2d`. Real KVM access and jailed guest boot were observed on GitHub-hosted Ubuntu; the cloud workspace itself still has no `/dev/kvm`.
-- Branch: `issue-10-firecracker-kvm`, created from that updated main; PR #96. Keep #10 open and this pointer on #10 until the user reviews and merges its PR.
+- Current issue: [#11 - Validate host-to-guest vsock communication without a NIC](https://github.com/NehharShah/soverign-deployment-stack/issues/11).
+- Dependency #10 is closed. PR #96 was squash-merged as `310b2f1`. Real KVM access is available on the disposable GitHub-hosted runner; the cloud workspace itself still has no `/dev/kvm`.
+- Branch: `issue-11-vsock-transport`, created from that updated main; [PR #97](https://github.com/NehharShah/soverign-deployment-stack/pull/97). Keep #11 open and this pointer on #11 until the user reviews and merges its PR.

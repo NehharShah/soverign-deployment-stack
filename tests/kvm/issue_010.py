@@ -154,8 +154,10 @@ def defer_interrupts():
 
 
 class Machine:
-    def __init__(self, name):
+    def __init__(self, name, *, cid=None, initrd=None):
         self.name = name
+        self.cid = cid
+        self.initrd = initrd or ASSETS / "initramfs.cpio"
         self.identifier = "sovereign-010-" + uuid.uuid4().hex
         self.base = Path(tempfile.mkdtemp(prefix="sv010-", dir="/tmp"))
         self.jail = self.base / "firecracker" / self.identifier / "root"
@@ -175,7 +177,7 @@ class Machine:
             (self.cgroup / name).write_text(value)
         self.jail.mkdir(parents=True)
         for name in ["vmlinux", "initramfs.cpio"]:
-            shutil.copyfile(ASSETS / name, self.jail / name)
+            shutil.copyfile(self.initrd if name == "initramfs.cpio" else ASSETS / name, self.jail / name)
             (self.jail / name).chmod(0o444)
         self.log = (OUTPUT / f"{self.name}.log").open("wb")
         command = ["unshare", "--net", str(ASSETS / "jailer"),
@@ -195,6 +197,8 @@ class Machine:
         api(self.socket, "PUT", "/boot-source", {
             "kernel_image_path": "/vmlinux", "initrd_path": "/initramfs.cpio",
             "boot_args": "console=ttyS0 reboot=k panic=1 pci=off rdinit=/init"})
+        if self.cid is not None:
+            api(self.socket, "PUT", "/vsock", {"guest_cid": self.cid, "uds_path": "/v.sock"})
         api(self.socket, "PUT", "/actions", {"action_type": "InstanceStart"})
         def booted():
             require(self.process.poll() is None, "VMM exited before guest readiness")
@@ -208,8 +212,11 @@ class Machine:
         require(state["state"] == "Running", "VMM is not running")
         for device in ["network-interfaces", "drives", "pmem"]:
             require(config.get(device) == [], "Unexpected configured devices: " + device)
-        require(config.get("vsock") is None and config.get("mmds-config") is None,
-                "Unexpected vsock or metadata configuration")
+        vsock = config.get("vsock")
+        require((vsock is None if self.cid is None else
+                 vsock == {"guest_cid": self.cid, "uds_path": "/v.sock"}),
+                "Unexpected vsock configuration")
+        require(config.get("mmds-config") is None, "Unexpected metadata configuration")
         for device in ["balloon", "entropy", "memory-hotplug"]:
             require(config.get(device) is None, "Unexpected configured device: " + device)
         proc = Path("/proc") / str(self.process.pid)
@@ -232,7 +239,8 @@ class Machine:
             kind, _, value = line.partition(":")
             if kind in inventory:
                 inventory[kind].append(value)
-        require(inventory["net"] == ["lo"] and inventory["virtio"] == [],
+        require(inventory["net"] == ["lo"] and
+                inventory["virtio"] == ([] if self.cid is None else ["0x0013"]),
                 "Unexpected guest NIC or virtio device")
         self.record.update({"boot_observed": True, "pid": self.process.pid,
                             "guest_inventory": inventory, "vmm_configuration": config,

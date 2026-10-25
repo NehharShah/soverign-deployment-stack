@@ -7,8 +7,13 @@ yanked = "deny"
 
 [licenses]
 version = 2
-allow = ["Apache-2.0"]
+allow = ["Apache-2.0", "MIT"]
 confidence-threshold = 0.93
+
+# serde's derive macros use Unicode identifier tables under this permissive license.
+[[licenses.exceptions]]
+name = "unicode-ident"
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
 
 [bans]
 multiple-versions = "deny"
