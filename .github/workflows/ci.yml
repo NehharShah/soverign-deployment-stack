@@ -17,6 +17,17 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  kvm:
+    name: KVM host preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require real KVM access
+        run: sudo python3 scripts/kvm/preflight.py
+
   rust-lint:
     name: Rust lint and documentation
     runs-on: ubuntu-24.04
