@@ -230,14 +230,20 @@ class Machine:
                 errors.append(f"{label}: {error!r}")
 
         def stop():
-            if self.process is not None and self.process.poll() is None:
-                self.process.terminate()
-                try:
-                    self.process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    errors.append("VMM did not stop on SIGTERM")
-                    os.killpg(self.process.pid, signal.SIGKILL)
-                    self.process.wait(timeout=5)
+            if self.process is None:
+                return
+            if self.process.poll() is not None:
+                errors.append(f"VMM exited before requested stop: {self.process.returncode}")
+                return
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                errors.append("VMM did not stop on SIGTERM")
+                os.killpg(self.process.pid, signal.SIGKILL)
+                self.process.wait(timeout=5)
+            if self.process.returncode != -signal.SIGTERM:
+                errors.append(f"Unexpected VMM shutdown status: {self.process.returncode}")
 
         def remove_cgroup():
             if self.cgroup.exists():

@@ -23,6 +23,15 @@ prepare = load("prepare", ROOT / "scripts/kvm/prepare.py")
 
 
 class HarnessTests(unittest.TestCase):
+    def test_premature_process_exit_cannot_count_as_successful_stop(self):
+        machine = harness.Machine("premature-exit-helper")
+        machine.process = subprocess.Popen([sys.executable, "-c", "raise SystemExit(23)"])
+        machine.process.wait(timeout=5)
+        with self.assertRaisesRegex(RuntimeError, "exited before requested stop"):
+            machine.close()
+        self.assertFalse(machine.record["cleanup_verified"])
+        self.assertFalse(machine.base.exists())
+
     def test_sigterm_and_sigint_run_finally_and_restore_handlers(self):
         for number in [signal.SIGTERM, signal.SIGINT]:
             previous = signal.getsignal(number)
