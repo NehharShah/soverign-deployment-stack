@@ -212,7 +212,7 @@ class Machine:
             api(self.socket, "PUT", "/drives/root", {"drive_id": "root", "path_on_host": "/root.ext4",
                                                      "is_root_device": True, "is_read_only": True})
             if self.root_probe_alias:
-                api(self.socket, "PUT", "/drives/root-probe", {"drive_id": "root-probe", "path_on_host": "/root.ext4",
+                api(self.socket, "PUT", "/drives/root_probe", {"drive_id": "root_probe", "path_on_host": "/root.ext4",
                                                                "is_root_device": False, "is_read_only": True})
         api(self.socket, "PUT", "/boot-source", boot)
         if self.cid is not None:
@@ -237,7 +237,7 @@ class Machine:
         if self.root_disk is None:
             require(drives == [], "Unexpected configured drives")
         else:
-            expected_ids = {"root", "root-probe"} if self.root_probe_alias else {"root"}
+            expected_ids = {"root", "root_probe"} if self.root_probe_alias else {"root"}
             require(isinstance(drives, list) and len(drives) == len(expected_ids) and
                     {drive.get("drive_id") for drive in drives} == expected_ids, "Unexpected root/probe drives")
             for drive in drives:
