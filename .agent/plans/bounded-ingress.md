@@ -10,7 +10,7 @@ Dependency #14 is closed. INV-001/002/005/008/009/010/014 and ADR-0001/0002/0004
 
 ## Progress
 
-Verified merge and dependency, fetched main explicitly, created the fresh branch and removed the stale blocked label. Implementation and tests are pending.
+Verified merge and dependency, fetched main explicitly, created the fresh branch and removed the stale blocked label. Implemented Rust ingress, strict app records, the guest app fixture and the real KVM harness. Opened draft PR #101. Local checks, dependencies and controlled builds passed; CI run 40346752227 passed all three ingress scenarios with seven guest lifetimes and the prior runtime suites.
 
 ## Decisions
 
@@ -42,4 +42,4 @@ Revoke the ingress listener, wait for bounded admitted operations, close clients
 
 ## Outcome
 
-Pending implementation, real hardware evidence and fresh review.
+Implemented in PR #101 with exact hardware evidence in docs/evidence/015.md. All nine CI checks passed in run 40346752227. Fresh review independently verified implementation, harness, source hashes and runtime evidence with no unresolved findings. Keep #15 open and wait for user review and squash merge before starting another issue.
