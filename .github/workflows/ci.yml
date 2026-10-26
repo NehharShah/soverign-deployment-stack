@@ -35,15 +35,19 @@ jobs:
           python3 scripts/kvm/prepare_vsock.py
       - name: Test harness failure handling
         run: python3 -m unittest discover -s tests/kvm -p 'test_*.py' -v
+      - name: Build and compare two controlled minimal root images
+        run: python3 scripts/kvm/prepare_image.py
       - name: Launch, inspect and clean up real jailed guests
         run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_010.py
       - name: Test bounded vsock channels and hostile guest claims
         run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_011.py
+      - name: Test read-only backing and fresh guest scratch
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_012.py
       - name: Retain experiment evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kvm-issues-010-011-${{ github.sha }}
+          name: kvm-issues-010-012-${{ github.sha }}
           path: target/kvm/
           if-no-files-found: warn
           retention-days: 7

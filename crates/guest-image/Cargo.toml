@@ -1,0 +1,22 @@
+[package]
+name = "sovereign-guest-image"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+publish = false
+description = "Controlled minimal guest image recipe and inventory validation"
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10.9"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "=0.31.2", features = ["mount"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"

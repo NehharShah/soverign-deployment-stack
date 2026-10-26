@@ -1,6 +1,6 @@
 # Next issue
 
 - Milestone: **M1 - RCE Containment Vertical Slice**.
-- Current issue: [#11 - Validate host-to-guest vsock communication without a NIC](https://github.com/NehharShah/soverign-deployment-stack/issues/11).
-- Dependency #10 is closed. PR #96 was squash-merged as `310b2f1`. Real KVM access is available on the disposable GitHub-hosted runner; the cloud workspace itself still has no `/dev/kvm`.
-- Branch: `issue-11-vsock-transport`, created from that updated main; [PR #97](https://github.com/NehharShah/soverign-deployment-stack/pull/97). Keep #11 open and this pointer on #11 until the user reviews and merges its PR.
+- Current issue: [#12 - Build a deterministic minimal guest image](https://github.com/NehharShah/soverign-deployment-stack/issues/12).
+- Dependency #10 is closed; #11 also closed with PR #97, merged as `ae6b1b9`. Real KVM is available on disposable hosted Ubuntu; the workspace has no `/dev/kvm`.
+- Branch: `issue-12-minimal-guest-image`, from that updated main. Keep #12 open until the user reviews and merges its PR.
