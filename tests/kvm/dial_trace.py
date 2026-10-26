@@ -4,9 +4,9 @@ import ipaddress
 import re
 
 END = r'\) = (?:0|-1 EINPROGRESS \(Operation now in progress\))'
-V4 = re.compile(r'([0-9]+) connect\([0-9]+, \{sa_family=AF_INET, sin_port=htons\(([0-9]+)\), '
+V4 = re.compile(r'([0-9]+)[ \t]+connect\([0-9]+, \{sa_family=AF_INET, sin_port=htons\(([0-9]+)\), '
                 r'sin_addr=inet_addr\("([^"]+)"\)\}, 16' + END)
-V6 = re.compile(r'([0-9]+) connect\([0-9]+, \{sa_family=AF_INET6, sin6_port=htons\(([0-9]+)\), '
+V6 = re.compile(r'([0-9]+)[ \t]+connect\([0-9]+, \{sa_family=AF_INET6, sin6_port=htons\(([0-9]+)\), '
                 r'sin6_flowinfo=htonl\(0\), inet_pton\(AF_INET6, "([^"]+)", &sin6_addr\), '
                 r'sin6_scope_id=0\}, 28' + END)
 

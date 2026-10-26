@@ -8,6 +8,7 @@ V6 = b'124 connect(4, {sa_family=AF_INET6, sin6_port=htons(8081), sin6_flowinfo=
 class DialTraceTests(unittest.TestCase):
     def test_observes_exact_ipv4_and_ipv6_attempts(self):
         self.assertEqual(validate(V4, ('127.0.0.1',8080),1)['connect_calls'],1)
+        self.assertEqual(validate(V4.replace(b'123 connect', b'123   connect'), ('127.0.0.1',8080),1)['connect_calls'],1)
         self.assertEqual(validate(V6, ('::1',8081),1)['connect_calls'],1)
         self.assertEqual(validate(b'', ('::1',8081),0)['connect_calls'],0)
 
