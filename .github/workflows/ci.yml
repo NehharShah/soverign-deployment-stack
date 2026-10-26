@@ -51,11 +51,15 @@ jobs:
         run: python3 scripts/kvm/prepare_gateway.py
       - name: Test gateway authority and upstream effects
         run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_014.py
+      - name: Build the bounded Rust ingress
+        run: python3 scripts/kvm/prepare_ingress.py
+      - name: Test local HTTP ingress and management separation
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_015.py
       - name: Retain experiment evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kvm-issues-010-014-${{ github.sha }}
+          name: kvm-issues-010-015-${{ github.sha }}
           path: target/kvm/
           if-no-files-found: warn
           retention-days: 7

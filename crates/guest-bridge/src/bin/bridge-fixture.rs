@@ -2,6 +2,10 @@
 //! Test-only PID1/control server and malicious bridge replacement. Never an app loader.
 
 #[cfg(target_os = "linux")]
+#[path = "bridge-fixture/app.rs"]
+mod app;
+
+#[cfg(target_os = "linux")]
 mod fixture {
     use nix::{
         mount::{MsFlags, mount},
@@ -114,7 +118,7 @@ mod fixture {
         Ok(u32::from_be_bytes(bytes))
     }
 
-    fn control(mut stream: VsockStream) -> io::Result<()> {
+    fn control(mut stream: VsockStream, app: &super::app::App) -> io::Result<()> {
         stream.set_read_timeout(Some(Duration::from_secs(15)))?;
         stream.set_write_timeout(Some(Duration::from_secs(3)))?;
         loop {
@@ -131,6 +135,7 @@ mod fixture {
             stream.read_exact(&mut bytes)?;
             let response = (|| -> io::Result<Vec<u8>> {
                 match opcode[0] {
+                    7 => super::app::control(app, &bytes),
                     1 | 6 => raw(&bytes, opcode[0] == 6),
                     4 => {
                         let request = decode_request(&bytes)?;
@@ -197,10 +202,11 @@ mod fixture {
             return replacement();
         }
         init()?;
+        let app = super::app::start()?;
         let listener = VsockListener::bind_with_cid_port(u32::MAX, 7000)?;
         println!("SOVEREIGN_011_READY");
         for stream in listener.incoming() {
-            let _ = control(stream?);
+            let _ = control(stream?, &app);
         }
         Ok(())
     }

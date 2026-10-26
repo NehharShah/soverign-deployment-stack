@@ -14,7 +14,7 @@ from prepare_vsock import INPUTS as TRANSPORT_INPUTS
 
 INPUTS = sorted(set(IMAGE_INPUTS + TRANSPORT_INPUTS + ['scripts/kvm/prepare_bridge.py',
     'crates/guest-bridge/Cargo.toml', 'crates/guest-bridge/src/lib.rs',
-    'crates/guest-bridge/src/main.rs', 'crates/guest-bridge/src/bin/bridge-fixture.rs']))
+    'crates/guest-bridge/src/main.rs', 'crates/guest-bridge/src/bin/bridge-fixture/app.rs', 'crates/guest-bridge/src/bin/bridge-fixture.rs']))
 
 
 def inputs():

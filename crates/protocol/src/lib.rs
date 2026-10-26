@@ -2,6 +2,7 @@
 //! Experimental echo transport, not a capability protocol or authorization grant.
 
 pub mod frame;
+pub mod ingress;
 
 use serde::{Deserialize, Serialize};
 use std::io;
