@@ -150,6 +150,10 @@ fn run() -> std::io::Result<()> {
     })();
     let raw_errno = raw_write.err().and_then(|e| e.raw_os_error());
     if !matches!(raw_errno, Some(libc::EROFS | libc::EIO)) {
+        eprintln!(
+            "SOVEREIGN_012_RAW_RESULT errno={raw_errno:?} guest_clear_readonly_succeeded={}",
+            clear_ro.status.success()
+        );
         return Err(error("raw backing write did not fail with EROFS/EIO"));
     }
     let restore = Command::new("/bin/busybox")
