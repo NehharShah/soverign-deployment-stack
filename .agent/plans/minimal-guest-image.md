@@ -42,4 +42,4 @@ Stop owned VMMs, remove their private jail/socket/cgroup paths and discard guest
 
 ## Outcome
 
-Implementation and hardware validation pending.
+Implemented in PR #98. Local just check/deps and repository lint pass. Run 40251218768 attempt 2 passed three image checks with two real guest lifetimes, plus the existing four lifecycle and six transport scenarios. Both controlled CI image builds matched, forbidden writes failed, live VMM backing descriptors were read-only, backing digests were unchanged, and scratch was fresh after replacement. Fresh review independently cleared the bounded evidence with no unresolved findings. The initial attempt timed out in an existing #11 fixture; unchanged rerun passed, and the timeout is recorded rather than hidden. See docs/evidence/012.md for exact commits/artifacts and limitations. Await user review and squash merge; do not start the next issue.
