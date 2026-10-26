@@ -5,10 +5,19 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The two concrete socket implementations share whole-frame deadlines.
+/// Concrete socket implementations share whole-frame deadlines.
 pub trait TimedIo: Read + Write {
     fn read_timeout(&self, timeout: Duration) -> io::Result<()>;
     fn write_timeout(&self, timeout: Duration) -> io::Result<()>;
+}
+
+impl TimedIo for std::net::TcpStream {
+    fn read_timeout(&self, timeout: Duration) -> io::Result<()> {
+        self.set_read_timeout(Some(timeout))
+    }
+    fn write_timeout(&self, timeout: Duration) -> io::Result<()> {
+        self.set_write_timeout(Some(timeout))
+    }
 }
 
 #[cfg(unix)]

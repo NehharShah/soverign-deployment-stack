@@ -13,11 +13,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Endpoint:
-    def __init__(self, path, principal, cid, expected_pid, expected_uid, *, binary=None):
+    def __init__(self, path, principal, cid, expected_pid, expected_uid, *, binary=None, extra_args=()):
         self.path = Path(path)
         self.principal, self.cid = principal, cid
         self.pid, self.uid = expected_pid, expected_uid
         self.binary = binary or ROOT / 'target/debug/transport-harness'
+        self.extra_args = tuple(extra_args)
+        self.ready = None
         self.process = None
         self.generation = None
         self.final_stats = None
@@ -41,13 +43,14 @@ class Endpoint:
         try:
             with defer_interrupts():
                 self.process = subprocess.Popen([str(self.binary), str(self.path), self.principal,
-                                                 str(self.cid), str(self.pid), str(self.uid)],
+                                                 str(self.cid), str(self.pid), str(self.uid), *self.extra_args],
                                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                                 stderr=subprocess.PIPE, start_new_session=True, bufsize=0)
                 ready = self._read()
                 if ready.get('ready') is not True:
                     raise RuntimeError('Rust endpoint was not ready')
                 self.generation = ready['generation']
+                self.ready = ready
         except BaseException as interrupted:
             try:
                 self.close()
