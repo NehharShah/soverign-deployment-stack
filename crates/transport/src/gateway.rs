@@ -18,7 +18,7 @@ fn denied() -> io::Error {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ResourceClaim {
+pub(crate) struct ResourceClaim {
     namespace: String,
     owner: String,
     name: String,
@@ -26,13 +26,19 @@ struct ResourceClaim {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
-    version: u8,
-    generation: String,
-    capability: String,
-    operation: String,
-    resource: ResourceClaim,
-    payload: String,
+pub(crate) struct Request {
+    pub(crate) version: u8,
+    pub(crate) generation: String,
+    pub(crate) capability: String,
+    pub(crate) operation: String,
+    pub(crate) resource: ResourceClaim,
+    pub(crate) payload: String,
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Framed,
+    Http,
 }
 
 /// An explicit acceptance of one test-only authority by trusted host setup.
@@ -45,6 +51,7 @@ pub struct FixturePolicy {
     max_response: u64,
     artifact: String,
     digest: String,
+    mode: Mode,
 }
 
 impl FixturePolicy {
@@ -55,6 +62,25 @@ impl FixturePolicy {
         capability: Capability,
         destination: SocketAddr,
         artifact: &str,
+    ) -> io::Result<Self> {
+        Self::accept(capability, destination, artifact, Mode::Framed)
+    }
+
+    /// Explicitly accept one local HTTP POST /records operation. This constructor
+    /// never grants general HTTP or destination reachability to the guest.
+    pub fn accept_local_http_fixture(
+        capability: Capability,
+        destination: SocketAddr,
+        artifact: &str,
+    ) -> io::Result<Self> {
+        Self::accept(capability, destination, artifact, Mode::Http)
+    }
+
+    fn accept(
+        capability: Capability,
+        destination: SocketAddr,
+        artifact: &str,
+        mode: Mode,
     ) -> io::Result<Self> {
         if !destination.ip().is_loopback()
             || destination.port() == 0
@@ -83,7 +109,7 @@ impl FixturePolicy {
         if max_request > 64 || max_response > 64 {
             return Err(denied());
         }
-        let snapshot = serde_json::json!({
+        let mut snapshot = serde_json::json!({
             "semantics": "local-record-echo-v1", "artifact": artifact,
             "workload": capability.workload().as_str(), "capability": capability.name(),
             "operation": capability.operation().as_str(),
@@ -91,6 +117,11 @@ impl FixturePolicy {
             "max_request_bytes": max_request, "max_response_bytes": max_response,
             "destination": destination.to_string()
         });
+        if matches!(mode, Mode::Http) {
+            snapshot["semantics"] = serde_json::json!("local-http-record-echo-v1");
+            snapshot["method"] = serde_json::json!("POST");
+            snapshot["path"] = serde_json::json!("/records");
+        }
         let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&snapshot)?));
         Ok(Self {
             capability,
@@ -99,6 +130,7 @@ impl FixturePolicy {
             max_response,
             artifact: artifact.into(),
             digest,
+            mode,
         })
     }
 
@@ -114,7 +146,10 @@ impl FixturePolicy {
 
     // Parsing and every authorization/response-size check happen before connect.
     fn authorize(&self, message: &str, principal: &str, generation: &str) -> io::Result<Request> {
-        let request: Request = serde_json::from_str(message).map_err(|_| denied())?;
+        let request: Request = match self.mode {
+            Mode::Framed => serde_json::from_str(message).map_err(|_| denied())?,
+            Mode::Http => crate::http_fixture::decode(message, self.destination)?,
+        };
         let operation = Operation::new(&request.operation).map_err(|_| denied())?;
         let resource = Resource::new(
             &request.resource.namespace,
@@ -180,6 +215,13 @@ impl Gateway {
         };
         stats.dispatched += 1;
         let result = (|| {
+            if matches!(policy.mode, Mode::Http) {
+                return crate::http_fixture::exchange(
+                    policy.destination,
+                    request.payload.as_bytes(),
+                    policy.max_response,
+                );
+            }
             let mut stream =
                 TcpStream::connect_timeout(&policy.destination, Duration::from_millis(250))?;
             frame::send(&mut stream, request.payload.as_bytes())?;

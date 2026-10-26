@@ -13,12 +13,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Endpoint:
-    def __init__(self, path, principal, cid, expected_pid, expected_uid, *, binary=None, extra_args=()):
+    def __init__(self, path, principal, cid, expected_pid, expected_uid, *, binary=None, extra_args=(), command_prefix=()):
         self.path = Path(path)
         self.principal, self.cid = principal, cid
         self.pid, self.uid = expected_pid, expected_uid
         self.binary = binary or ROOT / 'target/debug/transport-harness'
         self.extra_args = tuple(extra_args)
+        self.command_prefix = tuple(command_prefix)
         self.ready = None
         self.process = None
         self.generation = None
@@ -42,7 +43,7 @@ class Endpoint:
     def start(self):
         try:
             with defer_interrupts():
-                self.process = subprocess.Popen([str(self.binary), str(self.path), self.principal,
+                self.process = subprocess.Popen([*self.command_prefix, str(self.binary), str(self.path), self.principal,
                                                  str(self.cid), str(self.pid), str(self.uid), *self.extra_args],
                                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                                 stderr=subprocess.PIPE, start_new_session=True, bufsize=0)
