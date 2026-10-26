@@ -202,6 +202,12 @@ class Machine:
             require(self.process.poll() is None, "Jailer exited before API readiness")
             return self.socket.exists()
         wait_for(ready, "Jailer/API socket readiness timeout")
+        # Firecracker defaults to stdout, which is also the guest serial stream.
+        # Redirect its logger before boot so host API logs cannot split guest records.
+        vmm_log = self.jail / "vmm.log"
+        vmm_log.touch(mode=0o600)
+        os.chown(vmm_log, 65534, 65534)
+        api(self.socket, "PUT", "/logger", {"log_path": "/vmm.log", "level": "Info"})
         api(self.socket, "PUT", "/machine-config", {"vcpu_count": 1, "mem_size_mib": 128})
         boot = {"kernel_image_path": "/vmlinux",
                 "boot_args": "console=ttyS0 reboot=k panic=1 pci=off"}
@@ -346,6 +352,9 @@ class Machine:
                 self.record["root_sha256_after_stop"] = after
                 require(after == self.record["root_sha256_before"], "Guest changed root backing bytes")
         attempt("verify root backing after stop", verify_root_backing)
+        if (self.jail / "vmm.log").exists():
+            attempt("retain VMM diagnostics", lambda: shutil.copyfile(
+                self.jail / "vmm.log", OUTPUT / f"{self.name}.vmm.log"))
         attempt("remove cgroup", remove_cgroup)
         if self.log is not None:
             attempt("close log", self.log.close)

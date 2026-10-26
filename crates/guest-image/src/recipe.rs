@@ -21,6 +21,7 @@ fn invalid(message: &str) -> io::Error {
 pub struct Inputs {
     busybox: Vec<u8>,
     init: Vec<u8>,
+    bridge: Option<Vec<u8>>,
 }
 
 impl Inputs {
@@ -35,15 +36,32 @@ impl Inputs {
         {
             return Err(invalid("unapproved BusyBox or invalid init artifact"));
         }
-        Ok(Self { busybox, init })
+        Ok(Self {
+            busybox,
+            init,
+            bridge: None,
+        })
+    }
+
+    /// Add only this explicitly supplied executable; never import a host tree.
+    pub fn with_bridge(mut self, bridge: Vec<u8>) -> io::Result<Self> {
+        if !bridge.starts_with(b"\x7fELF") || bridge.len() > 4 * 1024 * 1024 {
+            return Err(invalid("invalid bridge artifact"));
+        }
+        self.bridge = Some(bridge);
+        Ok(self)
     }
 
     fn files(&self) -> BTreeMap<&str, (&[u8], u32)> {
-        BTreeMap::from([
+        let mut files = BTreeMap::from([
             ("bin/busybox", (self.busybox.as_slice(), 0o755)),
             ("init", (self.init.as_slice(), 0o755)),
             ("etc/sovereign-image", (MARKER, 0o444)),
-        ])
+        ]);
+        if let Some(bridge) = &self.bridge {
+            files.insert("bin/guest-bridge", (bridge, 0o755));
+        }
+        files
     }
 }
 
@@ -218,6 +236,7 @@ impl Tools {
 struct BuildRecord {
     root_sha256: String,
     init_sha256: String,
+    bridge_sha256: Option<String>,
     busybox_sha256: String,
     tool_sha256: BTreeMap<String, String>,
     epoch: &'static str,
@@ -300,6 +319,7 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
     let record = BuildRecord {
         root_sha256: hash.clone(),
         init_sha256: digest(&inputs.init),
+        bridge_sha256: inputs.bridge.as_ref().map(|bytes| digest(bytes)),
         busybox_sha256: digest(&inputs.busybox),
         tool_sha256: tools.hashes.clone(),
         epoch: EPOCH,
@@ -404,6 +424,7 @@ mod tests {
             let inputs = Inputs {
                 busybox: b"approved busybox bytes".to_vec(),
                 init: b"approved init bytes".to_vec(),
+                bridge: None,
             };
             stage(&root, &inputs).unwrap();
             Self {
@@ -468,6 +489,19 @@ mod tests {
         assert!(check_tree(&fixture.root, &fixture.inputs).is_err());
         fs::remove_file(&init).unwrap();
         fs::hard_link(&outside, &init).unwrap();
+        assert!(check_tree(&fixture.root, &fixture.inputs).is_err());
+    }
+
+    #[test]
+    fn optional_bridge_requires_exact_bytes_and_has_no_implicit_inventory_entry() {
+        let mut fixture = Fixture::new();
+        let bridge = fixture.root.join("bin/guest-bridge");
+        fs::write(&bridge, b"\x7fELFfixture").unwrap();
+        fs::set_permissions(&bridge, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(check_tree(&fixture.root, &fixture.inputs).is_err());
+        fixture.inputs.bridge = Some(b"\x7fELFfixture".to_vec());
+        check_tree(&fixture.root, &fixture.inputs).unwrap();
+        fs::write(&bridge, b"\x7fELFchanged").unwrap();
         assert!(check_tree(&fixture.root, &fixture.inputs).is_err());
     }
 

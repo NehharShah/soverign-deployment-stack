@@ -5,12 +5,15 @@ fn main() -> std::io::Result<()> {
     use sovereign_guest_image::{Inputs, Tools, build, check_tree, stage};
     use std::{fs, io, path::Path};
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args.len() != 5 {
+    if args.len() != 5 && args.len() != 6 {
         return Err(io::Error::other(
             "expected build/check-tree tools busybox init destination",
         ));
     }
-    let inputs = Inputs::new(fs::read(&args[2])?, fs::read(&args[3])?)?;
+    let mut inputs = Inputs::new(fs::read(&args[2])?, fs::read(&args[3])?)?;
+    if args.len() == 6 {
+        inputs = inputs.with_bridge(fs::read(&args[5])?)?;
+    }
     match args[0].to_str() {
         Some("build") => println!(
             "{}",

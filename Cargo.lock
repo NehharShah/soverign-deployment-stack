@@ -191,6 +191,16 @@ name = "sovereign"
 version = "0.0.1"
 
 [[package]]
+name = "sovereign-guest-bridge"
+version = "0.0.1"
+dependencies = [
+ "nix",
+ "serde_json",
+ "sovereign-protocol",
+ "vsock",
+]
+
+[[package]]
 name = "sovereign-guest-image"
 version = "0.0.1"
 dependencies = [
@@ -201,12 +211,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sovereign-protocol"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vsock",
+]
+
+[[package]]
 name = "sovereign-transport"
 version = "0.0.1"
 dependencies = [
  "nix",
  "serde",
  "serde_json",
+ "sovereign-protocol",
 ]
 
 [[package]]
@@ -237,6 +257,16 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vsock"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ba782755fc073877e567c2253c0be48e4aa9a254c232d36d3985dfae0bd5205"
+dependencies = [
+ "libc",
+ "nix",
+]
 
 [[package]]
 name = "zmij"

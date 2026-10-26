@@ -43,11 +43,15 @@ jobs:
         run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_011.py
       - name: Test read-only backing and fresh guest scratch
         run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_012.py
+      - name: Build the versioned Rust guest bridge image
+        run: python3 scripts/kvm/prepare_bridge.py
+      - name: Test bridge framing and hostile replacement
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_013.py
       - name: Retain experiment evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kvm-issues-010-012-${{ github.sha }}
+          name: kvm-issues-010-013-${{ github.sha }}
           path: target/kvm/
           if-no-files-found: warn
           retention-days: 7
@@ -98,7 +102,21 @@ jobs:
           persist-credentials: false
       - name: Activate pinned toolchain
         run: rustup show active-toolchain
-      - run: cargo test --locked --workspace --all-targets --all-features
+      - name: Test debug builds
+        id: debug-tests
+        shell: bash
+        run: cargo test --locked --workspace --all-targets --all-features 2>&1 | tee "$RUNNER_TEMP/rust-debug.log"
+      - name: Retain bounded debug failure annotation
+        if: ${{ failure() && steps.debug-tests.outcome == 'failure' }}
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          tail = (Path(os.environ['RUNNER_TEMP']) / 'rust-debug.log').read_text(errors='replace')[-3000:]
+          message = json.dumps(tail).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Rust debug failure::' + message)
+          PYTHON
       - run: cargo test --locked --workspace --all-features --doc
       - name: Test optimized builds
         run: cargo test --locked --workspace --all-targets --all-features --release
