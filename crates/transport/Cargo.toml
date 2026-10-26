@@ -11,6 +11,8 @@ description = "Experimental Linux host transport with bounded frames and per-ins
 sovereign-protocol = { version = "=0.0.1", path = "../protocol" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+sovereign = { version = "=0.0.1", path = "../.." }
+sha2 = "0.10.9"
 nix = { version = "=0.31.2", features = ["socket"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0"

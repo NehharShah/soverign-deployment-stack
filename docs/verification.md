@@ -6,8 +6,8 @@
 | INTEGRATION | `just test-integration` | CLI processes, authority primitives and scoped evidence; 27 tests on Unix (26 on other platforms) |
 | API BOUNDARIES | `cargo test --locked --workspace --doc` | 10 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope and no assurance ordering/boolean conversion |
 | DEPENDENCIES | `just deps` | cargo-deny source/license/bans and RustSec scan; not runtime security |
-| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios, 6 vsock transport/cancellation scenarios 3 image checks (including 2 real guest lifetimes), and 3 bridge/replacement scenarios (6 real guest lifetimes) on an isolated Linux x86_64 KVM host; missing prerequisites fail |
-| RUST TRANSPORT | `cargo test --locked -p sovereign-transport` | 10 Linux-only transport checks; no guest execution |
+| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios, 6 vsock transport/cancellation scenarios, 3 image checks (including 2 real guest lifetimes), 3 bridge/replacement scenarios (6 real guest lifetimes), and 4 gateway scenarios (9 real guest lifetimes) on an isolated Linux x86_64 KVM host; missing prerequisites fail |
+| RUST TRANSPORT | `cargo test --locked -p sovereign-transport` | 10 Linux-only transport checks and 5 gateway authorization/dispatch checks; no guest execution |
 | GUEST IMAGE | `cargo test --locked -p sovereign-guest-image` | 7 Linux inventory/pin checks; no guest execution |
 | PROTOCOL | `cargo test --locked -p sovereign-protocol` | 3 schema/version/encoded-bound checks plus 1 Unix EOF check; no guest execution |
 | GUEST BRIDGE | `cargo test --locked -p sovereign-guest-bridge` | 5 Unix socket request/response/deadline checks; no guest execution |
@@ -54,6 +54,8 @@ python3 scripts/kvm/prepare_image.py
 sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_012.py
 python3 scripts/kvm/prepare_bridge.py
 sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_013.py
+python3 scripts/kvm/prepare_gateway.py
+sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_014.py
 ```
 
 Preparation verifies the fixed upstream hashes in `tests/kvm/artifacts.json` and generates an uncompressed initramfs with fixed entry order, owners, modes, inodes and timestamps. Its digest is committed too. The kernel, BusyBox and Firecracker binaries are upstream builds, not locally reproducible compiler builds. The boot-only initramfs is an experiment fixture, separate from the disk-root image experiment in #12; it has no persistent root or scratch disk. Issue #11 builds a separate static Rust vsock fixture with a locked dependency graph, recorded source/toolchain/output hashes and the same pinned kernel/BusyBox. Preparation also builds the Rust host transport driver and records/verifies its source and binary hashes. It adds only a vsock device. The original #10 fixture remains unchanged.
@@ -67,3 +69,5 @@ The [issue #11 evidence](evidence/011.md) records the separate transport experim
 The [issue #12 evidence](evidence/012.md) covers a separately built minimal ext4 root. Preparation compares two independent offline rebuilds; the Rust recipe validates a closed file inventory and pinned tool inputs. `issue_012.py` requires three checks: recorded rebuild agreement, rejection of an injected synthetic credential file, and a real two-lifetime root/scratch scenario. It records root backing digests before/after VMM stop and rejects successful filesystem/raw-block writes. The image experiment adds a test-only unmounted read-only alias of the same backing file to avoid Linux’s mounted-block write guard; both live VMM descriptors must be read-only. Python orchestrates; Rust owns image validation and guest mount/probe logic. `ldd` records the host libraries used by the pinned builder tools. The earlier initramfs fixtures remain unchanged.
 
 The [issue #13 evidence](evidence/013.md) covers the Rust guest bridge and shared version-1 framing. Three scenarios use six real guest lifetimes to test normal exchanges/revocation, invalid records and replacement of the bridge executable with a hostile sender. Host identity binding and read-only backing remain independently checked. The current #11 echo driver and probes also use the versioned schema; old unversioned requests are rejected. Bridge preparation rebuilds the host driver and image builder, records their provenance and preserves the earlier fixture artifacts. The bridge does not implement gateway authorization or an external-service connector.
+
+The [issue #14 evidence](evidence/014.md) covers an explicit default-deny gateway mode with an immutable host-accepted local fixture policy. Four scenarios require nine real guest lifetimes, zero upstream connections for denied requests, real permitted effects, hostile bridge replacement, stale-generation rejection and accurate accounting when a reply fails after an effect. Authorization and dispatch are Rust; Python controls VMs and an observation sink. This is not a production connector, signed policy approval or durable effect budget.

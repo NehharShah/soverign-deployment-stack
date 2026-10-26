@@ -9,4 +9,6 @@ mod endpoint;
 #[cfg(target_os = "linux")]
 pub mod frame;
 #[cfg(target_os = "linux")]
+pub mod gateway;
+#[cfg(target_os = "linux")]
 pub use endpoint::{Binding, Endpoint, Stats};

@@ -1,4 +1,7 @@
-use crate::frame;
+use crate::{
+    frame,
+    gateway::{FixturePolicy, Gateway, GatewayStats},
+};
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use serde::Serialize;
 use sovereign_protocol::{Reply, VERSION, decode_request, encode_reply};
@@ -85,7 +88,7 @@ impl Binding {
         })
     }
 
-    fn response(&self, bytes: &[u8]) -> io::Result<Vec<u8>> {
+    fn response(&self, bytes: &[u8]) -> io::Result<(Vec<u8>, String)> {
         let claim = decode_request(bytes)?;
         if claim.principal != self.principal || claim.cid != self.cid || claim.message.len() > 512 {
             return Err(invalid(
@@ -96,12 +99,12 @@ impl Binding {
             version: VERSION,
             instance: self.principal.clone(),
             generation: self.generation.clone(),
-            message: claim.message,
+            message: claim.message.clone(),
         })?;
         if response.len() > frame::MAX_FRAME {
             return Err(invalid("response exceeds frame limit"));
         }
-        Ok(response)
+        Ok((response, claim.message))
     }
 }
 
@@ -111,6 +114,7 @@ pub struct Stats {
     pub accepted: u64,
     pub rejected: u64,
     pub revoked: bool,
+    pub gateway: GatewayStats,
 }
 
 #[derive(Default)]
@@ -140,6 +144,27 @@ pub struct Endpoint {
 impl Endpoint {
     /// Bind a fresh path; never reuse/unlink an existing socket to make bind succeed.
     pub fn bind(path: &Path, binding: Binding) -> io::Result<Self> {
+        Self::bind_mode(path, binding, None)
+    }
+
+    /// Install an immutable, host-accepted local fixture snapshot. None denies
+    /// every operation; it never falls back to echo. The endpoint generation
+    /// binds this snapshot to exactly this process lifetime.
+    pub fn bind_gateway(
+        path: &Path,
+        binding: Binding,
+        policy: Option<FixturePolicy>,
+    ) -> io::Result<Self> {
+        if policy
+            .as_ref()
+            .is_some_and(|p| p.workload() != binding.principal)
+        {
+            return Err(invalid("policy workload does not match launch binding"));
+        }
+        Self::bind_mode(path, binding, Some(Gateway::new(policy)))
+    }
+
+    fn bind_mode(path: &Path, binding: Binding, gateway: Option<Gateway>) -> io::Result<Self> {
         let listener = UnixListener::bind(path)?;
         let metadata = fs::symlink_metadata(path)?;
         let mut endpoint = Self {
@@ -158,7 +183,7 @@ impl Endpoint {
         endpoint.worker = Some(
             thread::Builder::new()
                 .name("host-transport".into())
-                .spawn(move || serve(listener, binding, state))?,
+                .spawn(move || serve(listener, binding, state, gateway))?,
         );
         Ok(endpoint)
     }
@@ -228,7 +253,12 @@ impl Drop for Endpoint {
     }
 }
 
-fn serve(listener: UnixListener, binding: Binding, state: Arc<Mutex<State>>) -> io::Result<()> {
+fn serve(
+    listener: UnixListener,
+    binding: Binding,
+    state: Arc<Mutex<State>>,
+    gateway: Option<Gateway>,
+) -> io::Result<()> {
     while !locked(&state)?.stats.revoked {
         let (mut client, _) = match listener.accept() {
             Ok(peer) => peer,
@@ -246,17 +276,47 @@ fn serve(listener: UnixListener, binding: Binding, state: Arc<Mutex<State>>) -> 
             state.current = Some(client.try_clone()?);
         }
         if !binding.matches(&client) {
-            locked(&state)?.stats.rejected += 1;
+            {
+                let mut state = locked(&state)?;
+                state.stats.rejected += 1;
+                if gateway.is_some() {
+                    state.stats.gateway.denied += 1;
+                }
+            }
             let _ = frame::send(&mut client, b"DENIED");
         } else {
             while !locked(&state)?.stats.revoked {
                 let response = frame::receive(&mut client, frame::TIMEOUT)
                     .and_then(|bytes| binding.response(&bytes));
                 match response {
-                    Ok(response) => {
+                    Ok((response, message)) => {
                         let mut state = locked(&state)?;
                         if state.stats.revoked || !binding.live() {
                             break;
+                        }
+                        // Revocation linearizes here: admitted work finishes within
+                        // bounded I/O before close returns; completed effects remain.
+                        if let Some(gateway) = &gateway {
+                            let dispatched = state.stats.gateway.dispatched;
+                            if gateway
+                                .invoke(
+                                    &message,
+                                    &binding.principal,
+                                    &binding.generation,
+                                    &mut state.stats.gateway,
+                                )
+                                .is_err()
+                            {
+                                state.stats.rejected += 1;
+                                let status: &[u8] = if state.stats.gateway.dispatched == dispatched
+                                {
+                                    b"DENIED"
+                                } else {
+                                    b"FAILED"
+                                };
+                                let _ = frame::send(&mut client, status);
+                                break;
+                            }
                         }
                         if frame::send(&mut client, &response).is_err() {
                             break;
@@ -270,7 +330,13 @@ fn serve(listener: UnixListener, binding: Binding, state: Arc<Mutex<State>>) -> 
                                 | io::ErrorKind::TimedOut
                                 | io::ErrorKind::WouldBlock
                         ) {
-                            locked(&state)?.stats.rejected += 1;
+                            {
+                                let mut state = locked(&state)?;
+                                state.stats.rejected += 1;
+                                if gateway.is_some() {
+                                    state.stats.gateway.denied += 1;
+                                }
+                            }
                             let _ = frame::send(&mut client, b"DENIED");
                         }
                         break;

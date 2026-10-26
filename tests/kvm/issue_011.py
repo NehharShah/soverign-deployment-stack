@@ -92,6 +92,9 @@ class VsockTests(unittest.TestCase):
     def endpoint_binary(self):
         return launch.ASSETS / 'transport-harness'
 
+    def endpoint_arguments(self, principal):
+        return ()
+
     def machine_options(self):
         return dict(initrd=launch.ASSETS / 'vsock-initramfs.cpio')
 
@@ -107,7 +110,7 @@ class VsockTests(unittest.TestCase):
                         (launch.OUTPUT / f'{machine.name}.log').read_bytes(), 'Vsock fixture not ready')
         endpoint = self.own(Endpoint(machine.jail / 'v.sock_7001', principal, cid,
                                      machine.process.pid, 65534,
-                                     binary=self.endpoint_binary()))
+                                     binary=self.endpoint_binary(), extra_args=self.endpoint_arguments(principal)))
         endpoint.start()
         self.endpoints.append(endpoint)
         self.assertEqual(stat.S_IMODE(endpoint.path.stat().st_mode), 0o600)

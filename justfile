@@ -36,6 +36,7 @@ test-kvm:
     python3 tests/kvm/issue_011.py
     python3 tests/kvm/issue_012.py
     python3 tests/kvm/issue_013.py
+    python3 tests/kvm/issue_014.py
 
 prepare-kvm:
     python3 scripts/kvm/prepare.py
@@ -43,6 +44,7 @@ prepare-kvm:
     python3 scripts/kvm/prepare_vsock.py
     python3 scripts/kvm/prepare_image.py
     python3 scripts/kvm/prepare_bridge.py
+    python3 scripts/kvm/prepare_gateway.py
 
 test-kvm-harness:
     cargo build --locked -p sovereign-transport --bin transport-harness
