@@ -137,7 +137,8 @@ class VsockTests(unittest.TestCase):
             OBSERVATIONS.append(dict(scenario=self._testMethodName, cleanup_errors=errors,
                                      machines=[{key: m.record.get(key) for key in
                                                 ('id', 'boot_observed', 'cleanup_verified', 'exit_code',
-                                                 'guest_inventory')} for m in self.machines],
+                                                 'guest_inventory', 'root_fd_access_modes', 'root_sha256_before',
+                                                 'root_sha256_after_stop')} for m in self.machines],
                                      endpoints=[dict(principal=e.principal, cid=e.cid,
                                                      generation=e.generation, pid=e.pid, uid=e.uid,
                                                      host_pid=e.process.pid,
