@@ -3,7 +3,8 @@
 use sovereign_guest_bridge::exchange_connected;
 use sovereign_protocol::{Reply, Request, VERSION, encode_reply, frame};
 use std::{
-    io::{self, Write},
+    io::{self, Read, Write},
+    net::Shutdown,
     os::unix::net::UnixStream,
     thread,
     time::{Duration, Instant},
@@ -30,6 +31,12 @@ fn run(bytes: Vec<u8>) -> io::Result<Reply> {
     let worker = thread::spawn(move || {
         let _ = frame::receive(&mut peer, frame::TIMEOUT);
         let _ = peer.write_all(&bytes);
+        // Retain the read half until the client finishes. Darwin rejects later
+        // timeout sockopts after a full peer close, even with buffered data.
+        // Half-close still delivers EOF for genuinely truncated responses.
+        // receive() left a read timeout of at most TIMEOUT on this peer.
+        let _ = peer.shutdown(Shutdown::Write);
+        let _ = peer.read(&mut [0]);
     });
     let result = exchange_connected(client, &request());
     worker.join().unwrap();

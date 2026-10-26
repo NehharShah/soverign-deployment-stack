@@ -68,11 +68,15 @@ class BridgeTests(transport.VsockTests):
             self.assertEqual(control.exchange(payload), (0, b'DENIED'))
             timings.append(time.monotonic() - started)
             self.assertLess(timings[-1], 3)
-        self.assertEqual(control.exchange(b'\0\0\0\x14{', opcode=6), (1, b''))
+        started = time.monotonic()
+        self.assertEqual(control.exchange(b'\0\0\0\x14{', opcode=6), (0, b'DENIED'))
+        truncated_elapsed = time.monotonic() - started
+        self.assertLess(truncated_elapsed, 3)
+        self.assertEqual(endpoint.rejected, len(payloads) + 1)
         self.assertEqual(endpoint.accepted, 0)
         self.assert_reply(self.a, self.bridge(self.a), 'hello')
         self.assert_reply(self.b, self.bridge(self.b), 'hello')
-        OBSERVATIONS.append(dict(scenario='malformed', denied=len(payloads), truncated_connection_closed=True,
+        OBSERVATIONS.append(dict(scenario='malformed', denied=len(payloads), truncated_frame_denied=True, truncated_elapsed=truncated_elapsed,
                                  max_elapsed=max(timings), recovery=True))
 
     def test_replaced_bridge_cannot_change_host_binding(self):
@@ -123,7 +127,7 @@ def main():
     for index, diagnostic in enumerate(report['diagnostics']):
         transport.notice(f'Bridge failure {index}', diagnostic[-1800:])
     if report['diagnostics']:
-        for path in sorted(launch.OUTPUT.glob('test_*alpha*.log'))[-1:]:
+        for path in sorted(p for p in launch.OUTPUT.glob('test_*alpha*.log') if not p.name.endswith('.vmm.log'))[-1:]:
             transport.notice('Bridge console', path.read_bytes()[-2200:].decode(errors='replace'))
     complete = len(launch.RECORDS) == 6 and all(
         record['boot_observed'] and record['cleanup_verified'] and
