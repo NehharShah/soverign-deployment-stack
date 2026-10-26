@@ -29,13 +29,31 @@ fn run() -> std::io::Result<()> {
         restricted | MsFlags::MS_RDONLY,
         None::<&str>,
     )?;
-    mount(
-        Some("devtmpfs"),
-        "/dev",
-        Some("devtmpfs"),
-        MsFlags::MS_NOSUID | MsFlags::MS_NOEXEC,
-        None::<&str>,
-    )?;
+    let early_mounts = fs::read_to_string("/proc/mounts")?;
+    let dev_mount = early_mounts
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .find(|fields| fields.get(1) == Some(&"/dev"));
+    if let Some(fields) = dev_mount {
+        if fields.get(2) != Some(&"devtmpfs") {
+            return Err(error("unexpected existing /dev filesystem"));
+        }
+        mount(
+            None::<&str>,
+            "/dev",
+            None::<&str>,
+            MsFlags::MS_REMOUNT | MsFlags::MS_NOSUID | MsFlags::MS_NOEXEC,
+            None::<&str>,
+        )?;
+    } else {
+        mount(
+            Some("devtmpfs"),
+            "/dev",
+            Some("devtmpfs"),
+            MsFlags::MS_NOSUID | MsFlags::MS_NOEXEC,
+            None::<&str>,
+        )?;
+    }
     mount(
         Some("tmpfs"),
         "/scratch",
@@ -74,6 +92,17 @@ fn run() -> std::io::Result<()> {
         .iter()
         .find(|f| f.get(1) == Some(&"/scratch"))
         .ok_or_else(|| error("scratch mount missing"))?;
+    let dev = entries
+        .iter()
+        .find(|f| f.get(1) == Some(&"/dev"))
+        .ok_or_else(|| error("device mount missing"))?;
+    if dev.get(2) != Some(&"devtmpfs")
+        || !["nosuid", "noexec"]
+            .iter()
+            .all(|flag| dev[3].split(',').any(|f| &f == flag))
+    {
+        return Err(error("device mount flags not enforced"));
+    }
     if root.get(2) != Some(&"ext4")
         || !root[3].split(',').any(|f| f == "ro")
         || scratch[2] != "tmpfs"

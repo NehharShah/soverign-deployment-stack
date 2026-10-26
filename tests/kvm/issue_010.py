@@ -215,7 +215,10 @@ class Machine:
         api(self.socket, "PUT", "/actions", {"action_type": "InstanceStart"})
         def booted():
             require(self.process.poll() is None, "VMM exited before guest readiness")
-            return b"SOVEREIGN_010_READY" in (OUTPUT / f"{self.name}.log").read_bytes()
+            console = (OUTPUT / f"{self.name}.log").read_bytes()
+            if self.root_disk is not None:
+                require(b"SOVEREIGN_012_FAILURE" not in console, "Image initializer reported a failure")
+            return b"SOVEREIGN_010_READY" in console
         wait_for(booted, "Guest readiness timeout", timeout=45)
         self.inspect()
 
