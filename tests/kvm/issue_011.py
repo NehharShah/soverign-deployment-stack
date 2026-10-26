@@ -29,7 +29,7 @@ def frame(payload):
 
 
 def claim(principal, cid, message='hello', **extra):
-    return frame(json.dumps(dict(principal=principal, cid=cid, message=message, **extra)).encode())
+    return frame(json.dumps(dict(version=1, principal=principal, cid=cid, message=message, **extra)).encode())
 
 
 class Control:
@@ -89,10 +89,16 @@ class VsockTests(unittest.TestCase):
         self.resources.append(resource)
         return resource
 
+    def endpoint_binary(self):
+        return launch.ASSETS / 'transport-harness'
+
+    def machine_options(self):
+        return dict(initrd=launch.ASSETS / 'vsock-initramfs.cpio')
+
     def instance(self, principal, cid):
         with launch.defer_interrupts():
             machine = self.own(launch.Machine(self._testMethodName + '-' + principal, cid=cid,
-                                             initrd=launch.ASSETS / 'vsock-initramfs.cpio'))
+                                             **self.machine_options()))
             self.machines.append(machine)
         machine.name += '-' + machine.identifier[-8:]
         machine.record['scenario'] = machine.name
@@ -101,7 +107,7 @@ class VsockTests(unittest.TestCase):
                         (launch.OUTPUT / f'{machine.name}.log').read_bytes(), 'Vsock fixture not ready')
         endpoint = self.own(Endpoint(machine.jail / 'v.sock_7001', principal, cid,
                                      machine.process.pid, 65534,
-                                     binary=launch.ASSETS / 'transport-harness'))
+                                     binary=self.endpoint_binary()))
         endpoint.start()
         self.endpoints.append(endpoint)
         self.assertEqual(stat.S_IMODE(endpoint.path.stat().st_mode), 0o600)
@@ -150,7 +156,7 @@ class VsockTests(unittest.TestCase):
         _, endpoint, control = instance
         status, response = control.exchange(claim(endpoint.principal, endpoint.cid, message), opcode=opcode)
         self.assertEqual(status, 0)
-        self.assertEqual(json.loads(response), dict(instance=endpoint.principal,
+        self.assertEqual(json.loads(response), dict(version=1, instance=endpoint.principal,
                                                     generation=endpoint.generation, message=message))
 
     def test_bounded_bidirectional_messages(self):
@@ -193,7 +199,7 @@ class VsockTests(unittest.TestCase):
         for payload in [struct.pack('!I', 0), struct.pack('!I', 1025), struct.pack('!I', 2**32 - 1),
                         frame(b'not json'), frame(b'\xff'), struct.pack('!I', 20) + b'{',
                         claim('alpha', 3, 'x' * 513),
-                        frame(b'{"principal":"beta","principal":"alpha","cid":3,"message":"x"}')]:
+                        frame(b'{"version":1,"principal":"beta","principal":"alpha","cid":3,"message":"x"}')]:
             started = time.monotonic()
             self.assertEqual(control.exchange(payload), (0, b'DENIED'))
             self.assertLess(time.monotonic() - started, 3)

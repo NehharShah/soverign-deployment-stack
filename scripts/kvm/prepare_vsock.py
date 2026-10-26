@@ -13,7 +13,8 @@ INPUTS = ['rust-toolchain.toml', 'tests/kvm/vsock-init.sh',
           'scripts/kvm/prepare_vsock.py', 'Cargo.toml', 'Cargo.lock',
           'crates/transport/Cargo.toml', 'crates/transport/src/lib.rs',
           'crates/transport/src/frame.rs', 'crates/transport/src/endpoint.rs',
-          'crates/transport/src/bin/transport-harness.rs']
+          'crates/transport/src/bin/transport-harness.rs',
+          'crates/protocol/Cargo.toml', 'crates/protocol/src/lib.rs', 'crates/protocol/src/frame.rs']
 
 
 def input_hashes():

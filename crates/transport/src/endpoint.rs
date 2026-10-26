@@ -1,6 +1,7 @@
 use crate::frame;
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use sovereign_protocol::{Reply, VERSION, decode_request, encode_reply};
 use std::{
     fs::{self, File},
     io::{self, Read},
@@ -85,38 +86,23 @@ impl Binding {
     }
 
     fn response(&self, bytes: &[u8]) -> io::Result<Vec<u8>> {
-        let claim: Claim =
-            serde_json::from_slice(bytes).map_err(|_| invalid("invalid request schema"))?;
+        let claim = decode_request(bytes)?;
         if claim.principal != self.principal || claim.cid != self.cid || claim.message.len() > 512 {
             return Err(invalid(
                 "claim does not match host binding or message bound",
             ));
         }
-        let response = serde_json::to_vec(&Reply {
-            instance: &self.principal,
-            generation: &self.generation,
-            message: &claim.message,
+        let response = encode_reply(&Reply {
+            version: VERSION,
+            instance: self.principal.clone(),
+            generation: self.generation.clone(),
+            message: claim.message,
         })?;
         if response.len() > frame::MAX_FRAME {
             return Err(invalid("response exceeds frame limit"));
         }
         Ok(response)
     }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Claim {
-    principal: String,
-    cid: u32,
-    message: String,
-}
-
-#[derive(Serialize)]
-struct Reply<'a> {
-    instance: &'a str,
-    generation: &'a str,
-    message: &'a str,
 }
 
 /// Counters describe this endpoint only; they do not establish production assurance.

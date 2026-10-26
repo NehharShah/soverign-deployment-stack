@@ -17,7 +17,7 @@ use std::{
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
-const VALID: &[u8] = br#"{"principal":"alpha","cid":3,"message":"hello"}"#;
+const VALID: &[u8] = br#"{"version":1,"principal":"alpha","cid":3,"message":"hello"}"#;
 
 struct Directory(PathBuf);
 impl Directory {
@@ -58,14 +58,17 @@ fn strict_claims_cannot_select_another_identity_or_route() {
     let directory = Directory::new();
     let mut endpoint = Endpoint::bind(&directory.socket(), binding()).unwrap();
     for bad in [
-        br#"{"principal":"beta","cid":3,"message":"x"}"#.as_slice(),
-        br#"{"principal":"alpha","cid":4,"message":"x"}"#,
-        br#"{"principal":"alpha","cid":true,"message":"x"}"#,
-        br#"{"principal":"alpha","cid":3.0,"message":"x"}"#,
-        br#"{"principal":"alpha","cid":3,"message":"x","endpoint":"/other"}"#,
-        br#"{"principal":"beta","principal":"alpha","cid":3,"message":"x"}"#,
-        br#"{"principal":"alpha","cid":NaN,"message":"x"}"#,
-        br#"{"principal":"alpha","cid":3,"message":"\ud800"}"#,
+        br#"{"principal":"alpha","cid":3,"message":"x"}"#.as_slice(),
+        br#"{"version":2,"principal":"alpha","cid":3,"message":"x"}"#,
+        br#"{"version":1,"version":1,"principal":"alpha","cid":3,"message":"x"}"#,
+        br#"{"version":1,"principal":"beta","cid":3,"message":"x"}"#.as_slice(),
+        br#"{"version":1,"principal":"alpha","cid":4,"message":"x"}"#,
+        br#"{"version":1,"principal":"alpha","cid":true,"message":"x"}"#,
+        br#"{"version":1,"principal":"alpha","cid":3.0,"message":"x"}"#,
+        br#"{"version":1,"principal":"alpha","cid":3,"message":"x","endpoint":"/other"}"#,
+        br#"{"version":1,"principal":"beta","principal":"alpha","cid":3,"message":"x"}"#,
+        br#"{"version":1,"principal":"alpha","cid":NaN,"message":"x"}"#,
+        br#"{"version":1,"principal":"alpha","cid":3,"message":"\ud800"}"#,
         b"not json",
         b"\xff",
         b"{} {}",
@@ -76,7 +79,7 @@ fn strict_claims_cannot_select_another_identity_or_route() {
         serde_json::from_slice(&request(&directory.socket(), VALID)).unwrap();
     assert_eq!(
         reply,
-        serde_json::json!({"instance":"alpha","generation":endpoint.generation(),"message":"hello"})
+        serde_json::json!({"version":1,"instance":"alpha","generation":endpoint.generation(),"message":"hello"})
     );
     assert_eq!(endpoint.close().unwrap().accepted, 1);
 }
@@ -91,9 +94,10 @@ fn message_utf8_and_encoded_response_bounds_are_checked() {
         ("λ".repeat(257), true),
         ("\0".repeat(160), true),
     ] {
-        let payload =
-            serde_json::to_vec(&serde_json::json!({"principal":"alpha","cid":3,"message":message}))
-                .unwrap();
+        let payload = serde_json::to_vec(
+            &serde_json::json!({"version":1,"principal":"alpha","cid":3,"message":message}),
+        )
+        .unwrap();
         assert!(payload.len() <= frame::MAX_FRAME);
         assert_eq!(request(&directory.socket(), &payload) == b"DENIED", denied);
     }

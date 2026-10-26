@@ -135,19 +135,19 @@ class TransportTests(unittest.TestCase):
                                 os.getpid(), os.getuid())
             endpoint.start()
             try:
-                for claim in [dict(principal='beta', cid=3, message='x'),
-                              dict(principal='alpha', cid=4, message='x'),
-                              dict(principal='alpha', cid=True, message='x'),
-                              dict(principal='alpha', cid=3, message='x', endpoint='/other')]:
+                for claim in [dict(version=1, principal='beta', cid=3, message='x'),
+                              dict(version=1, principal='alpha', cid=4, message='x'),
+                              dict(version=1, principal='alpha', cid=True, message='x'),
+                              dict(version=1, principal='alpha', cid=3, message='x', endpoint='/other')]:
                     with socket.socket(socket.AF_UNIX) as client:
                         client.connect(str(endpoint.path))
                         send_frame(client, json.dumps(claim).encode())
                         self.assertEqual(receive_frame(client), b'DENIED')
                 with socket.socket(socket.AF_UNIX) as client:
                     client.connect(str(endpoint.path))
-                    send_frame(client, b'{"principal":"alpha","cid":3,"message":"ok"}')
+                    send_frame(client, b'{"version":1,"principal":"alpha","cid":3,"message":"ok"}')
                     response = json.loads(receive_frame(client))
-                    self.assertEqual(response, dict(instance='alpha', generation=endpoint.generation, message='ok'))
+                    self.assertEqual(response, dict(version=1, instance='alpha', generation=endpoint.generation, message='ok'))
             finally:
                 endpoint.close()
             self.assertFalse(endpoint.path.exists())
@@ -157,9 +157,9 @@ class TransportTests(unittest.TestCase):
             endpoint = Endpoint(Path(directory) / 'v.sock_7001', 'alpha', 3, os.getpid(), os.getuid())
             endpoint.start()
             try:
-                for payload in [b'{"principal":"beta","principal":"alpha","cid":3,"message":"x"}',
-                                b'{"principal":"alpha","cid":NaN,"message":"x"}',
-                                b'{"principal":"alpha","cid":3,"message":"\\ud800"}', b'not json']:
+                for payload in [b'{"version":1,"principal":"beta","principal":"alpha","cid":3,"message":"x"}',
+                                b'{"version":1,"principal":"alpha","cid":NaN,"message":"x"}',
+                                b'{"version":1,"principal":"alpha","cid":3,"message":"\\ud800"}', b'not json']:
                     with socket.socket(socket.AF_UNIX) as client:
                         client.connect(str(endpoint.path))
                         send_frame(client, payload)
@@ -174,7 +174,7 @@ class TransportTests(unittest.TestCase):
             with socket.socket(socket.AF_UNIX) as client:
                 client.settimeout(2)
                 client.connect(str(endpoint.path))
-                send_frame(client, b'{"principal":"alpha","cid":3,"message":"ok"}')
+                send_frame(client, b'{"version":1,"principal":"alpha","cid":3,"message":"ok"}')
                 self.assertNotEqual(receive_frame(client), b'DENIED')
                 endpoint.close()
                 self.assertEqual(client.recv(1), b'')
