@@ -10,7 +10,7 @@ Dependency #14 is closed. INV-001/002/005/008/009/010/014 and ADR-0001/0002/0004
 
 ## Progress
 
-Verified merge and dependency, fetched main explicitly, created the fresh branch and removed the stale blocked label. Implementation and validation are pending.
+Verified merge and dependency, fetched main explicitly, created the fresh branch and removed the stale blocked label. Implemented the fixed Rust HTTP operation and traced real-KVM harness. Opened draft PR #102. Local checks, dependencies, controlled builds and real local IPv4/IPv6 tracer calibrations passed. CI run 40356936178 passed all three outbound scenarios with six guest lifetimes and 23 approved dial observations.
 
 ## Decisions
 
@@ -42,4 +42,4 @@ Revoke endpoints, stop VMMs and local fixtures, wait for tracer/driver teardown 
 
 ## Outcome
 
-Pending implementation, hardware evidence and fresh review.
+Implemented in PR #102 with exact hardware evidence in docs/evidence/016.md. All nine CI checks passed in run 40356936178. Fresh review independently verified implementation, tracing, source hashes and complete runtime evidence with no unresolved findings. Keep #16 open and wait for user review and squash merge before starting another issue.
