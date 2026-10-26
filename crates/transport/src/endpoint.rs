@@ -45,7 +45,7 @@ pub struct Binding {
     principal: String,
     cid: u32,
     pid: u32,
-    uid: u32,
+    pub(crate) uid: u32,
     birth: String,
     generation: String,
 }
@@ -76,11 +76,11 @@ impl Binding {
         &self.generation
     }
 
-    fn live(&self) -> bool {
+    pub(crate) fn live(&self) -> bool {
         birth(self.pid).is_ok_and(|b| b == self.birth)
     }
 
-    fn matches(&self, stream: &UnixStream) -> bool {
+    pub(crate) fn matches(&self, stream: &UnixStream) -> bool {
         getsockopt(stream, PeerCredentials).is_ok_and(|peer| {
             u32::try_from(peer.pid()).ok() == Some(self.pid)
                 && peer.uid() == self.uid
