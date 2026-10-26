@@ -154,10 +154,12 @@ def defer_interrupts():
 
 
 class Machine:
-    def __init__(self, name, *, cid=None, initrd=None, root_disk=None):
+    def __init__(self, name, *, cid=None, initrd=None, root_disk=None, root_probe_alias=False):
         self.name = name
         self.cid = cid
         self.root_disk = root_disk
+        require(not root_probe_alias or root_disk is not None, "Probe alias requires root backing")
+        self.root_probe_alias = root_probe_alias
         self.initrd = (initrd or ASSETS / "initramfs.cpio") if root_disk is None else None
         self.identifier = "sovereign-010-" + uuid.uuid4().hex
         self.base = Path(tempfile.mkdtemp(prefix="sv010-", dir="/tmp"))
@@ -209,6 +211,9 @@ class Machine:
             boot["boot_args"] += " root=/dev/vda ro rootfstype=ext4 init=/init sovereign.instance=" + self.identifier
             api(self.socket, "PUT", "/drives/root", {"drive_id": "root", "path_on_host": "/root.ext4",
                                                      "is_root_device": True, "is_read_only": True})
+            if self.root_probe_alias:
+                api(self.socket, "PUT", "/drives/root-probe", {"drive_id": "root-probe", "path_on_host": "/root.ext4",
+                                                               "is_root_device": False, "is_read_only": True})
         api(self.socket, "PUT", "/boot-source", boot)
         if self.cid is not None:
             api(self.socket, "PUT", "/vsock", {"guest_cid": self.cid, "uds_path": "/v.sock"})
@@ -232,10 +237,13 @@ class Machine:
         if self.root_disk is None:
             require(drives == [], "Unexpected configured drives")
         else:
-            require(isinstance(drives, list) and len(drives) == 1, "Expected exactly one root drive")
-            require(all(drives[0].get(key) == value for key, value in
-                        {"drive_id": "root", "path_on_host": "/root.ext4", "is_root_device": True,
-                         "is_read_only": True}.items()), "Root drive is not the expected read-only backing")
+            expected_ids = {"root", "root-probe"} if self.root_probe_alias else {"root"}
+            require(isinstance(drives, list) and len(drives) == len(expected_ids) and
+                    {drive.get("drive_id") for drive in drives} == expected_ids, "Unexpected root/probe drives")
+            for drive in drives:
+                require(all(drive.get(key) == value for key, value in
+                            {"path_on_host": "/root.ext4", "is_root_device": drive["drive_id"] == "root",
+                             "is_read_only": True}.items()), "Drive is not the expected read-only backing")
         vsock = config.get("vsock")
         require((vsock is None if self.cid is None else
                  vsock == {"guest_cid": self.cid, "uds_path": "/v.sock"}),
@@ -250,6 +258,20 @@ class Machine:
         require(int(status["CapEff"].strip(), 16) == 0, "VMM retains effective capabilities")
         require(status["Seccomp"].strip() == "2", "VMM seccomp filter is not active")
         require((proc / "root").samefile(self.jail), "VMM is not in its jail root")
+        if self.root_disk is not None:
+            flags = []
+            for descriptor in (proc / "fd").iterdir():
+                try:
+                    matches_root = descriptor.samefile(self.jail / "root.ext4")
+                except FileNotFoundError:
+                    continue
+                if matches_root:
+                    info = dict(line.split(":", 1) for line in (proc / "fdinfo" / descriptor.name).read_text().splitlines() if ":" in line)
+                    access = int(info["flags"].strip(), 8) & os.O_ACCMODE
+                    require(access == os.O_RDONLY, "VMM holds writable root backing descriptor")
+                    flags.append(access)
+            require(len(flags) == (2 if self.root_probe_alias else 1), "Missing root backing descriptors")
+            self.record["root_fd_access_modes"] = flags
         for namespace in ["mnt", "net"]:
             require(os.readlink(proc / "ns" / namespace) != os.readlink(Path("/proc/self/ns") / namespace),
                     "VMM shares host " + namespace + " namespace")
@@ -263,7 +285,7 @@ class Machine:
             kind, _, value = line.partition(":")
             if kind in inventory:
                 inventory[kind].append(value)
-        expected_virtio = (["0x0002"] if self.root_disk is not None else []) + ([] if self.cid is None else ["0x0013"])
+        expected_virtio = (["0x0002"] * (2 if self.root_probe_alias else 1) if self.root_disk is not None else []) + ([] if self.cid is None else ["0x0013"])
         require(inventory["net"] == ["lo"] and sorted(inventory["virtio"]) == sorted(expected_virtio),
                 "Unexpected guest NIC or virtio device")
         self.record.update({"boot_observed": True, "pid": self.process.pid,

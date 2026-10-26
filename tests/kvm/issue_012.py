@@ -43,7 +43,7 @@ class ImageTests(unittest.TestCase):
     def test_readonly_backing_and_fresh_scratch_after_replacement(self):
         instances = []
         for name in ['initial', 'replacement']:
-            machine = launch.Machine('image-' + name, root_disk=launch.ASSETS / 'root.ext4')
+            machine = launch.Machine('image-' + name, root_disk=launch.ASSETS / 'root.ext4', root_probe_alias=True)
             canary = machine.base / 'issue012-canary'
             canary.write_bytes(b'host-only-canary')
             try:
@@ -62,7 +62,9 @@ class ImageTests(unittest.TestCase):
                 self.assertEqual(result['instance'], machine.identifier)
                 self.assertTrue(result['scratch_fresh'] and result['scratch_write_read'] and result['remount_denied'])
                 self.assertEqual(result['root_write_errno'], 30)
-                self.assertIn(result['raw_write_errno'], [30, 5])
+                self.assertEqual(result['raw_write_errno'], 5)
+                self.assertIs(result['guest_clear_readonly_succeeded'], True)
+                self.assertEqual(result['raw_probe_device'], '/dev/vdb')
                 self.assertEqual(result['host_path_errno'], 2)
                 self.assertEqual(canary.read_bytes(), b'host-only-canary')
                 self.assertEqual((machine.jail / 'root.ext4').stat().st_mode & 0o777, 0o444)

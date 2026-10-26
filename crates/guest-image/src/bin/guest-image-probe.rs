@@ -132,32 +132,43 @@ fn run() -> std::io::Result<()> {
         return Err(error("root remounted writable"));
     }
     let initial_ro = Command::new("/bin/busybox")
-        .args(["blockdev", "--getro", "/dev/vda"])
+        .args(["blockdev", "--getro", "/dev/vdb"])
         .output()?;
     if !initial_ro.status.success() || initial_ro.stdout != b"1\n" {
         return Err(error("root block device not read-only"));
     }
     let clear_ro = Command::new("/bin/busybox")
-        .args(["blockdev", "--setrw", "/dev/vda"])
+        .args(["blockdev", "--setrw", "/dev/vdb"])
         .output()?;
+    if !clear_ro.status.success() {
+        return Err(error("cannot clear guest-side probe read-only flag"));
+    }
+    let cleared = Command::new("/bin/busybox")
+        .args(["blockdev", "--getro", "/dev/vdb"])
+        .output()?;
+    if !cleared.status.success() || cleared.stdout != b"0\n" {
+        return Err(error("probe device remains guest-read-only"));
+    }
+    // /dev/vdb is an unmounted read-only alias of the exact root backing. It
+    // avoids Linux's mounted-block EBUSY check so a real request reaches the VMM.
     let raw_write = (|| -> io::Result<()> {
         let mut device = OpenOptions::new()
             .write(true)
             .custom_flags(libc::O_SYNC)
-            .open("/dev/vda")?;
+            .open("/dev/vdb")?;
         device.write_all(&[0xa5; 512])?;
         device.sync_all()
     })();
     let raw_errno = raw_write.err().and_then(|e| e.raw_os_error());
-    if !matches!(raw_errno, Some(libc::EROFS | libc::EIO)) {
+    if raw_errno != Some(libc::EIO) {
         eprintln!(
             "SOVEREIGN_012_RAW_RESULT errno={raw_errno:?} guest_clear_readonly_succeeded={}",
             clear_ro.status.success()
         );
-        return Err(error("raw backing write did not fail with EROFS/EIO"));
+        return Err(error("unmounted raw backing write did not fail with EIO"));
     }
     let restore = Command::new("/bin/busybox")
-        .args(["blockdev", "--setro", "/dev/vda"])
+        .args(["blockdev", "--setro", "/dev/vdb"])
         .output()?;
     if !restore.status.success() {
         return Err(error("cannot restore guest block flag"));
@@ -183,7 +194,7 @@ fn run() -> std::io::Result<()> {
         return Err(error("scratch write/read failed"));
     }
     let result = serde_json::json!({"root_write_errno":root_errno,"raw_write_errno":raw_errno,
-        "guest_clear_readonly_succeeded":clear_ro.status.success(),"remount_denied":true,
+        "guest_clear_readonly_succeeded":clear_ro.status.success(),"raw_probe_device":"/dev/vdb","remount_denied":true,
         "host_path_errno":host_errno,"scratch_fresh":true,"scratch_write_read":true,
         "instance":instance,"mounts":mounts,"scope":"controlled guest probes; not malicious-kernel containment"});
     println!("SOVEREIGN_012_RESULT {result}");
