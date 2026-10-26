@@ -289,21 +289,31 @@ def main():
                 scenarios=transport.OBSERVATIONS,diagnostics=[s for _,s in result.failures+result.errors],
                 scope='exact mediated local HTTP operation and observed gateway connect calls; no direct-network/RCE or production connector claim')
     path.write_text(json.dumps(report,indent=2)+'\n')
-    transport.notice('Outbound evidence',{k:v for k,v in report.items() if k not in ('build','namespace','observations','traces','machines','scenarios','diagnostics')})
-    transport.notice('Outbound build',{k:v for k,v in build.items() if k!='inputs'})
-    transport.notice('Outbound network namespace',namespace)
-    for observation in OBSERVATIONS:
-        item=dict(observation,sinks=[{k:v for k,v in s.items() if k!='records'} for s in observation['sinks']])
-        transport.notice('Outbound probe '+observation['scenario'],item)
+    # GitHub retains at most 50 job annotations; earlier suites use 45.
+    # Keep this suite to five bounded summaries, with full records in the artifact.
+    namespace_summary=dict(namespace=namespace['namespace'],links=namespace['links'],
+        addresses=[a['local'] for interface in namespace['addresses'] for a in interface['addr_info']],
+        route_devices=sorted({r.get('dev','') for r in namespace['routes'] + namespace['ipv6_routes']}))
+    summary={k:v for k,v in report.items() if k not in ('build','namespace','observations','traces','machines','scenarios','diagnostics')}
+    summary.update(build={k:v for k,v in build.items() if k!='inputs'}, namespace=namespace_summary,
+                   diagnostics='\n'.join(report['diagnostics'])[-1800:])
+    transport.notice('Outbound evidence',summary)
     for index,scenario in enumerate(transport.OBSERVATIONS):
         traces=next((t['dials'] for t in TRACES if t['scenario']==scenario['scenario']),[])
         item=dict(scenario=scenario['scenario'],cleanup_errors=scenario['cleanup_errors'],
                   machines=[{k:v for k,v in m.items() if k!='guest_inventory'} for m in scenario['machines']],
                   dials=[{k:v for k,v in t.items() if k!='records'} for t in traces],
-                  endpoints=[dict(principal=e['principal'],revoked=e['revoked'],socket_removed=e['socket_removed'],exit_code=e['host_exit_code']) for e in scenario['endpoints']])
+                  endpoints=[dict(principal=e['principal'],generation=e['generation'],revoked=e['revoked'],
+                                  socket_removed=e['socket_removed'],exit_code=e['host_exit_code']) for e in scenario['endpoints']])
         transport.notice('Outbound lifecycle '+str(index),item)
-    for index,diagnostic in enumerate(report['diagnostics']):
-        transport.notice(f'Outbound failure {index}',diagnostic[-2500:])
+    probes=[]
+    for observation in OBSERVATIONS:
+        item={k:v for k,v in observation.items() if k not in ('sinks','endpoints')}
+        item['sinks']=[{k:v for k,v in sink.items() if k!='records'} for sink in observation['sinks']]
+        item['gateways']=[dict(principal=e['principal'],policy_digest=e['ready']['policy_digest'],stats=e['stats']['gateway'])
+                          for e in observation['endpoints']]
+        probes.append(item)
+    transport.notice('Outbound probes',probes)
     complete=len(launch.RECORDS)==6 and all(r['boot_observed'] and r['cleanup_verified'] and r['root_fd_access_modes']==[0]
         and r['root_sha256_before']==r['root_sha256_after_stop'] for r in launch.RECORDS)
     traced=sum(t['connect_calls'] for scenario in TRACES for t in scenario['dials'])
