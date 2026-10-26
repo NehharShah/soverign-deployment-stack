@@ -9,7 +9,7 @@
 | KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios, 6 vsock transport/cancellation scenarios and 3 image checks (including 2 real guest lifetimes) on an isolated Linux x86_64 KVM host; missing prerequisites fail |
 | RUST TRANSPORT | `cargo test --locked -p sovereign-transport` | 10 Linux-only transport checks; no guest execution |
 | GUEST IMAGE | `cargo test --locked -p sovereign-guest-image` | 6 Linux inventory/pin checks; no guest execution |
-| KVM HARNESS | `just test-kvm-harness` | 22 hardware-independent failure/fixture checks; not guest execution evidence |
+| KVM HARNESS | `just test-kvm-harness` | 26 hardware-independent failure/fixture checks; not guest execution evidence |
 | SECURITY / ATTACK | `just test-security` | Intentionally exits 2 until actual issue 018 suite exists |
 | SLOW | per-issue future harness | KVM/fuzz/model/benchmark results require named hardware, duration and bounds |
 | DEMO / BENCHMARK | `just demo`, `just benchmark` | Intentionally exit 2 until 062/083 |

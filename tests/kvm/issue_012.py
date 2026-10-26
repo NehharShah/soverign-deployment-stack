@@ -19,6 +19,20 @@ from prepare_image import verify
 OBSERVATIONS = []
 
 
+def guest_result(console):
+    """Only parse complete serial records; malformed completed records fail."""
+    launch.require(b'SOVEREIGN_012_FAILURE' not in console,
+                   'Guest image probe reported failure: ' + json.dumps(console[-1800:].decode(errors='replace')))
+    lines = [line.removeprefix(b'SOVEREIGN_012_RESULT ') for line in console.splitlines(keepends=True)
+             if line.startswith(b'SOVEREIGN_012_RESULT ') and line.endswith(b'\n')]
+    if not lines:
+        return None
+    launch.require(len(lines) == 1, 'Duplicate guest image probe results')
+    result = json.loads(lines[0])
+    launch.require(isinstance(result, dict), 'Guest image probe result is not an object')
+    return result
+
+
 class ImageTests(unittest.TestCase):
     def test_controlled_rebuilds_match(self):
         report = verify()
@@ -49,16 +63,13 @@ class ImageTests(unittest.TestCase):
             try:
                 machine.start()
                 log = launch.OUTPUT / (machine.name + '.log')
+                result = None
                 def ready():
+                    nonlocal result
                     launch.require(machine.process.poll() is None, 'VMM exited before image probe')
-                    content = log.read_text(errors='replace')
-                    launch.require('SOVEREIGN_012_FAILURE' not in content, 'Guest image probe reported failure: ' + json.dumps(content[-1800:]))
-                    return 'SOVEREIGN_012_RESULT ' in content
+                    result = guest_result(log.read_bytes())
+                    return result is not None
                 launch.wait_for(ready, 'Guest image probe timeout', timeout=45)
-                lines = [line.removeprefix('SOVEREIGN_012_RESULT ') for line in log.read_text().splitlines()
-                         if line.startswith('SOVEREIGN_012_RESULT ')]
-                self.assertEqual(len(lines), 1)
-                result = json.loads(lines[0])
                 self.assertEqual(result['instance'], machine.identifier)
                 self.assertTrue(result['scratch_fresh'] and result['scratch_write_read'] and result['remount_denied'])
                 self.assertEqual(result['root_write_errno'], 30)

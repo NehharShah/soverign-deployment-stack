@@ -24,6 +24,8 @@ mke2fs copies source inode ownership and timestamps. Fixed filesystem UUID/hash 
 
 The first real boot exposed kernel-created devtmpfs; init now validates and remounts that instance with nosuid/noexec. A mounted-block write returned EBUSY even after clearing the guest flag, so it did not exercise the VMM boundary. The unmounted alias avoids that kernel guard while exposing no additional backing bytes; it is test instrumentation, not a production device recommendation. A subsequent run disproved the assumption that BLKROSET clears all guest read-only state: Linux keeps a separate GD_READ_ONLY flag set by virtio_blk. Correct the erroneous expected EIO to EPERM and require the effective flag to remain set. Retain the independent host O_RDONLY checks and unchanged-byte assertion. Explicitly limit the result to guest-kernel denial and host configuration; malicious-kernel raw-virtio testing remains unimplemented. This corrects the probe assumption, not the immutable-backing requirement.
 
+The final validation also caught a serial framing race: detecting the result prefix did not mean the full JSON line had arrived. Wait for the terminating newline and parse a single snapshot; reject malformed complete records. Four hardware-independent regressions cover partial boundaries and invalid output.
+
 ## Implementation Plan
 
 Add the Rust recipe/validator and guest initializer/probe, pinned tool preparation and a real issue_012 harness. Preserve #10/#11 regression suites. Add negative inventory tests for unexpected credentials, symlinks and modified executable bytes. Record exact tested artifacts/counts, obtain fresh high-risk review, push one PR and wait for user review.
