@@ -6,12 +6,12 @@
 | INTEGRATION | `just test-integration` | CLI processes, authority primitives and scoped evidence; 27 tests on Unix (26 on other platforms) |
 | API BOUNDARIES | `cargo test --locked --workspace --doc` | 10 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope and no assurance ordering/boolean conversion |
 | DEPENDENCIES | `just deps` | cargo-deny source/license/bans and RustSec scan; not runtime security |
-| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios, 6 vsock transport/cancellation scenarios, 3 image checks (including 2 real guest lifetimes), 3 bridge/replacement scenarios (6 real guest lifetimes), 4 gateway scenarios (9 real guest lifetimes), and 3 ingress scenarios (7 real guest lifetimes) on an isolated Linux x86_64 KVM host; missing prerequisites fail |
-| RUST TRANSPORT | `cargo test --locked -p sovereign-transport` | 10 Linux-only transport checks 5 gateway authorization/dispatch checks and 6 ingress routing/parser/lifecycle checks; no guest execution |
+| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios, 6 vsock transport/cancellation scenarios, 3 image checks (including 2 real guest lifetimes), 3 bridge/replacement scenarios (6 real guest lifetimes), 4 gateway scenarios (9 real guest lifetimes), 3 ingress scenarios (7 real guest lifetimes), and 3 traced outbound scenarios (6 real guest lifetimes) on an isolated Linux x86_64 KVM host; missing prerequisites fail |
+| RUST TRANSPORT | `cargo test --locked -p sovereign-transport` | 10 Linux-only transport checks 9 gateway/outbound authorization/dispatch checks and 6 ingress routing/parser/lifecycle checks; no guest execution |
 | GUEST IMAGE | `cargo test --locked -p sovereign-guest-image` | 7 Linux inventory/pin checks; no guest execution |
 | PROTOCOL | `cargo test --locked -p sovereign-protocol` | 3 schema/version/encoded-bound checks plus 1 Unix EOF check and 1 bounded application-record check; no guest execution |
 | GUEST BRIDGE | `cargo test --locked -p sovereign-guest-bridge` | 5 Unix socket request/response/deadline checks; no guest execution |
-| KVM HARNESS | `just test-kvm-harness` | 26 hardware-independent failure/fixture checks; not guest execution evidence |
+| KVM HARNESS | `just test-kvm-harness` | 29 hardware-independent failure/fixture/trace checks; not guest execution evidence |
 | SECURITY / ATTACK | `just test-security` | Intentionally exits 2 until actual issue 018 suite exists |
 | SLOW | per-issue future harness | KVM/fuzz/model/benchmark results require named hardware, duration and bounds |
 | DEMO / BENCHMARK | `just demo`, `just benchmark` | Intentionally exit 2 until 062/083 |
@@ -41,7 +41,7 @@ The KVM job uses disposable GitHub-hosted runners with read-only repository toke
 
 ## Reproduce the KVM launch experiment
 
-Use a disposable Linux x86_64 test host with readable/writable `/dev/kvm`, cgroup v2 with memory/pids/CPU controllers available at its root, Python 3.11+, util-linux `unshare`/`setpriv`, `dpkg-deb`, the pinned Rust toolchain with its musl target, and root privileges for the jailer. Do not use a production host. No cloud credentials or guest network connection are needed.
+Use a disposable Linux x86_64 test host with readable/writable `/dev/kvm`, cgroup v2 with memory/pids/CPU controllers available at its root, Python 3.11+, util-linux `unshare`/`setpriv`, `dpkg-deb`, the pinned Rust toolchain with its musl target, root privileges for the jailer, and iproute2/strace (with `--kill-on-exit`) plus IPv6 loopback for the isolated outbound experiment. Do not use a production host. No cloud credentials or guest network connection are needed.
 
 ```sh
 python3 scripts/kvm/prepare.py
@@ -58,6 +58,8 @@ python3 scripts/kvm/prepare_gateway.py
 sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_014.py
 python3 scripts/kvm/prepare_ingress.py
 sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_015.py
+python3 scripts/kvm/prepare_outbound.py
+sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_016.py
 ```
 
 Preparation verifies the fixed upstream hashes in `tests/kvm/artifacts.json` and generates an uncompressed initramfs with fixed entry order, owners, modes, inodes and timestamps. Its digest is committed too. The kernel, BusyBox and Firecracker binaries are upstream builds, not locally reproducible compiler builds. The boot-only initramfs is an experiment fixture, separate from the disk-root image experiment in #12; it has no persistent root or scratch disk. Issue #11 builds a separate static Rust vsock fixture with a locked dependency graph, recorded source/toolchain/output hashes and the same pinned kernel/BusyBox. Preparation also builds the Rust host transport driver and records/verifies its source and binary hashes. It adds only a vsock device. The original #10 fixture remains unchanged.
@@ -75,3 +77,5 @@ The [issue #13 evidence](evidence/013.md) covers the Rust guest bridge and share
 The [issue #14 evidence](evidence/014.md) covers an explicit default-deny gateway mode with an immutable host-accepted local fixture policy. Four scenarios require nine real guest lifetimes, zero upstream connections for denied requests, real permitted effects, hostile bridge replacement, stale-generation rejection and accurate accounting when a reply fails after an effect. Authorization and dispatch are Rust; Python controls VMs and an observation sink. This is not a production connector, signed policy approval or durable effect budget.
 
 The [issue #15 evidence](evidence/015.md) covers bounded localhost HTTP ingress to one fixed guest application port. Three scenarios require seven real guest lifetimes, correct two-guest routing, rejected Host/path/framing/tunnel probes without app dispatch, bounded hostile replies, revocation and replacement. HTTP parsing/routing and app framing are Rust; Python sends probes and inspects lifecycle/configuration. This narrow route is not general HTTP compatibility, authentication or production ingress.
+
+The [issue #16 evidence](evidence/016.md) covers one exact local HTTP outbound operation. Three scenarios require six guests, real IPv4/IPv6 fixture effects, denial of other destinations/methods/resources, and no redirect or retry. Per-gateway strace observations must contain exactly the approved connect calls. Metadata/internal trap addresses live only in a fresh loopback-only network namespace. No production connector or direct guest-network/RCE containment claim is made.

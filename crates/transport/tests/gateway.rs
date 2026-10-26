@@ -344,3 +344,245 @@ fn revocation_waits_for_bounded_admitted_work_and_new_generation_rejects_replay(
     assert_no_connection(&listener);
     replacement.close().unwrap();
 }
+
+fn http_message(generation: &str, destination: std::net::SocketAddr) -> serde_json::Value {
+    let mut value = message(generation);
+    value["destination"] = serde_json::json!(destination.to_string());
+    value["method"] = serde_json::json!("POST");
+    value["path"] = serde_json::json!("/records");
+    value
+}
+fn http_policy(listener: &TcpListener) -> FixturePolicy {
+    FixturePolicy::accept_local_http_fixture(
+        capability("alpha", &limits()),
+        listener.local_addr().unwrap(),
+        &"a".repeat(64),
+    )
+    .unwrap()
+}
+fn read_http(stream: &mut TcpStream, address: std::net::SocketAddr) -> Vec<u8> {
+    use std::io::Read;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        stream.read_exact(&mut byte).unwrap();
+        head.push(byte[0]);
+        assert!(head.len() <= 1024);
+    }
+    let text = String::from_utf8(head).unwrap();
+    let lines: Vec<_> = text.split("\r\n").collect();
+    assert_eq!(lines[0], "POST /records HTTP/1.1");
+    assert_eq!(lines[1], format!("Host: {address}"));
+    assert_eq!(lines[3], "Content-Type: application/octet-stream");
+    assert_eq!(lines[4], "Connection: close");
+    assert_eq!(&lines[5..], ["", ""]);
+    let length: usize = lines[2]
+        .strip_prefix("Content-Length: ")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(length <= 64);
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).unwrap();
+    body
+}
+fn http_reply(body: &[u8]) -> Vec<u8> {
+    let mut bytes=format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n",body.len()).into_bytes();
+    bytes.extend_from_slice(body);
+    bytes
+}
+
+#[test]
+fn http_fixture_checks_destination_method_path_and_resource_before_dial() {
+    use std::io::Write;
+    let directory = Directory::new();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut endpoint =
+        Endpoint::bind_gateway(&directory.socket(), binding(), Some(http_policy(&listener)))
+            .unwrap();
+    let valid = http_message(endpoint.generation(), address);
+    let mut bad = Vec::new();
+    for (key, value) in [
+        ("destination", "169.254.169.254:80"),
+        ("destination", "10.77.0.1:80"),
+        ("destination", "[fd00:ec2::254]:80"),
+        ("destination", "[fd00::1]:80"),
+        ("destination", "[fe80::1%lo]:80"),
+        ("destination", "localhost:80"),
+        ("destination", "http://127.0.0.1:80"),
+        ("destination", "127.0.0.1:1"),
+        ("method", "GET"),
+        ("method", "CONNECT"),
+        ("method", "POST\r\nX: injected"),
+        ("path", "/other"),
+        ("path", "/records?target=other"),
+        ("path", "/%72ecords"),
+        ("path", "http://other/records"),
+        ("operation", "fixture.delete"),
+        ("capability", "other"),
+        ("generation", "old"),
+        ("headers", "Host: other"),
+    ] {
+        let mut request = valid.clone();
+        request[key] = serde_json::json!(value);
+        bad.push(request.to_string());
+    }
+    for key in ["namespace", "owner", "name"] {
+        let mut request = valid.clone();
+        request["resource"][key] = serde_json::json!("other");
+        bad.push(request.to_string());
+    }
+    for key in ["destination", "method", "path"] {
+        let mut request = valid.clone();
+        request.as_object_mut().unwrap().remove(key);
+        bad.push(request.to_string());
+    }
+    bad.push(valid.to_string().replacen('{', "{\"method\":\"POST\",", 1));
+    for request in &bad {
+        assert_eq!(call(&directory, request.clone()), b"DENIED");
+    }
+    assert_no_connection(&listener);
+    let sink = thread::spawn(move || {
+        for expected in ["hello".to_owned(), "λ".repeat(32)] {
+            let mut stream = accept(&listener);
+            let body = read_http(&mut stream, address);
+            assert_eq!(body, expected.as_bytes());
+            stream.write_all(&http_reply(&body)).unwrap();
+        }
+        listener
+    });
+    assert_ne!(call(&directory, valid.to_string()), b"DENIED");
+    let mut unicode = valid;
+    unicode["payload"] = serde_json::json!("λ".repeat(32));
+    assert_ne!(call(&directory, unicode.to_string()), b"DENIED");
+    assert_no_connection(&sink.join().unwrap());
+    let stats = endpoint.close().unwrap();
+    assert_eq!(stats.gateway.denied, bad.len() as u64);
+    assert_eq!(stats.gateway.completed, 2);
+    assert_eq!(stats.gateway.dispatched, 2);
+}
+
+#[test]
+fn http_and_framed_policy_modes_have_distinct_snapshots_and_no_schema_fallback() {
+    let directory = Directory::new();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    assert_ne!(policy(&listener).digest(), http_policy(&listener).digest());
+    for http in [false, true] {
+        let selected = if http {
+            http_policy(&listener)
+        } else {
+            policy(&listener)
+        };
+        let mut endpoint =
+            Endpoint::bind_gateway(&directory.socket(), binding(), Some(selected)).unwrap();
+        let wrong = if http {
+            message(endpoint.generation())
+        } else {
+            http_message(endpoint.generation(), listener.local_addr().unwrap())
+        };
+        assert_eq!(call(&directory, wrong.to_string()), b"DENIED");
+        assert_no_connection(&listener);
+        endpoint.close().unwrap();
+    }
+    for address in [
+        "169.254.169.254:80",
+        "10.77.0.1:80",
+        "[fd00:ec2::254]:80",
+        "[fd00::1]:80",
+    ] {
+        assert!(
+            FixturePolicy::accept_local_http_fixture(
+                capability("alpha", &limits()),
+                address.parse().unwrap(),
+                &"a".repeat(64)
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn hostile_http_responses_never_redirect_retry_or_return_unbounded_data() {
+    use std::io::Write;
+    for mode in [
+        "redirect",
+        "duplicate",
+        "chunked",
+        "oversized",
+        "unknown",
+        "truncated",
+        "mismatch",
+        "timeout",
+    ] {
+        let directory = Directory::new();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let trap = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = trap.local_addr().unwrap();
+        let mut endpoint =
+            Endpoint::bind_gateway(&directory.socket(), binding(), Some(http_policy(&listener)))
+                .unwrap();
+        let sink = thread::spawn(move || {
+            let mut stream = accept(&listener);
+            let body = read_http(&mut stream, address);
+            assert_eq!(body, b"hello");
+            let response=match mode {
+                "redirect"=>format!("HTTP/1.1 302 Found\r\nLocation: http://{target}/other\r\nContent-Length: 0\r\n\r\n").into_bytes(),
+                "duplicate"=>b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello".to_vec(),
+                "chunked"=>b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n".to_vec(),
+                "oversized"=>b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n".to_vec(),
+                "unknown"=>b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nUpgrade: socket\r\n\r\nhello".to_vec(),
+                "truncated"=>b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nx".to_vec(),
+                "mismatch"=>http_reply(b"other"),
+                "timeout"=>{thread::sleep(Duration::from_millis(1300)); vec![]},
+                _=>unreachable!(),
+            };
+            let _ = stream.write_all(&response);
+            listener
+        });
+        let start = Instant::now();
+        assert_eq!(
+            call(
+                &directory,
+                http_message(endpoint.generation(), address).to_string()
+            ),
+            b"FAILED"
+        );
+        assert!(start.elapsed() < Duration::from_secs(3));
+        assert_no_connection(&sink.join().unwrap());
+        assert_no_connection(&trap);
+        let stats = endpoint.close().unwrap();
+        assert_eq!(stats.gateway.dispatched, 1);
+        assert_eq!(stats.gateway.failed, 1);
+        assert_eq!(stats.gateway.denied, 0);
+    }
+}
+
+#[test]
+fn explicitly_accepted_ipv6_loopback_operation_uses_exact_host_header() {
+    use std::io::Write;
+    let directory = Directory::new();
+    let listener = TcpListener::bind("[::1]:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut endpoint =
+        Endpoint::bind_gateway(&directory.socket(), binding(), Some(http_policy(&listener)))
+            .unwrap();
+    let sink = thread::spawn(move || {
+        let mut stream = accept(&listener);
+        let body = read_http(&mut stream, address);
+        stream.write_all(&http_reply(&body)).unwrap();
+    });
+    assert_ne!(
+        call(
+            &directory,
+            http_message(endpoint.generation(), address).to_string()
+        ),
+        b"DENIED"
+    );
+    sink.join().unwrap();
+    assert_eq!(endpoint.close().unwrap().gateway.completed, 1);
+}
