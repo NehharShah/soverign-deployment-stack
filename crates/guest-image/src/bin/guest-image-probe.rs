@@ -9,7 +9,7 @@ fn run() -> std::io::Result<()> {
     };
     use std::{
         fs::{self, OpenOptions},
-        io::{self, Write},
+        io::{self, Read, Seek, SeekFrom, Write},
         os::unix::fs::OpenOptionsExt,
         process::Command,
     };
@@ -131,6 +131,14 @@ fn run() -> std::io::Result<()> {
     if remount.status.success() {
         return Err(error("root remounted writable"));
     }
+    let mut raw_reader = fs::File::open("/dev/vdb")?;
+    raw_reader.seek(SeekFrom::Start(1024 + 56))?;
+    let mut magic = [0; 2];
+    raw_reader.read_exact(&mut magic)?;
+    if magic != [0x53, 0xef] {
+        return Err(error("probe device has no readable ext4 superblock"));
+    }
+    drop(raw_reader);
     let initial_ro = Command::new("/bin/busybox")
         .args(["blockdev", "--getro", "/dev/vdb"])
         .output()?;
@@ -146,26 +154,28 @@ fn run() -> std::io::Result<()> {
     let cleared = Command::new("/bin/busybox")
         .args(["blockdev", "--getro", "/dev/vdb"])
         .output()?;
-    if !cleared.status.success() || cleared.stdout != b"0\n" {
-        return Err(error("probe device remains guest-read-only"));
+    if !cleared.status.success() || cleared.stdout != b"1\n" {
+        return Err(error("host-advertised probe read-only flag was lost"));
     }
     // /dev/vdb is an unmounted read-only alias of the exact root backing. It
-    // avoids Linux's mounted-block EBUSY check so a real request reaches the VMM.
+    // avoids the mounted-block EBUSY guard. Linux retains the driver-level
+    // read-only flag even after BLKROSET clears its separate per-bdev flag.
+    // This observes guest-kernel denial, not a request reaching the VMM.
+    let mut device = OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_SYNC)
+        .open("/dev/vdb")?;
     let raw_write = (|| -> io::Result<()> {
-        let mut device = OpenOptions::new()
-            .write(true)
-            .custom_flags(libc::O_SYNC)
-            .open("/dev/vdb")?;
         device.write_all(&[0xa5; 512])?;
         device.sync_all()
     })();
     let raw_errno = raw_write.err().and_then(|e| e.raw_os_error());
-    if raw_errno != Some(libc::EIO) {
+    if raw_errno != Some(libc::EPERM) {
         eprintln!(
             "SOVEREIGN_012_RAW_RESULT errno={raw_errno:?} guest_clear_readonly_succeeded={}",
             clear_ro.status.success()
         );
-        return Err(error("unmounted raw backing write did not fail with EIO"));
+        return Err(error("unmounted raw backing write did not fail with EPERM"));
     }
     let restore = Command::new("/bin/busybox")
         .args(["blockdev", "--setro", "/dev/vdb"])
@@ -194,7 +204,7 @@ fn run() -> std::io::Result<()> {
         return Err(error("scratch write/read failed"));
     }
     let result = serde_json::json!({"root_write_errno":root_errno,"raw_write_errno":raw_errno,
-        "guest_clear_readonly_succeeded":clear_ro.status.success(),"raw_probe_device":"/dev/vdb","remount_denied":true,
+        "guest_clear_readonly_succeeded":clear_ro.status.success(),"effective_readonly_after_clear":true,"raw_read_ext4_magic":true,"raw_probe_device":"/dev/vdb","remount_denied":true,
         "host_path_errno":host_errno,"scratch_fresh":true,"scratch_write_read":true,
         "instance":instance,"mounts":mounts,"scope":"controlled guest probes; not malicious-kernel containment"});
     println!("SOVEREIGN_012_RESULT {result}");

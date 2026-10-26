@@ -16,11 +16,13 @@ Created `issue-12-minimal-guest-image` from updated main and removed #12's stale
 
 Use established e2fsprogs tools to assemble ext4 offline, without privileged host mounts. A Rust image crate validates a closed file inventory, normalizes ownership/timestamps and verifies image bytes. A minimal static Rust init/probe mounts proc/sys/dev and a size-bounded, nodev/nosuid/noexec tmpfs scratch, then performs explicit negative writes. Python remains preparation/VM orchestration and observation only.
 
-Firecracker receives one root drive with is_read_only=true; the backing file is root-owned and mode0444. Test both filesystem writes and a raw block write after attempting to clear the guest's read-only flag. Compare backing digests after teardown. Run two guests from the same image and require scratch to start empty each time.
+The normal disk-root launch receives one root drive. The issue #12 experiment additionally attaches an unmounted read-only alias of that exact backing file solely for a raw-write probe; the backing file is root-owned and mode0444. Test filesystem writes and require a raw write through the unmounted alias to fail with EPERM after a successful BLKROSET call; the driver-level read-only state must remain set. Verify both live VMM backing descriptors are O_RDONLY. Compare backing digests after teardown. Run two guests from the same image and require scratch to start empty each time.
 
 ## Discoveries
 
 mke2fs copies source inode ownership and timestamps. Fixed filesystem UUID/hash seed and build time alone are insufficient: normalize every inode with pinned debugfs, verify the resulting inventory/content and require two independent rebuild digests to match. Host libc/loader dependencies remain part of the recorded build environment; do not claim arbitrary-toolchain reproducibility.
+
+The first real boot exposed kernel-created devtmpfs; init now validates and remounts that instance with nosuid/noexec. A mounted-block write returned EBUSY even after clearing the guest flag, so it did not exercise the VMM boundary. The unmounted alias avoids that kernel guard while exposing no additional backing bytes; it is test instrumentation, not a production device recommendation. A subsequent run disproved the assumption that BLKROSET clears all guest read-only state: Linux keeps a separate GD_READ_ONLY flag set by virtio_blk. Correct the erroneous expected EIO to EPERM and require the effective flag to remain set. Retain the independent host O_RDONLY checks and unchanged-byte assertion. Explicitly limit the result to guest-kernel denial and host configuration; malicious-kernel raw-virtio testing remains unimplemented. This corrects the probe assumption, not the immutable-backing requirement.
 
 ## Implementation Plan
 
