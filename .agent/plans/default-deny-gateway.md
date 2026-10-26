@@ -10,7 +10,7 @@ Dependencies #8, #9 and #13 are closed. INV-001/002/005/008/009/010/014 and ADR-
 
 ## Progress
 
-Verified the merge and blockers, fetched main with an explicit refspec, created a fresh issue branch and removed the stale blocked label. Implementation and verification are pending.
+Verified the merge and blockers, fetched main with an explicit refspec, created a fresh issue branch and removed the stale blocked label. Implemented the Rust gateway and local fixture connector, added the real-KVM harness and opened draft PR #100. Local checks, dependencies and preparation passed. CI run 40338444597 passed all four gateway scenarios with nine guest lifetimes, plus the prior runtime suites.
 
 ## Decisions
 
@@ -40,4 +40,4 @@ Revoke endpoints, stop VMMs and the local sink, remove owned sockets/jails/cgrou
 
 ## Outcome
 
-Pending implementation, real hardware evidence and fresh review.
+Implemented in PR #100. Real hardware evidence is recorded in docs/evidence/014.md. All nine CI checks passed in run 40338444597. Fresh review independently checked the implementation, harness, source hashes and runtime evidence and found no unresolved issues. Keep #14 open and wait for user review and squash merge before starting another issue.
