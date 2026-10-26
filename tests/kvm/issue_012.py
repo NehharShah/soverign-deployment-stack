@@ -97,6 +97,9 @@ def main():
         notice('Image machine ' + machine['scenario'], machine)
     for index, diagnostic in enumerate(report['diagnostics']):
         notice(f'Image failure {index}', diagnostic[-1800:])
+    if report['diagnostics']:
+        for log in sorted(launch.OUTPUT.glob('image-*.log')):
+            notice('Image escaped console ' + log.name, log.read_bytes()[-2800:].decode(errors='replace'))
     complete = len(launch.RECORDS) == 2 and all(m['boot_observed'] and m['cleanup_verified'] for m in launch.RECORDS)
     return 0 if result.wasSuccessful() and result.testsRun == 3 and not result.skipped and complete else 1
 

@@ -135,32 +135,36 @@ pub struct Tools {
     hashes: BTreeMap<String, String>,
 }
 
+fn check_tool_inventory(root: &Path, pins: &serde_json::Value) -> io::Result<()> {
+    let mut listed = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if entry.file_name() == "lib" && entry.file_type()?.is_dir() {
+            for library in fs::read_dir(entry.path())? {
+                listed.push(format!("lib/{}", library?.file_name().to_string_lossy()));
+            }
+        } else {
+            listed.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    let expected = pins["files"]
+        .as_object()
+        .ok_or_else(|| invalid("invalid tool pins"))?;
+    if listed.len() != expected.len() || listed.iter().any(|name| !expected.contains_key(name)) {
+        return Err(invalid(
+            "unexpected tool or dynamic library in builder directory",
+        ));
+    }
+    Ok(())
+}
+
 impl Tools {
     /// Validate all executable/library bytes before invoking the pinned tools.
     pub fn new(root: &Path) -> io::Result<Self> {
         let pins: serde_json::Value =
             serde_json::from_str(include_str!("../../../tests/kvm/image-tools.json"))?;
         let mut hashes = BTreeMap::new();
-        let mut listed = Vec::new();
-        for entry in fs::read_dir(root)? {
-            let entry = entry?;
-            if entry.file_name() == "lib" && entry.file_type()?.is_dir() {
-                for library in fs::read_dir(entry.path())? {
-                    listed.push(format!("lib/{}", library?.file_name().to_string_lossy()));
-                }
-            } else {
-                listed.push(entry.file_name().to_string_lossy().into_owned());
-            }
-        }
-        let expected = pins["files"]
-            .as_object()
-            .ok_or_else(|| invalid("invalid tool pins"))?;
-        if listed.len() != expected.len() || listed.iter().any(|name| !expected.contains_key(name))
-        {
-            return Err(invalid(
-                "unexpected tool or dynamic library in builder directory",
-            ));
-        }
+        check_tool_inventory(root, &pins)?;
         for (name, pin) in pins["files"]
             .as_object()
             .ok_or_else(|| invalid("invalid tool pins"))?
@@ -475,8 +479,18 @@ mod tests {
     #[test]
     fn unexpected_dynamic_library_fails_before_tool_execution() {
         let fixture = Fixture::new();
-        fs::write(fixture.parent.join("libc.so.6"), b"unapproved library").unwrap();
-        let error = Tools::new(&fixture.parent).err().unwrap().to_string();
+        let tools = fixture.parent.join("tools");
+        fs::create_dir(&tools).unwrap();
+        fs::create_dir(tools.join("lib")).unwrap();
+        let pins: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tests/kvm/image-tools.json")).unwrap();
+        // Test layout independently of the subsequent pinned-byte validation.
+        for name in pins["files"].as_object().unwrap().keys() {
+            fs::write(tools.join(name), b"layout fixture").unwrap();
+        }
+        check_tool_inventory(&tools, &pins).unwrap();
+        fs::write(tools.join("lib/libc.so.6"), b"unapproved library").unwrap();
+        let error = check_tool_inventory(&tools, &pins).unwrap_err().to_string();
         assert!(error.contains("unexpected tool"));
     }
 }
