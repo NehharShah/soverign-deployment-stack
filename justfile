@@ -34,11 +34,13 @@ test-integration:
 test-kvm:
     python3 tests/kvm/issue_010.py
     python3 tests/kvm/issue_011.py
+    python3 tests/kvm/issue_012.py
 
 prepare-kvm:
     python3 scripts/kvm/prepare.py
     rustup target add x86_64-unknown-linux-musl
     python3 scripts/kvm/prepare_vsock.py
+    python3 scripts/kvm/prepare_image.py
 
 test-kvm-harness:
     cargo build --locked -p sovereign-transport --bin transport-harness

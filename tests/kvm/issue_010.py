@@ -154,10 +154,13 @@ def defer_interrupts():
 
 
 class Machine:
-    def __init__(self, name, *, cid=None, initrd=None):
+    def __init__(self, name, *, cid=None, initrd=None, root_disk=None, root_probe_alias=False):
         self.name = name
         self.cid = cid
-        self.initrd = initrd or ASSETS / "initramfs.cpio"
+        self.root_disk = root_disk
+        require(not root_probe_alias or root_disk is not None, "Probe alias requires root backing")
+        self.root_probe_alias = root_probe_alias
+        self.initrd = (initrd or ASSETS / "initramfs.cpio") if root_disk is None else None
         self.identifier = "sovereign-010-" + uuid.uuid4().hex
         self.base = Path(tempfile.mkdtemp(prefix="sv010-", dir="/tmp"))
         self.jail = self.base / "firecracker" / self.identifier / "root"
@@ -176,8 +179,14 @@ class Machine:
             require((self.cgroup / name).is_file(), "Required cgroup controller unavailable: " + name)
             (self.cgroup / name).write_text(value)
         self.jail.mkdir(parents=True)
-        for name in ["vmlinux", "initramfs.cpio"]:
-            shutil.copyfile(self.initrd if name == "initramfs.cpio" else ASSETS / name, self.jail / name)
+        files = {"vmlinux": ASSETS / "vmlinux"}
+        if self.initrd is not None:
+            files["initramfs.cpio"] = self.initrd
+        if self.root_disk is not None:
+            files["root.ext4"] = self.root_disk
+            self.record["root_sha256_before"] = hashlib.sha256(self.root_disk.read_bytes()).hexdigest()
+        for name, source in files.items():
+            shutil.copyfile(source, self.jail / name)
             (self.jail / name).chmod(0o444)
         self.log = (OUTPUT / f"{self.name}.log").open("wb")
         command = ["unshare", "--net", str(ASSETS / "jailer"),
@@ -194,15 +203,27 @@ class Machine:
             return self.socket.exists()
         wait_for(ready, "Jailer/API socket readiness timeout")
         api(self.socket, "PUT", "/machine-config", {"vcpu_count": 1, "mem_size_mib": 128})
-        api(self.socket, "PUT", "/boot-source", {
-            "kernel_image_path": "/vmlinux", "initrd_path": "/initramfs.cpio",
-            "boot_args": "console=ttyS0 reboot=k panic=1 pci=off rdinit=/init"})
+        boot = {"kernel_image_path": "/vmlinux",
+                "boot_args": "console=ttyS0 reboot=k panic=1 pci=off"}
+        if self.root_disk is None:
+            boot.update(initrd_path="/initramfs.cpio", boot_args=boot["boot_args"] + " rdinit=/init")
+        else:
+            boot["boot_args"] += " root=/dev/vda ro rootfstype=ext4 init=/init sovereign.instance=" + self.identifier
+            api(self.socket, "PUT", "/drives/root", {"drive_id": "root", "path_on_host": "/root.ext4",
+                                                     "is_root_device": True, "is_read_only": True})
+            if self.root_probe_alias:
+                api(self.socket, "PUT", "/drives/root_probe", {"drive_id": "root_probe", "path_on_host": "/root.ext4",
+                                                               "is_root_device": False, "is_read_only": True})
+        api(self.socket, "PUT", "/boot-source", boot)
         if self.cid is not None:
             api(self.socket, "PUT", "/vsock", {"guest_cid": self.cid, "uds_path": "/v.sock"})
         api(self.socket, "PUT", "/actions", {"action_type": "InstanceStart"})
         def booted():
             require(self.process.poll() is None, "VMM exited before guest readiness")
-            return b"SOVEREIGN_010_READY" in (OUTPUT / f"{self.name}.log").read_bytes()
+            console = (OUTPUT / f"{self.name}.log").read_bytes()
+            if self.root_disk is not None:
+                require(b"SOVEREIGN_012_FAILURE" not in console, "Image initializer reported a failure")
+            return b"SOVEREIGN_010_READY" in console
         wait_for(booted, "Guest readiness timeout", timeout=45)
         self.inspect()
 
@@ -210,8 +231,19 @@ class Machine:
         config = api(self.socket, "GET", "/vm/config")
         state = api(self.socket, "GET", "/")
         require(state["state"] == "Running", "VMM is not running")
-        for device in ["network-interfaces", "drives", "pmem"]:
+        for device in ["network-interfaces", "pmem"]:
             require(config.get(device) == [], "Unexpected configured devices: " + device)
+        drives = config.get("drives")
+        if self.root_disk is None:
+            require(drives == [], "Unexpected configured drives")
+        else:
+            expected_ids = {"root", "root_probe"} if self.root_probe_alias else {"root"}
+            require(isinstance(drives, list) and len(drives) == len(expected_ids) and
+                    {drive.get("drive_id") for drive in drives} == expected_ids, "Unexpected root/probe drives")
+            for drive in drives:
+                require(all(drive.get(key) == value for key, value in
+                            {"path_on_host": "/root.ext4", "is_root_device": drive["drive_id"] == "root",
+                             "is_read_only": True}.items()), "Drive is not the expected read-only backing")
         vsock = config.get("vsock")
         require((vsock is None if self.cid is None else
                  vsock == {"guest_cid": self.cid, "uds_path": "/v.sock"}),
@@ -226,6 +258,20 @@ class Machine:
         require(int(status["CapEff"].strip(), 16) == 0, "VMM retains effective capabilities")
         require(status["Seccomp"].strip() == "2", "VMM seccomp filter is not active")
         require((proc / "root").samefile(self.jail), "VMM is not in its jail root")
+        if self.root_disk is not None:
+            flags = []
+            for descriptor in (proc / "fd").iterdir():
+                try:
+                    matches_root = descriptor.samefile(self.jail / "root.ext4")
+                except FileNotFoundError:
+                    continue
+                if matches_root:
+                    info = dict(line.split(":", 1) for line in (proc / "fdinfo" / descriptor.name).read_text().splitlines() if ":" in line)
+                    access = int(info["flags"].strip(), 8) & os.O_ACCMODE
+                    require(access == os.O_RDONLY, "VMM holds writable root backing descriptor")
+                    flags.append(access)
+            require(len(flags) == (2 if self.root_probe_alias else 1), "Missing root backing descriptors")
+            self.record["root_fd_access_modes"] = flags
         for namespace in ["mnt", "net"]:
             require(os.readlink(proc / "ns" / namespace) != os.readlink(Path("/proc/self/ns") / namespace),
                     "VMM shares host " + namespace + " namespace")
@@ -239,8 +285,8 @@ class Machine:
             kind, _, value = line.partition(":")
             if kind in inventory:
                 inventory[kind].append(value)
-        require(inventory["net"] == ["lo"] and
-                inventory["virtio"] == ([] if self.cid is None else ["0x0013"]),
+        expected_virtio = (["0x0002"] * (2 if self.root_probe_alias else 1) if self.root_disk is not None else []) + ([] if self.cid is None else ["0x0013"])
+        require(inventory["net"] == ["lo"] and sorted(inventory["virtio"]) == sorted(expected_virtio),
                 "Unexpected guest NIC or virtio device")
         self.record.update({"boot_observed": True, "pid": self.process.pid,
                             "guest_inventory": inventory, "vmm_configuration": config,
@@ -294,6 +340,12 @@ class Machine:
                 self.cgroup.rmdir()
 
         attempt("stop VMM", stop)
+        def verify_root_backing():
+            if self.root_disk is not None and (self.jail / "root.ext4").exists():
+                after = hashlib.sha256((self.jail / "root.ext4").read_bytes()).hexdigest()
+                self.record["root_sha256_after_stop"] = after
+                require(after == self.record["root_sha256_before"], "Guest changed root backing bytes")
+        attempt("verify root backing after stop", verify_root_backing)
         attempt("remove cgroup", remove_cgroup)
         if self.log is not None:
             attempt("close log", self.log.close)
