@@ -20,7 +20,9 @@ Use the #12 closed image recipe with one explicit optional bridge binary, hashed
 
 ## Discoveries
 
-The current endpoint has bounded frames but no protocol version. Guest principal/CID are checked claims; PID/UID/process birth and generation remain host-owned. The host echo response is only transport evidence, not a capability grant.
+The starting endpoint had bounded frames but no protocol version. Guest principal/CID are checked claims; PID/UID/process birth and generation remain host-owned. The host echo response is only transport evidence, not a capability grant.
+
+Fresh review identified stale host/builder provenance in preparation. Rebuild both executables explicitly, snapshot/recheck source inputs and keep a separate host-driver artifact. Real runs exposed mixed Firecracker/guest stdout; route VMM logs to a private bounded jail file before boot and retain it separately. Firecracker truncated writes are denied by the framing deadline rather than immediate host EOF; test that exact result and retain direct Unix EOF coverage. macOS mock peers must retain their read half during replies because XNU rejects timeout changes after full shutdown.
 
 ## Implementation Plan
 
@@ -40,4 +42,4 @@ Revoke endpoints, stop owned VMMs and remove private sockets/jails/cgroups. Disc
 
 ## Outcome
 
-Implementation and real-KVM evidence pending; one PR will await user review.
+Implemented in PR #99. Run 40265948207 passed all jobs, including three bridge scenarios with six real guests and all #10–#12 regressions. Local just check/deps and repository lint passed. Fresh review independently cleared the tested tree and runtime evidence with no unresolved findings; the medium provenance finding is resolved. Exact commits, artifacts, counts and limits are recorded in docs/evidence/013.md. Keep #13 open and wait for user review and squash merge before starting another issue.
