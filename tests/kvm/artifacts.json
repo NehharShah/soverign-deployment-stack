@@ -16,6 +16,14 @@
     "url": "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_amd64.deb",
     "sha256": "598a3fd92bdafc34cd81196b2952ad36e910e47a4ecf162f8ce5e8e262598e53"
   },
+  "php": {
+    "version": "8.3-cli-static-x86_64",
+    "comment": "Statically linked PHP CLI for the issue-017 guest RCE fixture. member is the archived path extracted by prepare_rce.py.",
+    "url": "https://dl.static-php.dev/static-php-cli/common/php-8.3-cli-linux-x86_64.tar.gz",
+    "member": "./php",
+    "sha256": "PENDING-KVM-HOST-VERIFICATION",
+    "member_sha256": "PENDING-KVM-HOST-VERIFICATION"
+  },
   "initramfs": {
     "sha256": "94ab33f2bbda523e2b5d2053467ee0ecc97b8f9cbc45bec18c74a9d5aa56c472",
     "init_sha256": "98be721cb7266f3e9d43e2d4519a505fa98f9a861a2adb5cfbcfc394f1c02400",
