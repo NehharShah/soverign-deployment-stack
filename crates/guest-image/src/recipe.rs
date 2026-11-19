@@ -12,6 +12,8 @@ const DIRS: &[&str] = &["bin", "dev", "etc", "host", "proc", "scratch", "sys"];
 const MARKER: &[u8] = b"sovereign minimal image experiment v1\n";
 const EPOCH: &str = "1704067200";
 const UUID: &str = "00000000-0000-4000-8000-000000000012";
+/// Largest static PHP interpreter accepted (64 MiB), equal to the archive member cap.
+const MAX_PHP_BYTES: usize = 64 * 1024 * 1024;
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -70,7 +72,8 @@ impl Inputs {
     /// sources and are placed read-only under `bin/`. The whole guest is untrusted:
     /// this fixture only exists to produce a real in-guest compromise for testing.
     pub fn with_app(mut self, php: Vec<u8>, vuln: Vec<u8>, safe: Vec<u8>) -> io::Result<Self> {
-        if !php.starts_with(b"\x7fELF") || php.len() > 96 * 1024 * 1024 {
+        // Same cap as `member()` in scripts/kvm/prepare.py, which extracts the archive member.
+        if !php.starts_with(b"\x7fELF") || php.len() > MAX_PHP_BYTES {
             return Err(invalid("invalid PHP interpreter artifact"));
         }
         for script in [&vuln, &safe] {
@@ -569,6 +572,20 @@ mod tests {
             base()
                 .with_app(php.clone(), b"eval($x);".to_vec(), safe.clone())
                 .is_err()
+        );
+        // The interpreter cap matches the preparation script's archive member cap.
+        let mut oversized = b"\x7fELF".to_vec();
+        oversized.resize(MAX_PHP_BYTES + 1, 0);
+        assert!(
+            base()
+                .with_app(oversized.clone(), vuln.clone(), safe.clone())
+                .is_err()
+        );
+        oversized.truncate(MAX_PHP_BYTES);
+        assert!(
+            base()
+                .with_app(oversized, vuln.clone(), safe.clone())
+                .is_ok()
         );
         let inputs = base()
             .with_app(php.clone(), vuln.clone(), safe.clone())
