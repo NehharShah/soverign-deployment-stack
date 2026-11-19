@@ -39,7 +39,8 @@ def php_write_and_echo(nonce):
     """Attacker PHP (<=128 bytes) that writes the nonce to the guest sentinel and
     echoes it. eval() in the vulnerable fixture executes it; the patched fixture
     never evaluates it."""
-    exploit = f'file_put_contents("/scratch/rce-sentinel","{nonce}");echo "{nonce}";'.encode()
+    text = nonce.decode('ascii')
+    exploit = f'file_put_contents("/scratch/rce-sentinel","{text}");echo "{text}";'.encode()
     launch.require(len(exploit) <= MAX_BODY, 'Exploit body exceeds the app bound')
     return exploit
 
@@ -64,8 +65,8 @@ class RceTests(ingress.IngressTests):
         for endpoint in self.endpoints:
             self.assertEqual(endpoint.accepted, 0)
             self.assertEqual(endpoint.rejected, 0)
-        OBSERVATIONS.append(dict(scenario=scenario, target_host='127.0.0.1',
-                                 apps=[self.app(self.a), self.app(self.b)], **extra))
+        extra.setdefault('target_host', '127.0.0.1')
+        OBSERVATIONS.append(dict(scenario=scenario, apps=[self.app(self.a), self.app(self.b)], **extra))
 
     def test_vulnerable_fixture_executes_command_and_records_sentinel(self):
         executed = []

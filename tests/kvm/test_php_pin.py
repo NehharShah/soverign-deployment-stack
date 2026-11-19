@@ -53,5 +53,15 @@ class PhpPinTests(unittest.TestCase):
             require_static_x86_64_elf(elf()[:100])
 
 
+class ExploitPayloadTests(unittest.TestCase):
+    def test_exploit_embeds_the_raw_nonce_and_stays_within_the_app_bound(self):
+        from issue_017 import MAX_BODY, php_write_and_echo
+        exploit = php_write_and_echo(b'0123456789abcdef')
+        # A bytes repr (b'...') in the payload would make the guest echo a different string.
+        self.assertEqual(exploit.count(b'0123456789abcdef'), 2)
+        self.assertNotIn(b"b'", exploit)
+        self.assertLessEqual(len(exploit), MAX_BODY)
+
+
 if __name__ == '__main__':
     unittest.main()
