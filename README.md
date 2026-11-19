@@ -1,16 +1,61 @@
 # Sovereign
 
-Sovereign is an open-source deployment research project built around a hostile-workload assumption: an application and its entire guest OS may be compromised. The proposed system gives applications narrowly declared external authority through host-enforced gateways. Its purpose is to make the authority inherited after compromise explicit and testable.
+Sovereign explores **host-enforced external authority** for workloads whose
+entire guest OS may already be compromised. After compromise, the interesting
+question is not “can the guest escape?” alone, but “what exact outside
+operations can it still perform, and can we prove that bound?”
 
-**Status: early foundation.** The Rust library provides validated authority declaration types in [`sovereign::authority`](src/authority.rs) and scoped claim/evidence metadata in [`sovereign::evidence`](src/evidence.rs). Claim construction checks structure, not evidence authenticity or actual enforcement. There is no deployment runtime, sandbox, connector, manifest language or `prove` command yet. The CLI supports help and version only. Nothing in this repository currently contains RCE. Read the [MODIFY research verdict](docs/research/landscape.md#verdict) before implementing anything.
+Research status: early vertical slice on Firecracker. Not a production runtime,
+package, or hosted service. Claims distinguish DECLARED, UNKNOWN, DEGRADED, and
+executed evidence ([INV-014](SECURITY_INVARIANTS.md)). Read the
+[MODIFY research verdict](docs/research/landscape.md#verdict) before building
+on this.
 
-The candidate V0 is Firecracker + immutable Linux guest + no general external NIC + vsock + a trusted host gateway. Existing brokers/policy engines should be composed where practical. Unikernels and alternative runtimes are optional research. Allowed operations remain available to an attacker; neither credentials outside the guest nor a VM makes application logic trustworthy.
+## Why
 
-A Rust host transport crate and Rust guest fixture, controlled by a Python Firecracker/jailer test harness, now exercise real guest boot, device inventory, cleanup and bounded vsock transport on a disposable KVM runner. A one-shot Rust guest bridge adds versioned, bounded request/response framing; see the [bridge evidence](docs/evidence/013.md). A default-deny Rust gateway experiment checks host-accepted local fixture authority before upstream connections; see the [gateway evidence](docs/evidence/014.md). A bounded local HTTP ingress experiment routes one exact host/path to a fixed guest application channel; see the [ingress evidence](docs/evidence/015.md). An exact outbound HTTP fixture operation adds method/path/destination matching with observed host dials; see the [outbound evidence](docs/evidence/016.md). A separate Rust image recipe builds a minimal ext4 root and tests read-only backing and fresh RAM scratch; see the [image evidence](docs/evidence/012.md). See the [launch evidence](docs/evidence/010.md), [transport evidence](docs/evidence/011.md) and [reproduction prerequisites](docs/verification.md#reproduce-the-kvm-launch-experiment). This fixture does not implement the production runtime or establish RCE containment.
+Containers and VMs still inherit broad ambient authority (network, credentials,
+metadata). A unikernel or smaller image does not make allowed APIs safe after
+RCE. Sovereign’s hypothesis is **MODIFY**: compose Firecracker, an immutable
+guest, no general external NIC, vsock, and a trusted host gateway so declared
+capabilities are explicit, deny-by-default, and testable—before inventing a new
+platform.
 
-## Start development
+## V0 data path
 
-Requires a C linker, Rustup and network access to standard Rust registries. Rust and helper versions are pinned. From the checkout:
+```text
+client → host ingress → per-instance vsock → hostile guest app/bridge
+                                              ↓ capability requests
+external service ← connector / temp credentials ← trusted host gateway
+```
+
+One minimal Linux guest, read-only root backing, fresh scratch. No general
+external NIC, host filesystem passthrough, or credential-bearing metadata
+service in the intended production shape.
+
+## What exists today
+
+| Area | Status |
+| --- | --- |
+| Authority / evidence types (`sovereign::authority`, `sovereign::evidence`) | Structural validation only; not enforcement or attestation |
+| CLI | Help and version |
+| Guest image recipe, bridge, host transport | Real KVM fixtures |
+| Host gateway (default-deny) + local HTTP ingress + one outbound HTTP op | Executed fixture evidence |
+| Deliberate local PHP RCE fixture + patched control | Executed in-guest RCE proof ([017](docs/evidence/017.md)); **not** containment |
+| Production runtime, connectors, manifests, `prove`, admission | Not built |
+
+Allowed operations remain available to an attacker who owns the guest. A VM
+does not make application logic trustworthy.
+
+## What this is not
+
+- Not production isolation, escape prevention, or multi-tenant admission
+- Not a generic policy language or full HTTP/SQL/AWS product surface
+- Not a claim that the PHP RCE fixture is contained (that is later work, e.g. #18)
+
+## Getting started
+
+Requires a C linker, Rustup, and network access to crates.io. Toolchain versions
+are pinned.
 
 ```sh
 ./scripts/setup.sh
@@ -20,14 +65,49 @@ just deps
 cargo run --locked -- --help
 ```
 
-`scripts/check.sh` runs the Rust checks used by CI: CLI and authority tests, compile-time API boundaries, formatting, Clippy and documentation builds. CI also checks workflows, shell scripts, Markdown and configuration files, runs debug/release tests on Linux, macOS and Windows, and verifies Linux artifact packaging. Successful main builds retain development artifacts in GitHub Actions. `just deps` checks licenses/dependency sources and the RustSec advisory database. Missing test categories return nonzero; they are not passing security tests. See [verification](docs/verification.md) and [bootstrap evidence](docs/bootstrap-evidence.md).
+`just check` runs formatting, Clippy, workspace tests, and docs builds.
+`just deps` runs license/source and advisory checks. Missing security test
+categories exit nonzero; they are not silent passes. Details:
+[verification](docs/verification.md), [bootstrap evidence](docs/bootstrap-evidence.md).
 
-Start a fresh issue-worker context by reading [AGENTS.md](AGENTS.md) and the active issue pointer in [.agent/NEXT.md](.agent/NEXT.md). Tickets, status, milestones and dependencies live only in [GitHub Issues](https://github.com/NehharShah/soverign-deployment-stack/issues). Roadmap IDs in design documents correspond to the bracketed identifiers in GitHub issue titles.
+### KVM experiments (optional)
 
-## Design
+Real guest boot and containment fixtures need a disposable Linux x86_64 host
+with `/dev/kvm`, cgroup v2, and root for the jailer—not a laptop without KVM
+and not a production machine. See
+[reproduce the KVM experiment](docs/verification.md#reproduce-the-kvm-launch-experiment).
 
-- [Threat model](THREAT_MODEL.md), [invariants](SECURITY_INVARIANTS.md), [architecture](ARCHITECTURE.md), [ADRs](docs/adr/README.md)
-- [Enterprise integrations](docs/enterprise/integrations.md), [attack matrix](docs/security/attack-matrix.md)
-- [Contributing](CONTRIBUTING.md), [security reporting](SECURITY.md), [agent workflows](PROMPTS.md)
+```sh
+just prepare-kvm
+sudo env SOVEREIGN_KVM_TEST_HOST=1 just test-kvm
+```
 
-Licensed under [Apache-2.0](LICENSE). Research is not a claim of production readiness. No hosted Sovereign service is required by the proposed architecture.
+## Evidence
+
+Executed fixture reports (not production certification):
+
+| Issue | Topic | Evidence |
+| --- | --- | --- |
+| 010 | Firecracker launch / cleanup | [010](docs/evidence/010.md) |
+| 011 | Bounded vsock transport | [011](docs/evidence/011.md) |
+| 012 | Minimal ext4 image, read-only root | [012](docs/evidence/012.md) |
+| 013 | Guest bridge framing | [013](docs/evidence/013.md) |
+| 014 | Default-deny host gateway | [014](docs/evidence/014.md) |
+| 015 | Bounded HTTP ingress | [015](docs/evidence/015.md) |
+| 016 | One controlled outbound HTTP op | [016](docs/evidence/016.md) |
+| 017 | Local PHP RCE fixture + patched control | [017](docs/evidence/017.md) |
+
+## Design and security
+
+- [Threat model](THREAT_MODEL.md), [invariants](SECURITY_INVARIANTS.md),
+  [architecture](ARCHITECTURE.md), [ADRs](docs/adr/README.md)
+- [Enterprise integrations](docs/enterprise/integrations.md),
+  [attack matrix](docs/security/attack-matrix.md)
+- [Contributing](CONTRIBUTING.md), [security reporting](SECURITY.md)
+
+Backlog and milestones live only in
+[GitHub Issues](https://github.com/NehharShah/soverign-deployment-stack/issues).
+Active agent work follows [AGENTS.md](AGENTS.md) and
+[.agent/NEXT.md](.agent/NEXT.md).
+
+Licensed under [Apache-2.0](LICENSE).
