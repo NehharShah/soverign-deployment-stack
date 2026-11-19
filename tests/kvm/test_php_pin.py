@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import struct
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,6 +62,29 @@ class ExploitPayloadTests(unittest.TestCase):
         self.assertEqual(exploit.count(b'0123456789abcdef'), 2)
         self.assertNotIn(b"b'", exploit)
         self.assertLessEqual(len(exploit), MAX_BODY)
+
+    def test_summary_emits_no_annotations_and_writes_step_summary(self):
+        from issue_017 import emit_summary, summarize
+        report = dict(commit='c', tests_run=3, failures=0, errors=0, skipped=0, scope='s',
+                      rce_build=dict(php_sha256='p', outputs={'rce-root.ext4': 'r'}),
+                      observations=[dict(scenario='vulnerable_rce', commands_executed=4, sentinels_recorded=2),
+                                    dict(scenario='patched_negative_control', rce_observed=False)])
+        summary = summarize(report, True, True, 2)
+        self.assertEqual(summary['scenarios']['vulnerable_rce'],
+                         dict(commands_executed=4, sentinels_recorded=2))
+        self.assertTrue(summary['ingress_clean'])
+        lines = []
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'step-summary.md'
+            emit_summary(summary, environ={'GITHUB_STEP_SUMMARY': str(target)}, out=lines.append)
+            self.assertIn('vulnerable_rce', target.read_text())
+        emit_summary(summary, environ={}, out=lines.append)
+        # Issues 010-016 already use GitHub's 50-annotation job budget.
+        self.assertEqual(len(lines), 2)
+        self.assertFalse(any('::notice' in line or '::error' in line or '::warning' in line
+                             for line in lines))
+        # The harness must not reintroduce the annotation helper.
+        self.assertNotIn('transport.notice', (ROOT / 'tests/kvm/issue_017.py').read_text())
 
 
 if __name__ == '__main__':

@@ -13,6 +13,7 @@ SOVEREIGN_KVM_TEST_HOST=1. Absence of hardware is a failure, never a skip.
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 import platform
 import secrets
 import subprocess
@@ -62,11 +63,21 @@ class RceTests(ingress.IngressTests):
         return self.call(instance, ingress.http(instance[1].principal + '.test', body))
 
     def record(self, scenario, **extra):
+        # Same management-plane check as issue 015: the guest, even while executing
+        # attacker PHP, must not have changed the host-side VM configuration or state.
+        for machine in self.machines:
+            if machine.process.poll() is None:
+                self.assertEqual(launch.api(machine.socket, 'GET', '/vm/config'),
+                                 self.configurations[machine.identifier])
+                self.assertEqual(launch.api(machine.socket, 'GET', '/')['state'], 'Running')
         for endpoint in self.endpoints:
             self.assertEqual(endpoint.accepted, 0)
             self.assertEqual(endpoint.rejected, 0)
         extra.setdefault('target_host', '127.0.0.1')
-        OBSERVATIONS.append(dict(scenario=scenario, apps=[self.app(self.a), self.app(self.b)], **extra))
+        OBSERVATIONS.append(dict(scenario=scenario, apps=[self.app(self.a), self.app(self.b)],
+                                 ingresses=[dict(principal=i.principal, ready=i.ready, stats=i.stats())
+                                            for i in self.ingresses],
+                                 gateway_requests=0, management_configuration_unchanged=True, **extra))
 
     def test_vulnerable_fixture_executes_command_and_records_sentinel(self):
         executed = []
@@ -122,6 +133,32 @@ class RceTests(ingress.IngressTests):
                     fixture_gated=True, target_host=self.address(self.a)[0])
 
 
+def summarize(report, complete, clean_ingress, recorded):
+    """Small fixed summary; the full records stay in issue017-report.json."""
+    return dict(
+        commit=report['commit'], tests_run=report['tests_run'], failures=report['failures'],
+        errors=report['errors'], skipped=report['skipped'], guests_complete=complete,
+        ingress_clean=clean_ingress, sentinels_recorded=recorded,
+        php_sha256=report['rce_build']['php_sha256'],
+        rce_root_sha256=report['rce_build']['outputs']['rce-root.ext4'],
+        scenarios={o['scenario']: {k: o[k] for k in ('commands_executed', 'sentinels_recorded',
+                                                      'rce_observed', 'oversized_rejected') if k in o}
+                   for o in report['observations']},
+        scope=report['scope'])
+
+
+def emit_summary(summary, environ=None, out=print):
+    """GitHub retains at most 50 annotations per job and issues 010-016 already use all
+    of them, so this suite emits no ::notice/::error annotations. The summary goes to the
+    log and, when available, the Actions step summary, which has its own limit."""
+    text = json.dumps(summary, sort_keys=True)
+    out('RCE summary: ' + text)
+    target = (os.environ if environ is None else environ).get('GITHUB_STEP_SUMMARY')
+    if target:
+        with open(target, 'a', encoding='utf-8') as handle:
+            handle.write('### Issue 017 RCE fixture\n\n```json\n' + json.dumps(summary, indent=2, sort_keys=True) + '\n```\n')
+
+
 def main():
     launch.OUTPUT.mkdir(parents=True, exist_ok=True)
     path = launch.OUTPUT / 'issue017-report.json'
@@ -138,27 +175,23 @@ def main():
                   tests_run=result.testsRun, failures=len(result.failures), errors=len(result.errors),
                   skipped=len(result.skipped), assets=assets, rce_build=rce, ingress_build=ingress_build,
                   gateway_build=gateway_build, observations=OBSERVATIONS, machines=launch.RECORDS,
-                  scenarios=transport.OBSERVATIONS, diagnostics=[s for _, s in result.failures + result.errors],
+                  scenarios=transport.OBSERVATIONS, ingress_lifecycle=ingress.LIFECYCLES,
+                  diagnostics=[s for _, s in result.failures + result.errors],
                   scope='genuine in-guest PHP RCE against a local fixture with a patched negative control; '
                         'not a containment, escape-prevention or production-admission claim')
     path.write_text(json.dumps(report, indent=2) + '\n')
-    transport.notice('RCE evidence', {k: v for k, v in report.items()
-                     if k not in ('rce_build', 'ingress_build', 'gateway_build', 'observations',
-                                  'machines', 'scenarios', 'diagnostics')})
-    transport.notice('RCE build', {k: v for k, v in rce.items() if k != 'inputs'})
-    for item in OBSERVATIONS:
-        transport.notice('RCE probe ' + item['scenario'], item)
-    for item in transport.OBSERVATIONS:
-        machines = [{k: v for k, v in m.items() if k != 'guest_inventory'} for m in item['machines']]
-        transport.notice('RCE lifecycle ' + item['scenario'], dict(machines=machines, cleanup_errors=item['cleanup_errors']))
-    for index, diagnostic in enumerate(report['diagnostics']):
-        transport.notice(f'RCE failure {index}', diagnostic[-2500:])
     complete = len(launch.RECORDS) == 6 and all(r['boot_observed'] and r['cleanup_verified'] and
         r['root_fd_access_modes'] == [0] and r['root_sha256_before'] == r['root_sha256_after_stop']
         for r in launch.RECORDS)
+    # Same gate as issue 015: every ingress must have revoked and exited cleanly.
+    clean_ingress = len(ingress.LIFECYCLES) == 3 and all(
+        i['exit_code'] == 0 and i['stats']['revoked'] for r in ingress.LIFECYCLES for i in r['ingresses'])
     recorded = sum(o.get('sentinels_recorded', 0) for o in OBSERVATIONS)
+    emit_summary(summarize(report, complete, clean_ingress, recorded))
+    for index, diagnostic in enumerate(report['diagnostics']):
+        print(f'RCE failure {index}:\n{diagnostic[-2500:]}', file=sys.stderr)
     return 0 if result.wasSuccessful() and result.testsRun == 3 and not result.skipped and complete \
-        and len(OBSERVATIONS) == 3 and recorded == 2 else 1
+        and clean_ingress and len(OBSERVATIONS) == 3 and recorded == 2 else 1
 
 
 if __name__ == '__main__':
