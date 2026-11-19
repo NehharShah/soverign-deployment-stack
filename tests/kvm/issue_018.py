@@ -197,6 +197,9 @@ class ContainmentTests(ingress.IngressTests):
         expected = hashlib.md5(data).hexdigest().encode()
         for body in staging_bodies(path, data):
             reply = self.exploit_ok(instance, body)
+            # The guest control server drops idle connections after 15 s; keep
+            # every live control channel warm during long staging sequences.
+            self.keep_controls_alive()
         self.assertEqual(reply, expected, 'staged file corrupted')
         probe(instance[1].principal, f'stage:{path}', 'control', reply, 'ok')
 
@@ -237,6 +240,13 @@ class ContainmentTests(ingress.IngressTests):
             self.assertEqual(self.sinks[guarded_principal].snapshot(), snapshot)
         probe(principal, 'permitted_operation', 'control', reply, verdict)
 
+    def keep_controls_alive(self):
+        """A stats query changes no guest state but keeps each live control
+        connection inside the guest server's 15-second idle timeout."""
+        for instance in (self.a, self.b):
+            if instance is not None and instance[0].process.poll() is None:
+                self.app(instance)
+
     def run_php(self, instance, call, kind, name, expect):
         """Run one attacker-library call. `expect` is 'denied' (the operation must
         fail without succeeding), 'observed' (recorded, no claim), or the exact
@@ -255,6 +265,7 @@ class ContainmentTests(ingress.IngressTests):
             self.assertEqual(reply, expect)
             verdict = 'ok'
         probe(instance[1].principal, name, kind, reply, verdict)
+        self.keep_controls_alive()
         return reply
 
     def compromise(self, instance):
@@ -290,7 +301,8 @@ class ContainmentTests(ingress.IngressTests):
         OBSERVATIONS.append(dict(scenario=scenario, apps=apps,
                                  ingresses=[dict(principal=i.principal, ready=i.ready, stats=i.stats())
                                             for i in self.ingresses],
-                                 traps=dict(self.traps.counts),
+                                 traps={' | '.join(map(str, key)): value
+                                        for key, value in self.traps.counts.items()},
                                  sinks={p: s.snapshot() for p, s in self.sinks.items()}, **extra))
 
     def cleanup(self):
