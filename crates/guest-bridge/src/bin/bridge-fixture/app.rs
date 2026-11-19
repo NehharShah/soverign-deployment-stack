@@ -5,8 +5,8 @@ use sovereign_protocol::{
 };
 use std::{
     io::{self, Read, Write},
-    process::{Command, Stdio},
-    sync::{Arc, Mutex},
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -28,9 +28,39 @@ pub struct State {
 }
 pub type App = Arc<Mutex<State>>;
 
+/// Hard wall-clock budget for one PHP fixture request, including reading its output.
+const PHP_DEADLINE: Duration = Duration::from_secs(4);
+/// Extra time allowed to reap a killed interpreter before it is abandoned.
+const PHP_REAP_GRACE: Duration = Duration::from_secs(1);
+/// Minimum time to wait for the output reader once the interpreter has exited.
+const PHP_OUTPUT_GRACE: Duration = Duration::from_millis(250);
+
+/// Kill the child and reap it, waiting at most [`PHP_REAP_GRACE`]. Used on every error
+/// path so an attacker-controlled interpreter is never left unreaped or waited on forever.
+fn terminate(child: &mut Child) -> io::Result<()> {
+    // Already-exited children make kill fail; reaping below is what matters.
+    let _ = child.kill();
+    let deadline = Instant::now() + PHP_REAP_GRACE;
+    loop {
+        if child.try_wait()?.is_some() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Execute the deliberately vulnerable (or patched) PHP fixture against one request
-/// body and return its bounded stdout. The entire guest is untrusted; this only
-/// bounds the fixture's lifetime and output so one request cannot wedge the app.
+/// body and return its bounded stdout. The entire guest is untrusted. This bounds the
+/// fixture's output (at most `MAX_BODY` bytes are kept) and the time the single app
+/// thread can spend on one request: the interpreter gets `PHP_DEADLINE`, is then killed
+/// and reaped for at most `PHP_REAP_GRACE`, and its stdout is drained by a separate
+/// thread that is awaited only until the deadline. A descendant that keeps the stdout
+/// pipe open therefore cannot hold the app thread; the blocked reader thread is
+/// abandoned. A child that cannot be reaped within the grace period (for example
+/// uninterruptible kernel state) is likewise abandoned rather than waited on.
 fn run_php(script: &str, body: &[u8]) -> io::Result<String> {
     let mut child = Command::new("/bin/php")
         .arg(script)
@@ -38,34 +68,55 @@ fn run_php(script: &str, body: &[u8]) -> io::Result<String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
+    let result = drive_php(&mut child, body);
+    if result.is_err() {
+        let _ = terminate(&mut child);
+    }
+    result
+}
+
+fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
+    let deadline = Instant::now() + PHP_DEADLINE;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("missing php stdout"))?;
+    let (sender, receiver) = mpsc::channel();
+    thread::Builder::new()
+        .name("fixture-php-output".into())
+        .spawn(move || {
+            let mut output = Vec::new();
+            let read = stdout
+                .take(sovereign_protocol::ingress::MAX_BODY as u64 + 1)
+                .read_to_end(&mut output)
+                .map(|_| output);
+            let _ = sender.send(read);
+        })?;
     // Writing then dropping stdin closes the pipe so the script's stdin read ends.
     child
         .stdin
         .take()
         .ok_or_else(|| io::Error::other("missing php stdin"))?
         .write_all(body)?;
-    let deadline = Instant::now() + Duration::from_secs(4);
-    loop {
+    let status = loop {
         if let Some(status) = child.try_wait()? {
-            let mut output = Vec::new();
-            child
-                .stdout
-                .take()
-                .ok_or_else(|| io::Error::other("missing php stdout"))?
-                .take(sovereign_protocol::ingress::MAX_BODY as u64 + 1)
-                .read_to_end(&mut output)?;
-            if !status.success() || output.len() > sovereign_protocol::ingress::MAX_BODY {
-                return Err(io::Error::other("php fixture failed or oversized output"));
-            }
-            return String::from_utf8(output).map_err(io::Error::other);
+            break status;
         }
         if Instant::now() >= deadline {
-            child.kill()?;
-            child.wait()?;
             return Err(io::ErrorKind::TimedOut.into());
         }
         thread::sleep(Duration::from_millis(5));
+    };
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .max(PHP_OUTPUT_GRACE);
+    let output = receiver
+        .recv_timeout(wait)
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    if !status.success() || output.len() > sovereign_protocol::ingress::MAX_BODY {
+        return Err(io::Error::other("php fixture failed or oversized output"));
     }
+    String::from_utf8(output).map_err(io::Error::other)
 }
 
 pub fn start() -> io::Result<App> {
