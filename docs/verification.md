@@ -6,12 +6,12 @@
 | INTEGRATION | `just test-integration` | CLI processes, authority primitives and scoped evidence; 27 tests on Unix (26 on other platforms) |
 | API BOUNDARIES | `cargo test --locked --workspace --doc` | 10 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope and no assurance ordering/boolean conversion |
 | DEPENDENCIES | `just deps` | cargo-deny source/license/bans and RustSec scan; not runtime security |
-| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios, 6 vsock transport/cancellation scenarios, 3 image checks (including 2 real guest lifetimes), 3 bridge/replacement scenarios (6 real guest lifetimes), 4 gateway scenarios (9 real guest lifetimes), 3 ingress scenarios (7 real guest lifetimes), and 3 traced outbound scenarios (6 real guest lifetimes) on an isolated Linux x86_64 KVM host; missing prerequisites fail |
+| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios, 6 vsock transport/cancellation scenarios, 3 image checks (including 2 real guest lifetimes), 3 bridge/replacement scenarios (6 real guest lifetimes), 4 gateway scenarios (9 real guest lifetimes), 3 ingress scenarios (7 real guest lifetimes), 3 traced outbound scenarios (6 real guest lifetimes), and 3 local PHP RCE-fixture scenarios (6 real guest lifetimes) on an isolated Linux x86_64 KVM host; missing prerequisites fail |
 | RUST TRANSPORT | `cargo test --locked -p sovereign-transport` | 10 Linux-only transport checks 9 gateway/outbound authorization/dispatch checks and 6 ingress routing/parser/lifecycle checks; no guest execution |
-| GUEST IMAGE | `cargo test --locked -p sovereign-guest-image` | 7 Linux inventory/pin checks; no guest execution |
+| GUEST IMAGE | `cargo test --locked -p sovereign-guest-image` | 9 Linux inventory/pin checks; no guest execution |
 | PROTOCOL | `cargo test --locked -p sovereign-protocol` | 3 schema/version/encoded-bound checks plus 1 Unix EOF check and 1 bounded application-record check; no guest execution |
 | GUEST BRIDGE | `cargo test --locked -p sovereign-guest-bridge` | 5 Unix socket request/response/deadline checks; no guest execution |
-| KVM HARNESS | `just test-kvm-harness` | 29 hardware-independent failure/fixture/trace checks; not guest execution evidence |
+| KVM HARNESS | `just test-kvm-harness` | 35 hardware-independent failure/fixture/trace/pin checks; not guest execution evidence |
 | SECURITY / ATTACK | `just test-security` | Intentionally exits 2 until actual issue 018 suite exists |
 | SLOW | per-issue future harness | KVM/fuzz/model/benchmark results require named hardware, duration and bounds |
 | DEMO / BENCHMARK | `just demo`, `just benchmark` | Intentionally exit 2 until 062/083 |
@@ -27,7 +27,7 @@
 - Actionlint for workflows, ShellCheck for every tracked shell script, rumdl for Markdown, and syntax parsing for every tracked JSON/TOML file and Cargo.lock. `just setup-ci` installs checksum-pinned Linux x86_64 linters; `just lint-repository` runs them and requires Python 3.11 or newer. Markdown line length is unrestricted for prose/tables; GitHub templates do not require a page heading.
 - Cargo-deny licenses, sources and dependency bans, plus a freshly fetched RustSec advisory database. Both the product and separate vsock fixture lockfiles are checked. Only pinned helper binaries are cached; advisory results are never cached.
 - A release build and smoke tests of the binary extracted from its delivery archive, including help/version and rejection of the unimplemented deploy command.
-- A required Firecracker/KVM job on disposable hosted Ubuntu: real KVM preflight, checksum-pinned preparation, harness regression tests, and actual jailed guest launch/cleanup and cross-instance vsock probes. Availability is checked on every run; it is not inferred from the runner label. Seven-day Actions artifacts retain the machine-readable report and console logs, and check annotations retain the escaped summary and individual scenarios.
+- A required Firecracker/KVM job on disposable hosted Ubuntu: real KVM preflight, checksum-pinned preparation, harness regression tests, and actual jailed guest launch/cleanup and cross-instance vsock probes. Availability is checked on every run; it is not inferred from the runner label. Seven-day Actions artifacts retain the machine-readable report and console logs, and check annotations retain the escaped summary and individual scenarios for issues 010 to 016 (which use the whole 50-annotation job budget). The issue 017 suite emits no annotations; its summary is in the log and step summary, and its full records are in the report artifact.
 
 The stable `CI checks` status fails when any required job fails, is skipped or is cancelled. Maintainers can select this status in branch protection; adding the workflow does not configure repository protection rules.
 
