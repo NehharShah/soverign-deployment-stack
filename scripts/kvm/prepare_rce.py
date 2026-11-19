@@ -23,17 +23,39 @@ def inputs():
     return {name: digest((ROOT / name).read_bytes()) for name in INPUTS}
 
 
+PT_DYNAMIC, PT_INTERP = 2, 3
+
+
+def require_static_x86_64_elf(binary):
+    """Structural check performed by this repository, independent of any checksum
+    list: the guest has no dynamic loader or shared libraries, so the interpreter
+    must be a little-endian 64-bit x86-64 ELF with no PT_INTERP or PT_DYNAMIC."""
+    if len(binary) < 64 or binary[:4] != b'\x7fELF' or binary[4] != 2 or binary[5] != 1:
+        raise RuntimeError('PHP interpreter is not a little-endian 64-bit ELF')
+    if int.from_bytes(binary[18:20], 'little') != 0x3E:
+        raise RuntimeError('PHP interpreter is not x86-64')
+    phoff = int.from_bytes(binary[32:40], 'little')
+    phentsize = int.from_bytes(binary[54:56], 'little')
+    phnum = int.from_bytes(binary[56:58], 'little')
+    if phentsize < 56 or phnum == 0 or phoff + phentsize * phnum > len(binary):
+        raise RuntimeError('PHP interpreter has invalid program headers')
+    kinds = {int.from_bytes(binary[phoff + i * phentsize:phoff + i * phentsize + 4], 'little')
+             for i in range(phnum)}
+    if kinds & {PT_INTERP, PT_DYNAMIC}:
+        raise RuntimeError('PHP interpreter is dynamically linked')
+
+
 def pinned_php():
     """Download, checksum and extract the pinned static PHP CLI binary.
 
-    Fails closed: the placeholder pin committed on this branch does not match any
-    real bytes, so this raises until a maintainer fills and verifies the pin on the
-    KVM host. No image is ever built from an unverified interpreter."""
+    Fails closed: a wrong or placeholder pin, a changed archive or member, or a
+    dynamically linked or non-x86-64 interpreter raises before any image is built."""
     pins = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())['php']
     archive = verified_download(pins, DEST / 'php.tar.gz')
     binary = member(archive, pins['member'])
     if digest(binary) != pins['member_sha256']:
         raise RuntimeError('PHP interpreter member checksum mismatch')
+    require_static_x86_64_elf(binary)
     staged = DEST / 'php'
     tmp = DEST / 'php.new'
     tmp.write_bytes(binary)
