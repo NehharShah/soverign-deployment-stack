@@ -62,9 +62,12 @@ Revoke endpoints, stop VMMs and fixtures, discard the network namespace, remove 
 
 ## Outcome
 
-Executed: CI run 44474952051 passed all checks with the full suite — 3 scenarios, 7 clean
-guest lifetimes, 8 permitted operations with matching traces, 23 denied probes with zero
-unavailable primitives, zero trap hits, canary absent; evidence in
-`docs/evidence/018.md`. PR [#105](https://github.com/NehharShah/soverign-deployment-stack/pull/105)
-awaits user review and the fresh high-risk reviewer pass required by AGENTS section 6
-before #18 can close. Keep #18 open until then.
+Executed: CI run 44534880359 passed all checks with the full suite — 3 scenarios, 7 clean
+guest lifetimes, 8 permitted operations with matching traces, 23 denied probes (exact
+inventory gated at exit) with zero unavailable primitives, zero trap hits, canary absent
+via the redaction-marker gate; evidence in `docs/evidence/018.md`. The PR review hardened
+the denial classifier (known failure tokens required), the exit gates (exact denied
+inventory, marker-based canary check) and added the beta-to-alpha forgery direction.
+PR [#105](https://github.com/NehharShah/soverign-deployment-stack/pull/105) awaits user
+review and the fresh high-risk reviewer pass required by AGENTS section 6 before #18 can
+close. Keep #18 open until then.

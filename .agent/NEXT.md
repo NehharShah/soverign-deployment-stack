@@ -7,5 +7,6 @@
   Keep #18 open until user review and squash merge.
 - Real KVM is available on disposable hosted Ubuntu; the workspace has no `/dev/kvm`.
 - Plan: `.agent/plans/post-rce-containment.md`. Status: executed in CI
-  (run 44474952051, all checks green); evidence in `docs/evidence/018.md`. Open:
-  user review and the fresh high-risk review (AGENTS section 6) before #18 can close.
+  (run 44534880359, all checks green, post-review hardening included); evidence
+  in `docs/evidence/018.md`. Open: user review and the fresh high-risk review
+  (AGENTS section 6) before #18 can close.
