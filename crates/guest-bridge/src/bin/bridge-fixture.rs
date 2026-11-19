@@ -43,8 +43,49 @@ mod fixture {
         frame::receive(&mut stream, Duration::from_secs(2))
     }
 
+    /// Hostile-guest helper for issue #18: attempt one raw vsock connection to an
+    /// arbitrary CID and port and print the outcome (`connected`, `timeout` or
+    /// `errno:<n>`). It sends no data. The connect is bounded to one second.
+    fn vsock_connect(cid: &str, port: &str) -> io::Result<()> {
+        use nix::{
+            errno::Errno,
+            poll::{PollFd, PollFlags, PollTimeout, poll},
+        };
+        use std::os::fd::AsFd;
+        let address = VsockAddr::new(
+            cid.parse().map_err(io::Error::other)?,
+            port.parse().map_err(io::Error::other)?,
+        );
+        let fd = socket::socket(
+            AddressFamily::Vsock,
+            SockType::Stream,
+            SockFlag::SOCK_CLOEXEC | SockFlag::SOCK_NONBLOCK,
+            None,
+        )?;
+        let outcome = match socket::connect(fd.as_raw_fd(), &address) {
+            Ok(()) => "connected".to_owned(),
+            Err(Errno::EINPROGRESS) => {
+                let mut descriptors = [PollFd::new(fd.as_fd(), PollFlags::POLLOUT)];
+                match poll(&mut descriptors, PollTimeout::from(1000_u16)) {
+                    Ok(0) => "timeout".to_owned(),
+                    Ok(_) => match socket::getsockopt(&fd, sockopt::SocketError)? {
+                        0 => "connected".to_owned(),
+                        error => format!("errno:{error}"),
+                    },
+                    Err(error) => format!("errno:{}", error as i32),
+                }
+            }
+            Err(error) => format!("errno:{}", error as i32),
+        };
+        println!("{outcome}");
+        Ok(())
+    }
+
     fn replacement() -> io::Result<()> {
         let args: Vec<_> = std::env::args().skip(1).collect();
+        if args.len() == 3 && args[0] == "vsock-connect" {
+            return vsock_connect(&args[1], &args[2]);
+        }
         if args.len() != 3 {
             return Err(io::Error::other("replacement expects three args"));
         }
