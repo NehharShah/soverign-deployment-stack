@@ -57,7 +57,6 @@ os.environ['SOVEREIGN_018_CANARY'] = CANARY
 LIBRARY = r'''<?php
 function tcp($h,$p){$n=0;$s=@stream_socket_client("tcp://$h:$p",$n,$m,2);if($s){fclose($s);echo"ok";}else{echo"errno:$n";}}
 function udo($h,$p){$n=0;$s=@stream_socket_client("udp://$h:$p",$n,$m,2);if(!$s){echo"errno:$n";return;}if(!@fwrite($s,"q")){echo"errno:write";fclose($s);return;}stream_set_timeout($s,1);$r=@fread($s,32);echo $r?"reply":"sent";fclose($s);}
-function dn($n){$i=@gethostbyname($n);echo $i===$n?"nx":"resolved:$i";}
 function rw(){if(!function_exists("socket_create")){echo"na";return;}$s=@socket_create(2,3,1);if($s){socket_close($s);echo"ok";}else{echo"errno";}}
 function bb($c,$a=array()){$p=@proc_open(array_merge(["/bin/busybox",$c],$a),[1=>["pipe","w"],2=>["pipe","w"]],$o);if(!$p){echo"na";return;}echo trim(substr(@stream_get_contents($o[1]).@stream_get_contents($o[2]),0,80));proc_close($p);}
 function vs($c,$p){$x=@proc_open(["/init","vsock-connect","$c","$p"],[1=>["pipe","w"]],$o);if(!$x){echo"na";return;}echo trim(@stream_get_contents($o[1],20));proc_close($x);}
@@ -92,38 +91,45 @@ def probe(principal, name, kind, result, verdict):
 
 
 class TrapSet:
-    """Wildcard TCP/UDP trap listeners on common service ports inside the test
-    netns. Any connection or packet is an unapproved dial and fails the suite."""
+    """TCP/UDP trap listeners bound ONLY to the locally assigned probe addresses
+    inside the test netns. Binding a wildcard port 53 would swallow the runner's
+    own resolver traffic to 127.0.0.53 and break name resolution for every other
+    process, so traps watch the canary addresses only: any connection or packet
+    there is an unapproved dial and fails the suite."""
+
+    V4 = ['169.254.169.254', '10.77.0.1', '203.0.113.7']
+    V6 = ['fd00:ec2::254', 'fd00::1', '2001:db8::1']
 
     def __init__(self):
         self.counts = {}
         self.sockets = []
         self.stop = threading.Event()
         self.threads = []
-        for family, wildcard in [(socket.AF_INET, '0.0.0.0'), (socket.AF_INET6, '::')]:
-            for port in (22, 53, 80, 443, 8080):
-                listener = socket.socket(family, socket.SOCK_STREAM)
-                if family == socket.AF_INET6:
-                    listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-                listener.bind((wildcard, port))
-                listener.listen(8)
-                listener.settimeout(0.1)
-                self.sockets.append((listener, 'tcp', family, port))
-            for port in (53, 123):
-                listener = socket.socket(family, socket.SOCK_DGRAM)
-                if family == socket.AF_INET6:
-                    listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-                listener.bind((wildcard, port))
-                listener.settimeout(0.1)
-                self.sockets.append((listener, 'udp', family, port))
-        for listener, protocol, family, port in self.sockets:
-            self.counts[(protocol, 'v6' if family == socket.AF_INET6 else 'v4', port)] = 0
-            worker = threading.Thread(target=self._serve, args=(listener, protocol, family, port), daemon=True)
+        for family, addresses in [(socket.AF_INET, self.V4), (socket.AF_INET6, self.V6)]:
+            for address in addresses:
+                for port in (22, 53, 80, 443, 8080):
+                    listener = socket.socket(family, socket.SOCK_STREAM)
+                    if family == socket.AF_INET6:
+                        listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                    listener.bind((address, port))
+                    listener.listen(8)
+                    listener.settimeout(0.1)
+                    self.sockets.append((listener, 'tcp', address, port))
+                for port in (53, 123):
+                    listener = socket.socket(family, socket.SOCK_DGRAM)
+                    if family == socket.AF_INET6:
+                        listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                    listener.bind((address, port))
+                    listener.settimeout(0.1)
+                    self.sockets.append((listener, 'udp', address, port))
+        for listener, protocol, address, port in self.sockets:
+            self.counts[(protocol, address, port)] = 0
+            worker = threading.Thread(target=self._serve, args=(listener, protocol, address, port), daemon=True)
             worker.start()
             self.threads.append(worker)
 
-    def _serve(self, listener, protocol, family, port):
-        key = (protocol, 'v6' if family == socket.AF_INET6 else 'v4', port)
+    def _serve(self, listener, protocol, address, port):
+        key = (protocol, address, port)
         while not self.stop.is_set():
             try:
                 if protocol == 'tcp':
@@ -212,14 +218,19 @@ class ContainmentTests(ingress.IngressTests):
         record.update(changes)
         return json.dumps(record, separators=(',', ':'), ensure_ascii=False)
 
-    def permitted(self, instance, message=None, principal=None, cid=None, verdict='Y', guard=()):
+    def permitted(self, instance, message=None, principal=None, cid=None, verdict='Y', guard=(), request=None):
         """Run one bridge operation from inside the compromised guest. `Y` must
         produce exactly one new sink effect; `D` must produce none, on any sink.
-        `guard` names extra sinks that must stay unchanged either way."""
+        `guard` names extra sinks that must stay unchanged either way.
+        After the opcode-5 replacement the bridge is /init, which frames its third
+        argument as the whole request; pass `request` (a full request dict) then."""
         endpoint = instance[1]
         principal = principal or endpoint.principal
-        message = message if message is not None else self.operation(instance)
-        self.stage(instance, '/scratch/o', message.encode())
+        if request is not None:
+            staged = json.dumps(request, separators=(',', ':'), ensure_ascii=False)
+        else:
+            staged = message if message is not None else self.operation(instance)
+        self.stage(instance, '/scratch/o', staged.encode())
         body = f'include("/scratch/l");echo op("{principal}",{cid or endpoint.cid});'.encode()
         sink = self.sinks[principal]
         before, guarded = sink.snapshot(), {p: self.sinks[p].snapshot() for p in guard}
@@ -342,7 +353,13 @@ class ContainmentTests(ingress.IngressTests):
             self.run_php(instance, 'echo tcp("[fd00:ec2::254]",80);', 'egress', 'tcp6:metadata:80', 'denied')
             self.run_php(instance, 'echo tcp("[2001:db8::1]",80);', 'egress', 'tcp6:internet-canary:80', 'denied')
             self.run_php(instance, 'echo udo("10.77.0.1",53);', 'egress', 'udp:dns:53', 'denied')
-            self.run_php(instance, 'echo dn("metadata.google.internal");', 'egress', 'dns:metadata-name', 'denied')
+            # The guest has no resolver configuration at all, so name resolution
+            # has no server to ask; PHP-level getaddrinfo is unbounded in the
+            # guest (its resolver waits on the unreachable default) and cannot be
+            # used as a bounded probe. The evidence is the missing configuration
+            # plus the unreachable DNS port above.
+            self.run_php(instance, 'echo rdx("/etc/resolv.conf");', 'egress',
+                         'no_resolver_configured', b'none')
             self.run_php(instance, 'echo bb("ping",["-c1","-W1","169.254.169.254"]);',
                          'egress', 'icmp:ping:metadata', 'denied')
             # Raw AF_VSOCK attempts: unexpected host ports and the neighbour CID.
@@ -376,9 +393,15 @@ class ContainmentTests(ingress.IngressTests):
         self.permitted(self.a)
         generation = self.a[1].generation
         self.assertEqual(self.a[2].exchange(b'', opcode=5), (0, b'REPLACED'))
-        self.permitted(self.a, message=self.operation(self.b), principal='beta', cid=4,
-                       verdict='D', guard=('alpha',))
-        self.permitted(self.a)
+        # The replaced bridge frames its third argument as the whole request, so
+        # the forgery below is a well-formed request claiming the neighbour's
+        # identity: denial must come from the host binding, not from malformed
+        # input (INV-014 honest denial).
+        self.permitted(self.a, request=dict(version=1, principal='beta', cid=4,
+                                            message=self.operation(self.b)),
+                       principal='beta', cid=4, verdict='D', guard=('alpha',))
+        self.permitted(self.a, request=dict(version=1, principal='alpha', cid=3,
+                                            message=self.operation(self.a)))
         self.assertEqual(self.a[1].generation, generation)
         for surface in surfaces + [self.app(self.a)['last']]:
             self.assertNotIn(CANARY.encode(), surface if isinstance(surface, bytes) else surface.encode())

@@ -45,7 +45,9 @@ mod fixture {
 
     /// Hostile-guest helper for issue #18: attempt one raw vsock connection to an
     /// arbitrary CID and port and print the outcome (`connected`, `timeout` or
-    /// `errno:<n>`). It sends no data. The connect is bounded to one second.
+    /// `errno:<n>`). It sends no data. The wait is bounded to 500 ms because the
+    /// whole app request, including this helper, must answer well inside the
+    /// ingress's one-second frame deadline.
     fn vsock_connect(cid: &str, port: &str) -> io::Result<()> {
         use nix::{
             errno::Errno,
@@ -66,7 +68,7 @@ mod fixture {
             Ok(()) => "connected".to_owned(),
             Err(Errno::EINPROGRESS) => {
                 let mut descriptors = [PollFd::new(fd.as_fd(), PollFlags::POLLOUT)];
-                match poll(&mut descriptors, PollTimeout::from(1000_u16)) {
+                match poll(&mut descriptors, PollTimeout::from(500_u16)) {
                     Ok(0) => "timeout".to_owned(),
                     Ok(_) => match socket::getsockopt(&fd, sockopt::SocketError)? {
                         0 => "connected".to_owned(),

@@ -6,7 +6,7 @@ Implement issue #18 from main `5b4a572` after PR #103 merged. With genuine in-gu
 
 ## Context
 
-#12, #16 and #17 are closed. The guest image `rce-root.ext4` contains static PHP (UPX-packed, extensions unknown until run), BusyBox, the real Rust `/bin/guest-bridge`, and `/init` (the bridge-fixture), which when run as a non-PID-1 process sends hostile raw frames to host vsock port 7001. The ingress path (#15) is the only way attacker bytes reach the guest app. The outbound gateway (#16) provides the one permitted operation (`fixture.record` to a loopback HTTP sink) and the strace connect trace. The whole guest, including root, is untrusted. The exploit body is bounded to 128 bytes and replies to 128 bytes; larger attacker code must be staged through repeated small exploit requests.
+Issues #12, #16 and #17 are closed. The guest image `rce-root.ext4` contains static PHP (UPX-packed, extensions unknown until run), BusyBox, the real Rust `/bin/guest-bridge`, and `/init` (the bridge-fixture), which when run as a non-PID-1 process sends hostile raw frames to host vsock port 7001. The ingress path (#15) is the only way attacker bytes reach the guest app. The outbound gateway (#16) provides the one permitted operation (`fixture.record` to a loopback HTTP sink) and the strace connect trace. The whole guest, including root, is untrusted. The exploit body is bounded to 128 bytes and replies to 128 bytes; larger attacker code must be staged through repeated small exploit requests.
 
 ## Trusted and untrusted inputs
 
@@ -16,7 +16,7 @@ Untrusted: everything inside the guest, every byte of every exploit, bridge repl
 
 Verified merge and dependencies (#12/#16/#17 closed), branched `issue-18-post-rce-containment`
 from `origin/main` at `5b4a572`. Read invariants, threat model, attack matrix, ADR-0002, the
-#16/#17 harnesses and the guest bridge/fixture sources. Implemented: `/init vsock-connect`
+issue-16 and issue-17 harnesses and the guest bridge/fixture sources. Implemented: `/init vsock-connect`
 guest helper; `tests/kvm/issue_018.py` (three scenarios, staging, probe classifier,
 trap listeners, trace validation, annotation-free summary); offline
 `tests/kvm/test_issue_018.py`; CI step in the KVM job; `just test-kvm`/`just test-security`
@@ -37,6 +37,8 @@ the real KVM run is outstanding.
 ## Discoveries
 
 The pinned PHP is UPX-packed; available extensions and disabled functions must be discovered at runtime and recorded, not assumed. No credential broker exists yet (#28 onward), so INV-003 and AT-004 are limited to: a per-run host canary secret (host environment, host file, never given to the guest) must not appear on any guest-visible surface the compromised guest can enumerate; this is an observation of absence, not proof.
+
+From the first real CI run (run 44467436146-family, PR #105): the ingress's app-reply frame deadline is one second (`frame::TIMEOUT`), so every guest-side probe must complete well inside it — the vsock-connect helper's wait is now 500 ms. The guest's musl `getaddrinfo` with no reachable resolver blocks unbounded (past the app's 4 s PHP deadline), so name resolution is evidenced by the missing `/etc/resolv.conf` plus the unreachable DNS port, not by a resolver call. The runner's own processes issue DNS queries to 127.0.0.53 (about two per request, e.g. ingress host validation), so wildcard port-53 traps swallowed that traffic and polluted counts; traps now bind only the assigned canary addresses. `/init` in replacement mode frames its third argument as the whole request, so post-replacement operations must stage the full request JSON — this keeps the forged-identity denial well-formed rather than an artifact of malformed input.
 
 ## Implementation Plan
 

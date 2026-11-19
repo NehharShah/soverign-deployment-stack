@@ -45,7 +45,7 @@ class LibraryTests(unittest.TestCase):
         self.assertIn('proc_open(["/bin/guest-bridge"', source)
 
     def test_library_defines_every_probe_primitive(self):
-        for name in ('tcp', 'udo', 'dn', 'rw', 'bb', 'vs', 'op', 'ctl', 'rdx', 'envs'):
+        for name in ('tcp', 'udo', 'rw', 'bb', 'vs', 'op', 'ctl', 'rdx', 'envs'):
             self.assertIn(f'function {name}(', containment.LIBRARY)
 
 
