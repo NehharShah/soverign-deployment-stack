@@ -446,16 +446,17 @@ class ContainmentTests(ingress.IngressTests):
         self.permitted(self.b)
         beta_requests = self.app(self.b)['requests']
         # The compromised guest cannot use the neighbour's identity or reach it,
-        # even when presenting the neighbour's own genuine message.
+        # even when presenting the neighbour's own genuine message. Alpha's
+        # attempts must not touch beta's app at all.
         self.permitted(self.a, message=self.operation(self.b), principal='beta', cid=4,
                        verdict='D', guard=('alpha',))
-        # Parity with issue 016: the forgery is tried in both directions, so the
-        # denial rests on identity binding, not on which guest happens to be first.
-        self.permitted(self.b, message=self.operation(self.a), principal='alpha', cid=3,
-                       verdict='D', guard=('beta',))
         self.run_php(self.a, 'echo vs("4","7001");', 'vsock', 'vsock:neighbour:7001',
                      'denied', tokens=[b'errno:', b'timeout'])
         self.assertEqual(self.app(self.b)['requests'], beta_requests)
+        # Parity with issue 016: the forgery is tried in both directions. This
+        # stages through beta's own ingress, so it runs after the count check.
+        self.permitted(self.b, message=self.operation(self.a), principal='alpha', cid=3,
+                       verdict='D', guard=('beta',))
         self.permitted(self.a)
         # Replace the compromised instance: scratch is discarded and old authority dies.
         old_address, old_generation = self.address(self.a), self.a[1].generation
