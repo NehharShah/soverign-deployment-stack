@@ -62,4 +62,9 @@ Revoke endpoints, stop VMMs and fixtures, discard the network namespace, remove 
 
 ## Outcome
 
-In progress.
+Executed: CI run 44474952051 passed all checks with the full suite — 3 scenarios, 7 clean
+guest lifetimes, 8 permitted operations with matching traces, 23 denied probes with zero
+unavailable primitives, zero trap hits, canary absent; evidence in
+`docs/evidence/018.md`. PR [#105](https://github.com/NehharShah/soverign-deployment-stack/pull/105)
+awaits user review and the fresh high-risk reviewer pass required by AGENTS section 6
+before #18 can close. Keep #18 open until then.
