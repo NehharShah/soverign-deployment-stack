@@ -17,12 +17,12 @@
     "sha256": "598a3fd92bdafc34cd81196b2952ad36e910e47a4ecf162f8ce5e8e262598e53"
   },
   "php": {
-    "version": "8.3-cli-static-x86_64",
-    "comment": "Statically linked PHP CLI for the issue-017 guest RCE fixture. member is the archived path extracted by prepare_rce.py.",
-    "url": "https://dl.static-php.dev/static-php-cli/common/php-8.3-cli-linux-x86_64.tar.gz",
-    "member": "./php",
-    "sha256": "PENDING-KVM-HOST-VERIFICATION",
-    "member_sha256": "PENDING-KVM-HOST-VERIFICATION"
+    "version": "8.3.32-cli-static-x86_64",
+    "comment": "Statically linked PHP CLI for the issue-017 guest RCE fixture. member is the archived path extracted by prepare_rce.py. Candidate pin computed from a single download (static-php-cli, last-modified 2026-07-07). The URL is the storage backend that dl.static-php.dev redirects to, because dl.static-php.dev returns 403 to the Python-urllib user agent. Requires independent verification by a maintainer before issue #17 evidence is accepted.",
+    "url": "https://static-php-cli.fra1.digitaloceanspaces.com/static-php-cli/common/php-8.3.32-cli-linux-x86_64.tar.gz",
+    "member": "php",
+    "sha256": "d7ff2bc40846f4efed2757e5929f7469c96f672fbf33eb4bb80cd695534750fe",
+    "member_sha256": "87c903e5a176375a1f08d636d723889f0e58d057a757b405695eaf524dcbe156"
   },
   "initramfs": {
     "sha256": "94ab33f2bbda523e2b5d2053467ee0ecc97b8f9cbc45bec18c74a9d5aa56c472",

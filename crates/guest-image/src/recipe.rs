@@ -603,8 +603,14 @@ mod tests {
         };
         stage(&root, &inputs).unwrap();
         check_tree(&root, &inputs).unwrap();
-        // A changed script byte is rejected like any other approved file.
-        fs::write(root.join("bin/vuln.php"), b"<?php echo 2;").unwrap();
+        // A changed script byte is rejected like any other approved file. The staged
+        // script is read-only (0o444), so replace it as an attacker with write access
+        // to the tree would; the content check must still reject it.
+        let script = root.join("bin/vuln.php");
+        fs::remove_file(&script).unwrap();
+        fs::write(&script, b"<?php echo 2;").unwrap();
+        // Keep the approved mode so only the changed bytes can cause the rejection.
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o444)).unwrap();
         assert!(check_tree(&root, &inputs).is_err());
         drop(fixture);
         fs::remove_dir_all(&parent).unwrap();

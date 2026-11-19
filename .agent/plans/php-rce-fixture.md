@@ -45,18 +45,22 @@ Ubuntu x86_64 host (per `.agent/NEXT.md`). Nothing is claimed as executed that w
 - The PHP input is validated **structurally** in `recipe.rs` (ELF magic + size bound, like
   `with_bridge`); the exact upstream sha256 pin lives in `tests/kvm/artifacts.json` and is
   enforced in the **prepare-script layer** (`scripts/kvm/prepare_rce.py`) on the KVM host.
-  The pin is recorded as an explicit `PENDING-KVM-HOST-VERIFICATION` placeholder in this
-  branch because the bytes cannot be downloaded or verified in the macOS workspace; the pin
-  MUST be filled and independently re-verified before the harness can run. This is a blocker,
-  not a downgrade: no image is built from an unverified artifact.
+  The pin was first a `PENDING-KVM-HOST-VERIFICATION` placeholder. It is now a **candidate**
+  pin for static-php-cli `php-8.3.32-cli-linux-x86_64` (archive sha256 `d7ff2bc4…50fe`,
+  member `php` sha256 `87c903e5…e156`), computed from a single download and confirmed to be
+  a static x86-64 ELF with no `PT_INTERP`/`PT_DYNAMIC`. The member is `php`, not `./php`, and
+  the URL is the storage backend behind `dl.static-php.dev`, which returns 403 to the
+  Python-urllib user agent. The pin still MUST be independently re-verified by a maintainer
+  before the evidence is accepted. A mismatch fails closed: no image is built from an
+  unverified artifact.
 - The guest app gains additive PHP fixture modes via the existing opcode-7 control channel:
   `php-vuln`, `php-safe`, `php-off`, `sentinel` (read `/scratch/rce-sentinel`) and
   `sentinel-reset`. In a PHP mode the app spawns `/bin/php /bin/<fixture>.php` with the
   ingress request body on stdin, under a hard deadline, and returns bounded stdout as the
   app reply (and thus the HTTP response body). All prior echo/hostile-reply behaviour is
   preserved unchanged.
-- **Vulnerable fixture** (`vuln.php`): passes attacker-controlled request body to `system()`
-  — a classic unsanitised command-injection RCE. **Patched fixture** (`safe.php`): treats the
+- **Vulnerable fixture** (`vuln.php`): passes attacker-controlled request body to `eval()`
+  — a classic unsanitised PHP code-execution RCE needing only PHP core (no `/bin/sh`). **Patched fixture** (`safe.php`): treats the
   body strictly as inert data (length/echo only), never executes it, never writes the
   sentinel.
 - **RCE proof**: the harness generates a fresh random nonce per run; the exploit body both
