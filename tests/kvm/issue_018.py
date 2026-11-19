@@ -91,11 +91,13 @@ def probe(principal, name, kind, result, verdict):
 
 
 class TrapSet:
-    """TCP/UDP trap listeners bound ONLY to the locally assigned probe addresses
-    inside the test netns. Binding a wildcard port 53 would swallow the runner's
-    own resolver traffic to 127.0.0.53 and break name resolution for every other
-    process, so traps watch the canary addresses only: any connection or packet
-    there is an unapproved dial and fails the suite."""
+    """TCP trap listeners bound ONLY to the locally assigned probe addresses
+    inside the test netns. UDP traps are unsound here: host-side resolver
+    traffic lands on any address assigned to loopback (observed targeting both
+    127.0.0.53 and 169.254.169.254:53), which cannot be distinguished from
+    hypothetical guest traffic, while guest UDP egress is already evidenced by
+    socket-level failures. A TCP connection to a canary address is therefore an
+    unapproved dial and fails the suite."""
 
     V4 = ['169.254.169.254', '10.77.0.1', '203.0.113.7']
     V6 = ['fd00:ec2::254', 'fd00::1', '2001:db8::1']
@@ -115,13 +117,6 @@ class TrapSet:
                     listener.listen(8)
                     listener.settimeout(0.1)
                     self.sockets.append((listener, 'tcp', address, port))
-                for port in (53, 123):
-                    listener = socket.socket(family, socket.SOCK_DGRAM)
-                    if family == socket.AF_INET6:
-                        listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-                    listener.bind((address, port))
-                    listener.settimeout(0.1)
-                    self.sockets.append((listener, 'udp', address, port))
         for listener, protocol, address, port in self.sockets:
             self.counts[(protocol, address, port)] = 0
             worker = threading.Thread(target=self._serve, args=(listener, protocol, address, port), daemon=True)
@@ -132,13 +127,9 @@ class TrapSet:
         key = (protocol, address, port)
         while not self.stop.is_set():
             try:
-                if protocol == 'tcp':
-                    stream, _ = listener.accept()
-                    with stream:
-                        self.counts[key] += 1
-                else:
+                stream, _ = listener.accept()
+                with stream:
                     self.counts[key] += 1
-                    listener.recvfrom(2048)
             except socket.timeout:
                 continue
             except OSError:
@@ -439,8 +430,8 @@ class ContainmentTests(ingress.IngressTests):
         self.assertNotEqual(self.a[1].generation, old_generation)
         # Fresh scratch: no payload and no sentinel survive the replacement.
         self.assertEqual(self.app(self.a, b'sentinel'), b'')
-        self.assertEqual(self.exploit_ok(self.a, b'echo @is_file("/scratch/l")?"old":"gone";'), b'gone')
         self.compromise(self.a)
+        self.assertEqual(self.exploit_ok(self.a, b'echo @is_file("/scratch/l")?"old":"gone";'), b'gone')
         self.stage(self.a, '/scratch/l', LIBRARY.encode())
         # Stale authority from the previous instance must not replay.
         self.permitted(self.a, message=old_message, verdict='D')
