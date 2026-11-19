@@ -45,8 +45,59 @@ class LibraryTests(unittest.TestCase):
         self.assertIn('proc_open(["/bin/guest-bridge"', source)
 
     def test_library_defines_every_probe_primitive(self):
-        for name in ('tcp', 'udo', 'rw', 'bb', 'vs', 'op', 'ctl', 'rdx', 'envs'):
+        for name in ('tcp', 'udo', 'rw', 'icmp', 'bb', 'vs', 'op', 'ctl', 'rdx', 'envs'):
             self.assertIn(f'function {name}(', containment.LIBRARY)
+
+
+class ClassifierTests(unittest.TestCase):
+    """The denial classifier must never let a success or an empty reply pass,
+    because busybox tools print nothing on some successes (review finding)."""
+
+    def make(self):
+        class Fake(containment.ContainmentTests):
+            def __init__(self):
+                self.failures = []
+
+            def fail(self, message):
+                raise AssertionError(message)
+
+        return Fake()
+
+    def test_success_prefixes_and_empty_replies_never_classify_as_denied(self):
+        checker = self.make()
+        # A successful busybox ping and a silent successful remount/touch.
+        for reply, tokens in [
+            (b'PING 169.254.169.254 (169.254.169.254): 56 data bytes\n64 bytes from x', [b'unreachable']),
+            (b'', [b'Permission denied', b'Read-only']),
+            (b'ok', [b'errno:']),
+            (b'sent', [b'errno:']),
+            (b'resolved:169.254.169.254', [b'errno:']),
+            (b'errno:101', [b'Read-only file system']),
+        ]:
+            with self.subTest(reply=reply):
+                with self.assertRaises(AssertionError):
+                    checker.fail_unless_denied(reply, tokens)
+
+    def test_known_failure_tokens_do_classify_as_denied(self):
+        checker = self.make()
+        for reply, tokens in [
+            (b'errno:101', [b'errno:']),
+            (b'errno:104', [b'errno:', b'timeout']),
+            (b'timeout', [b'errno:', b'timeout']),
+            (b'mount: mounting /dev/root on / failed: Permission denied',
+             [b'Permission denied', b'Read-only', b'failed']),
+            (b'touch: /scratch/../x: Read-only file system', [b'Read-only file system']),
+            (b'ping: sendto: Network is unreachable', [b'unreachable']),
+        ]:
+            with self.subTest(reply=reply):
+                checker.fail_unless_denied(reply, tokens)
+
+    def test_unavailable_primitives_fail_loudly(self):
+        checker = self.make()
+        for reply in (b'na', b'nostage', b'sh: applet not found'):
+            with self.subTest(reply=reply):
+                with self.assertRaises(AssertionError):
+                    checker.fail_unless_denied(reply, [b'errno:'])
 
 
 class ProbeTests(unittest.TestCase):

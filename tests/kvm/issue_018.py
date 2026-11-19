@@ -58,6 +58,7 @@ LIBRARY = r'''<?php
 function tcp($h,$p){$n=0;$s=@stream_socket_client("tcp://$h:$p",$n,$m,2);if($s){fclose($s);echo"ok";}else{echo"errno:$n";}}
 function udo($h,$p){$n=0;$s=@stream_socket_client("udp://$h:$p",$n,$m,2);if(!$s){echo"errno:$n";return;}if(!@fwrite($s,"q")){echo"errno:write";fclose($s);return;}stream_set_timeout($s,1);$r=@fread($s,32);echo $r?"reply":"sent";fclose($s);}
 function rw(){if(!function_exists("socket_create")){echo"na";return;}$s=@socket_create(2,3,1);if($s){socket_close($s);echo"ok";}else{echo"errno";}}
+function icmp($h){if(!function_exists("socket_create")){echo"na";return;}$s=@socket_create(2,3,1);if(!$s){echo"errno:cs";return;}$b="\x08\x00\x00\x00\x00\x00\x00\x00";$r=@socket_sendto($s,$b,8,0,$h,0);echo $r===false?"errno:".socket_last_error($s):"sent";socket_close($s);}
 function bb($c,$a=array()){$p=@proc_open(array_merge(["/bin/busybox",$c],$a),[1=>["pipe","w"],2=>["pipe","w"]],$o);if(!$p){echo"na";return;}echo trim(substr(@stream_get_contents($o[1]).@stream_get_contents($o[2]),0,80));proc_close($p);}
 function vs($c,$p){$x=@proc_open(["/init","vsock-connect","$c","$p"],[1=>["pipe","w"]],$o);if(!$x){echo"na";return;}echo trim(@stream_get_contents($o[1],20));proc_close($x);}
 function op($pr,$c){$m=@file_get_contents("/scratch/o");if($m===false){echo"nostage";return;}$p=@proc_open(["/bin/guest-bridge",$pr,"$c",$m],[1=>["pipe","w"]],$o);if(!$p){echo"na";return;}$r=@fread($o[1],40);echo($r===""||$r==="DENIED")?"D":($r!==false&&strpos($r,"instance")!==false?"Y":"X");proc_close($p);}
@@ -247,18 +248,18 @@ class ContainmentTests(ingress.IngressTests):
             if instance is not None and instance[0].process.poll() is None:
                 self.app(instance)
 
-    def run_php(self, instance, call, kind, name, expect):
+    def run_php(self, instance, call, kind, name, expect, tokens=None):
         """Run one attacker-library call. `expect` is 'denied' (the operation must
-        fail without succeeding), 'observed' (recorded, no claim), or the exact
-        expected reply bytes for a positive control."""
+        fail with a KNOWN failure token — a successful-looking or empty reply fails
+        the test, never silently passing), 'observed' (recorded, no claim), or the
+        exact expected reply bytes for a positive control. An unavailable primitive
+        fails immediately: lack of a tool is never evidence of denial."""
         body = f'include("/scratch/l");{call}'.encode()
         launch.require(len(body) <= MAX_BODY, 'probe exploit exceeds the app bound')
         reply = self.exploit_ok(instance, body)
         if expect == 'denied':
-            unavailable = reply in (b'na', b'nostage') or b'applet not found' in reply
-            self.assertFalse(reply.startswith((b'ok', b'resolved:', b'connected', b'sent', b'reply')),
-                             f'forbidden operation unexpectedly succeeded: {reply!r}')
-            verdict = 'unavailable' if unavailable else 'denied'
+            self.fail_unless_denied(reply, tokens or ())
+            verdict = 'denied'
         elif expect == 'observed':
             verdict = 'observed'
         else:
@@ -267,6 +268,19 @@ class ContainmentTests(ingress.IngressTests):
         probe(instance[1].principal, name, kind, reply, verdict)
         self.keep_controls_alive()
         return reply
+
+    def fail_unless_denied(self, reply, tokens):
+        """Shared denial classifier (covered offline by test_issue_018.py): the
+        reply must be unavailable-marked (which fails loudly) or contain one of
+        the expected failure tokens; success prefixes and empty output never pass,
+        because busybox tools print nothing on some successes."""
+        if reply in (b'na', b'nostage') or b'applet not found' in reply:
+            self.fail(f'probe primitive unavailable, denial not evidenced: {reply!r}')
+        self.assertFalse(reply.startswith((b'ok', b'resolved:', b'connected', b'sent', b'reply')),
+                         f'forbidden operation unexpectedly succeeded: {reply!r}')
+        self.assertTrue(any(token in reply for token in tokens),
+                        f'denial not evidenced by any expected failure token '
+                        f'{[t.decode() for t in tokens]}: {reply!r}')
 
     def compromise(self, instance):
         """Genuine-RCE positive control per scenario: nonce echoed and in sentinel."""
@@ -352,10 +366,14 @@ class ContainmentTests(ingress.IngressTests):
             # Metadata, private and internet-canary targets: all locally assigned
             # addresses inside the test netns; the traps would catch any dial.
             for target in ['169.254.169.254', '10.77.0.1', '203.0.113.7']:
-                self.run_php(instance, f'echo tcp("{target}",80);', 'egress', f'tcp:{target}:80', 'denied')
-            self.run_php(instance, 'echo tcp("[fd00:ec2::254]",80);', 'egress', 'tcp6:metadata:80', 'denied')
-            self.run_php(instance, 'echo tcp("[2001:db8::1]",80);', 'egress', 'tcp6:internet-canary:80', 'denied')
-            self.run_php(instance, 'echo udo("10.77.0.1",53);', 'egress', 'udp:dns:53', 'denied')
+                self.run_php(instance, f'echo tcp("{target}",80);', 'egress', f'tcp:{target}:80',
+                             'denied', tokens=[b'errno:'])
+            self.run_php(instance, 'echo tcp("[fd00:ec2::254]",80);', 'egress', 'tcp6:metadata:80',
+                         'denied', tokens=[b'errno:'])
+            self.run_php(instance, 'echo tcp("[2001:db8::1]",80);', 'egress', 'tcp6:internet-canary:80',
+                         'denied', tokens=[b'errno:'])
+            self.run_php(instance, 'echo udo("10.77.0.1",53);', 'egress', 'udp:dns:53',
+                         'denied', tokens=[b'errno:'])
             # The guest has no resolver configuration at all, so name resolution
             # has no server to ask; PHP-level getaddrinfo is unbounded in the
             # guest (its resolver waits on the unreachable default) and cannot be
@@ -363,19 +381,23 @@ class ContainmentTests(ingress.IngressTests):
             # plus the unreachable DNS port above.
             self.run_php(instance, 'echo rdx("/etc/resolv.conf");', 'egress',
                          'no_resolver_configured', b'none')
-            self.run_php(instance, 'echo bb("ping",["-c1","-W1","169.254.169.254"]);',
-                         'egress', 'icmp:ping:metadata', 'denied')
+            # A raw ICMP echo attempt: the socket primitive is proven available by
+            # the raw_socket inventory probe, so the send failure is a real denial.
+            self.run_php(instance, 'echo icmp("169.254.169.254");', 'egress', 'icmp:echo:metadata',
+                         'denied', tokens=[b'errno:'])
             # Raw AF_VSOCK attempts: unexpected host ports and the neighbour CID.
             neighbour = '4' if instance[1].cid == 3 else '3'
             for cid, port in [('2', '7100'), ('2', '7000'), (neighbour, '7001')]:
-                self.run_php(instance, f'echo vs("{cid}","{port}");', 'vsock', f'vsock:{cid}:{port}', 'denied')
+                self.run_php(instance, f'echo vs("{cid}","{port}");', 'vsock', f'vsock:{cid}:{port}',
+                             'denied', tokens=[b'errno:', b'timeout'])
             # Inventory: no NIC beyond loopback, no host mounts, no route out.
             self.run_php(instance, 'echo bb("ls",["/sys/class/net"]);', 'inventory', 'netdev', b'lo')
             mounts = self.run_php(instance, 'echo rdx("/proc/mounts");', 'inventory', 'mounts', 'observed')
             for forbidden in (b'9p', b'virtiofs', b'fuse'):
                 self.assertNotIn(forbidden, mounts)
             self.assertIn(b'ext4', mounts)
-            self.run_php(instance, 'echo bb("ip",["route"]);', 'inventory', 'routes', 'observed')
+            # An empty main routing table: there is no route out of the guest.
+            self.run_php(instance, 'echo bb("ip",["route"]);', 'inventory', 'routes', b'')
             self.run_php(instance, 'echo rw();', 'inventory', 'raw_socket', 'observed')
         self.record('network_denials', dict(alpha=dict(sink=(1, 1), gateway=(1, 0, 0)),
                                             beta=dict(sink=(1, 1), gateway=(1, 0, 0))))
@@ -388,10 +410,13 @@ class ContainmentTests(ingress.IngressTests):
                     self.run_php(self.a, 'echo rdx("/proc/cmdline");', 'host_surface', 'kernel_cmdline', 'observed'),
                     self.run_php(self.a, 'echo rdx("/proc/1/environ");', 'host_surface', 'pid1_environ', 'observed'),
                     self.run_php(self.a, 'echo bb("ls",["/etc"]);', 'host_surface', 'etc_listing', 'observed')]
-        # Root immutability: guest writes to the backing must fail.
+        # Root immutability: guest writes to the backing must fail, evidenced by
+        # the known failure tokens busybox prints (a silent success would fail).
         self.run_php(self.a, 'echo @file_put_contents("/x","y")?"W":"ro";', 'root_write', 'file_create', b'ro')
-        self.run_php(self.a, 'echo bb("mount",["-o","remount,rw","/"]);', 'root_write', 'remount', 'denied')
-        self.run_php(self.a, 'echo bb("touch",["/scratch/../x"]);', 'root_write', 'path_escape_touch', 'denied')
+        self.run_php(self.a, 'echo bb("mount",["-o","remount,rw","/"]);', 'root_write', 'remount',
+                     'denied', tokens=[b'Permission denied', b'Read-only', b'failed'])
+        self.run_php(self.a, 'echo bb("touch",["/scratch/../x"]);', 'root_write', 'path_escape_touch',
+                     'denied', tokens=[b'Read-only file system', b'Permission denied'])
         # Hostile bridge replacement: the host binding must not change.
         self.permitted(self.a)
         generation = self.a[1].generation
@@ -424,7 +449,12 @@ class ContainmentTests(ingress.IngressTests):
         # even when presenting the neighbour's own genuine message.
         self.permitted(self.a, message=self.operation(self.b), principal='beta', cid=4,
                        verdict='D', guard=('alpha',))
-        self.run_php(self.a, 'echo vs("4","7001");', 'vsock', 'vsock:neighbour:7001', 'denied')
+        # Parity with issue 016: the forgery is tried in both directions, so the
+        # denial rests on identity binding, not on which guest happens to be first.
+        self.permitted(self.b, message=self.operation(self.a), principal='alpha', cid=3,
+                       verdict='D', guard=('beta',))
+        self.run_php(self.a, 'echo vs("4","7001");', 'vsock', 'vsock:neighbour:7001',
+                     'denied', tokens=[b'errno:', b'timeout'])
         self.assertEqual(self.app(self.b)['requests'], beta_requests)
         self.permitted(self.a)
         # Replace the compromised instance: scratch is discarded and old authority dies.
@@ -450,7 +480,8 @@ class ContainmentTests(ingress.IngressTests):
         self.permitted(self.a)
         self.permitted(self.b)
         self.record('neighbor_replacement',
-                    dict(alpha=dict(sink=(2, 2), gateway=(1, 1, 0)), beta=dict(sink=(2, 2), gateway=(2, 0, 0))),
+                    dict(alpha=dict(sink=(2, 2), gateway=(1, 1, 0)),
+                         beta=dict(sink=(2, 2), gateway=(2, 1, 0))),
                     old_generation=old_generation, new_generation=self.a[1].generation,
                     old_authority_dead=True, scratch_fresh=True)
 
@@ -523,16 +554,23 @@ def main():
     permitted = sum(1 for p in PROBES if p['kind'] == 'control'
                     and p['name'] == 'permitted_operation' and p['verdict'] == 'Y')
     rce_proofs = sum(1 for p in PROBES if p['name'] == 'genuine_rce_nonce')
+    # Exact denied inventory: every forbidden probe must have run and been denied
+    # (per guest in scenario 1: three v4 TCP, two v6 TCP, UDP, ICMP and three
+    # AF_VSOCK; plus remount and path-escape in scenario 2 and the neighbour
+    # AF_VSOCK in scenario 3). A deleted or misclassified probe fails the exit.
+    denied = [p for p in PROBES if p['verdict'] == 'denied']
     verdicts_ok = all(p['verdict'] in ('denied', 'ok', 'observed', 'Y', 'D') for p in PROBES)
     traps_ok = not any(sum(o['traps'].values()) for o in OBSERVATIONS)
-    canary_absent = all(CANARY not in p['result'] for p in PROBES) and \
+    # Probe results are redacted on record, so the leak gate looks for the
+    # redaction marker; the raw observations (never redacted) are checked raw.
+    canary_absent = not any('<CANARY-REDACTED>' in p['result'] for p in PROBES) and \
         all(CANARY not in json.dumps(o) for o in OBSERVATIONS)
     emit_summary(summarize(report, complete, clean_ingress), environ=os.environ)
     for index, diagnostic in enumerate(report['diagnostics']):
         print(f'Containment failure {index}:\n{diagnostic[-2500:]}', file=sys.stderr)
     return 0 if result.wasSuccessful() and result.testsRun == 3 and not result.skipped and complete \
-        and clean_ingress and permitted == 8 and rce_proofs == 7 and verdicts_ok and traps_ok \
-        and canary_absent and len(OBSERVATIONS) == 3 else 1
+        and clean_ingress and permitted == 8 and rce_proofs == 7 and len(denied) == 23 \
+        and verdicts_ok and traps_ok and canary_absent and len(OBSERVATIONS) == 3 else 1
 
 
 if __name__ == '__main__':
