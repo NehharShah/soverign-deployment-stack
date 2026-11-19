@@ -39,6 +39,7 @@ test-kvm:
     python3 tests/kvm/issue_014.py
     python3 tests/kvm/issue_015.py
     unshare --net python3 tests/kvm/issue_016.py
+    python3 tests/kvm/issue_017.py
 
 prepare-kvm:
     python3 scripts/kvm/prepare.py
@@ -49,6 +50,7 @@ prepare-kvm:
     python3 scripts/kvm/prepare_gateway.py
     python3 scripts/kvm/prepare_ingress.py
     python3 scripts/kvm/prepare_outbound.py
+    python3 scripts/kvm/prepare_rce.py
 
 test-kvm-harness:
     cargo build --locked -p sovereign-transport --bin transport-harness

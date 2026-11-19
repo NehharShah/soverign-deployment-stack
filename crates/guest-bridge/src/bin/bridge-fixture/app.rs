@@ -4,21 +4,120 @@ use sovereign_protocol::{
     ingress::{APP_PORT, AppReply, AppRequest},
 };
 use std::{
-    io::{self, Write},
-    sync::{Arc, Mutex},
+    io::{self, Read, Write},
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use vsock::VsockListener;
+
+/// Path of the sentinel that a successful in-guest RCE (issue #17) writes to the
+/// disposable scratch tmpfs. The harness reads it back over the control channel.
+const SENTINEL: &str = "/scratch/rce-sentinel";
 
 #[derive(Default)]
 pub struct State {
     mode: String,
+    // Selected PHP fixture script path (empty = plain Rust echo app). When set, each
+    // request body is handed to `/bin/php <fixture>` so a real interpreter runs.
+    fixture: String,
     connections: u64,
     requests: u64,
     last: String,
 }
 pub type App = Arc<Mutex<State>>;
+
+/// Hard wall-clock budget for one PHP fixture request, including reading its output.
+const PHP_DEADLINE: Duration = Duration::from_secs(4);
+/// Extra time allowed to reap a killed interpreter before it is abandoned.
+const PHP_REAP_GRACE: Duration = Duration::from_secs(1);
+/// Minimum time to wait for the output reader once the interpreter has exited.
+const PHP_OUTPUT_GRACE: Duration = Duration::from_millis(250);
+
+/// Kill the child and reap it, waiting at most [`PHP_REAP_GRACE`]. Used on every error
+/// path so an attacker-controlled interpreter is never left unreaped or waited on forever.
+fn terminate(child: &mut Child) -> io::Result<()> {
+    // Already-exited children make kill fail; reaping below is what matters.
+    let _ = child.kill();
+    let deadline = Instant::now() + PHP_REAP_GRACE;
+    loop {
+        if child.try_wait()?.is_some() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Execute the deliberately vulnerable (or patched) PHP fixture against one request
+/// body and return its bounded stdout. The entire guest is untrusted. This bounds the
+/// fixture's output (at most `MAX_BODY` bytes are kept) and the time the single app
+/// thread can spend on one request: the interpreter gets `PHP_DEADLINE`, is then killed
+/// and reaped for at most `PHP_REAP_GRACE`, and its stdout is drained by a separate
+/// thread that is awaited only until the deadline. A descendant that keeps the stdout
+/// pipe open therefore cannot hold the app thread; the blocked reader thread is
+/// abandoned. A child that cannot be reaped within the grace period (for example
+/// uninterruptible kernel state) is likewise abandoned rather than waited on.
+fn run_php(script: &str, body: &[u8]) -> io::Result<String> {
+    let mut child = Command::new("/bin/php")
+        .arg(script)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let result = drive_php(&mut child, body);
+    if result.is_err() {
+        let _ = terminate(&mut child);
+    }
+    result
+}
+
+fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
+    let deadline = Instant::now() + PHP_DEADLINE;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("missing php stdout"))?;
+    let (sender, receiver) = mpsc::channel();
+    thread::Builder::new()
+        .name("fixture-php-output".into())
+        .spawn(move || {
+            let mut output = Vec::new();
+            let read = stdout
+                .take(sovereign_protocol::ingress::MAX_BODY as u64 + 1)
+                .read_to_end(&mut output)
+                .map(|_| output);
+            let _ = sender.send(read);
+        })?;
+    // Writing then dropping stdin closes the pipe so the script's stdin read ends.
+    child
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::other("missing php stdin"))?
+        .write_all(body)?;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .max(PHP_OUTPUT_GRACE);
+    let output = receiver
+        .recv_timeout(wait)
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    if !status.success() || output.len() > sovereign_protocol::ingress::MAX_BODY {
+        return Err(io::Error::other("php fixture failed or oversized output"));
+    }
+    String::from_utf8(output).map_err(io::Error::other)
+}
 
 pub fn start() -> io::Result<App> {
     let listener = VsockListener::bind_with_cid_port(u32::MAX, APP_PORT)?;
@@ -38,12 +137,20 @@ pub fn start() -> io::Result<App> {
                         .connections += 1;
                     let request =
                         AppRequest::decode(&frame::receive(&mut stream, frame::TIMEOUT)?)?;
-                    let mode = {
+                    let (mode, fixture) = {
                         let mut state = shared.lock().map_err(|_| io::Error::other("poison"))?;
                         state.requests += 1;
                         state.last = request.body.clone();
-                        state.mode.clone()
+                        (state.mode.clone(), state.fixture.clone())
                     };
+                    // When a PHP fixture is selected, a real interpreter processes the
+                    // request body outside the lock; the hostile-reply modes below are
+                    // the issue-015 Rust echo behaviour, preserved unchanged.
+                    if !fixture.is_empty() {
+                        let body = run_php(&fixture, request.body.as_bytes())?;
+                        frame::send(&mut stream, &AppReply { version: 1, body }.encode()?)?;
+                        return Ok(());
+                    }
                     match mode.as_str() {
                         "oversize" => {
                             stream.set_write_timeout(Some(Duration::from_secs(1)))?;
@@ -82,6 +189,31 @@ pub fn control(app: &App, bytes: &[u8]) -> io::Result<Vec<u8>> {
             state.mode = std::str::from_utf8(bytes).map_err(io::Error::other)?.into();
             Ok(b"OK".to_vec())
         }
+        // Issue #17 controls: select which PHP fixture serves subsequent requests,
+        // and read or clear the RCE sentinel on the disposable scratch tmpfs.
+        b"php-vuln" => {
+            state.fixture = "/bin/vuln.php".into();
+            Ok(b"OK".to_vec())
+        }
+        b"php-safe" => {
+            state.fixture = "/bin/safe.php".into();
+            Ok(b"OK".to_vec())
+        }
+        b"php-off" => {
+            state.fixture.clear();
+            Ok(b"OK".to_vec())
+        }
+        b"sentinel" => match std::fs::read(SENTINEL) {
+            Ok(bytes) if bytes.len() <= sovereign_protocol::ingress::MAX_BODY => Ok(bytes),
+            Ok(_) => Err(io::Error::other("oversized sentinel")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(error),
+        },
+        b"sentinel-reset" => match std::fs::remove_file(SENTINEL) {
+            Ok(()) => Ok(b"OK".to_vec()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(b"OK".to_vec()),
+            Err(error) => Err(error),
+        },
         _ => Err(io::Error::other("invalid app control")),
     }
 }

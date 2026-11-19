@@ -12,6 +12,8 @@ const DIRS: &[&str] = &["bin", "dev", "etc", "host", "proc", "scratch", "sys"];
 const MARKER: &[u8] = b"sovereign minimal image experiment v1\n";
 const EPOCH: &str = "1704067200";
 const UUID: &str = "00000000-0000-4000-8000-000000000012";
+/// Largest static PHP interpreter accepted (64 MiB), equal to the archive member cap.
+const MAX_PHP_BYTES: usize = 64 * 1024 * 1024;
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -22,6 +24,16 @@ pub struct Inputs {
     busybox: Vec<u8>,
     init: Vec<u8>,
     bridge: Option<Vec<u8>>,
+    app: Option<AppFixture>,
+}
+
+/// The deliberately vulnerable PHP application fixture for issue #17: a statically
+/// linked interpreter plus its vulnerable and patched scripts. Placed under the
+/// existing `bin/` directory so the minimal and bridge images keep their inventory.
+struct AppFixture {
+    php: Vec<u8>,
+    vuln: Vec<u8>,
+    safe: Vec<u8>,
 }
 
 impl Inputs {
@@ -40,6 +52,7 @@ impl Inputs {
             busybox,
             init,
             bridge: None,
+            app: None,
         })
     }
 
@@ -52,6 +65,26 @@ impl Inputs {
         Ok(self)
     }
 
+    /// Add the issue-017 PHP application fixture. The interpreter is validated
+    /// structurally (ELF magic and a generous size bound); its exact upstream
+    /// sha256 pin is enforced separately by the preparation script so that an
+    /// unverified byte string never reaches a built image. Scripts must be PHP
+    /// sources and are placed read-only under `bin/`. The whole guest is untrusted:
+    /// this fixture only exists to produce a real in-guest compromise for testing.
+    pub fn with_app(mut self, php: Vec<u8>, vuln: Vec<u8>, safe: Vec<u8>) -> io::Result<Self> {
+        // Same cap as `member()` in scripts/kvm/prepare.py, which extracts the archive member.
+        if !php.starts_with(b"\x7fELF") || php.len() > MAX_PHP_BYTES {
+            return Err(invalid("invalid PHP interpreter artifact"));
+        }
+        for script in [&vuln, &safe] {
+            if !script.starts_with(b"<?php") || script.len() > 64 * 1024 {
+                return Err(invalid("invalid PHP fixture script"));
+            }
+        }
+        self.app = Some(AppFixture { php, vuln, safe });
+        Ok(self)
+    }
+
     fn files(&self) -> BTreeMap<&str, (&[u8], u32)> {
         let mut files = BTreeMap::from([
             ("bin/busybox", (self.busybox.as_slice(), 0o755)),
@@ -60,6 +93,11 @@ impl Inputs {
         ]);
         if let Some(bridge) = &self.bridge {
             files.insert("bin/guest-bridge", (bridge, 0o755));
+        }
+        if let Some(app) = &self.app {
+            files.insert("bin/php", (app.php.as_slice(), 0o755));
+            files.insert("bin/vuln.php", (app.vuln.as_slice(), 0o444));
+            files.insert("bin/safe.php", (app.safe.as_slice(), 0o444));
         }
         files
     }
@@ -250,7 +288,14 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
     let tree = output.join("tree");
     stage(&tree, inputs)?;
     let image = output.join("root.ext4");
-    fs::File::create(&image)?.set_len(16 * 1024 * 1024)?;
+    // Non-application images keep their historical fixed 16 MiB size byte-for-byte.
+    // When the PHP fixture is present the image grows deterministically to hold the
+    // static interpreter plus filesystem margin, rounded to a whole MiB.
+    let image_size: u64 = match &inputs.app {
+        None => 16 * 1024 * 1024,
+        Some(app) => (app.php.len() as u64 + 32 * 1024 * 1024).div_ceil(1024 * 1024) * 1024 * 1024,
+    };
+    fs::File::create(&image)?.set_len(image_size)?;
     let options = format!("lazy_itable_init=0,hash_seed={UUID},root_owner=0:0");
     let args: Vec<&std::ffi::OsStr> = [
         "-q",
@@ -425,6 +470,7 @@ mod tests {
                 busybox: b"approved busybox bytes".to_vec(),
                 init: b"approved init bytes".to_vec(),
                 bridge: None,
+                app: None,
             };
             stage(&root, &inputs).unwrap();
             Self {
@@ -503,6 +549,88 @@ mod tests {
         check_tree(&fixture.root, &fixture.inputs).unwrap();
         fs::write(&bridge, b"\x7fELFchanged").unwrap();
         assert!(check_tree(&fixture.root, &fixture.inputs).is_err());
+    }
+
+    #[test]
+    fn php_app_fixture_requires_elf_interpreter_and_php_scripts() {
+        let php = b"\x7fELFstatic-php".to_vec();
+        let vuln = b"<?php eval($x);".to_vec();
+        let safe = b"<?php echo 1;".to_vec();
+        // A non-ELF interpreter, or a script without the PHP marker, is rejected.
+        let base = || Inputs {
+            busybox: b"bb".to_vec(),
+            init: b"init".to_vec(),
+            bridge: None,
+            app: None,
+        };
+        assert!(
+            base()
+                .with_app(b"not-elf".to_vec(), vuln.clone(), safe.clone())
+                .is_err()
+        );
+        assert!(
+            base()
+                .with_app(php.clone(), b"eval($x);".to_vec(), safe.clone())
+                .is_err()
+        );
+        // The interpreter cap matches the preparation script's archive member cap.
+        let mut oversized = b"\x7fELF".to_vec();
+        oversized.resize(MAX_PHP_BYTES + 1, 0);
+        assert!(
+            base()
+                .with_app(oversized.clone(), vuln.clone(), safe.clone())
+                .is_err()
+        );
+        oversized.truncate(MAX_PHP_BYTES);
+        assert!(
+            base()
+                .with_app(oversized, vuln.clone(), safe.clone())
+                .is_ok()
+        );
+        let inputs = base()
+            .with_app(php.clone(), vuln.clone(), safe.clone())
+            .unwrap();
+        // The three application files join the inventory under bin/.
+        let files = inputs.files();
+        assert_eq!(files[&"bin/php"], (php.as_slice(), 0o755));
+        assert_eq!(files[&"bin/vuln.php"], (vuln.as_slice(), 0o444));
+        assert_eq!(files[&"bin/safe.php"], (safe.as_slice(), 0o444));
+    }
+
+    #[test]
+    fn app_fixture_files_stage_and_verify_against_inventory() {
+        let fixture = Fixture::new();
+        // Re-stage into a fresh tree with the application fixture present.
+        let parent = std::env::temp_dir().join(format!(
+            "sv-image-app-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&parent).unwrap();
+        let root = parent.join("tree");
+        let inputs = Inputs {
+            busybox: b"approved busybox bytes".to_vec(),
+            init: b"approved init bytes".to_vec(),
+            bridge: None,
+            app: Some(AppFixture {
+                php: b"\x7fELFstatic-php".to_vec(),
+                vuln: b"<?php eval($x);".to_vec(),
+                safe: b"<?php echo 1;".to_vec(),
+            }),
+        };
+        stage(&root, &inputs).unwrap();
+        check_tree(&root, &inputs).unwrap();
+        // A changed script byte is rejected like any other approved file. The staged
+        // script is read-only (0o444), so replace it as an attacker with write access
+        // to the tree would; the content check must still reject it.
+        let script = root.join("bin/vuln.php");
+        fs::remove_file(&script).unwrap();
+        fs::write(&script, b"<?php echo 2;").unwrap();
+        // Keep the approved mode so only the changed bytes can cause the rejection.
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(check_tree(&root, &inputs).is_err());
+        drop(fixture);
+        fs::remove_dir_all(&parent).unwrap();
     }
 
     #[test]
