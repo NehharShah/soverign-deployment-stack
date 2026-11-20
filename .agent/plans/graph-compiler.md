@@ -90,8 +90,8 @@ attribute (requests would be narrowed out of its authority), and (2) every actio
 must declare the UNION of context fields used anywhere in the graph — the gateway
 sends one uniform context shape, so an empty-shape action rejects every request that
 carries the field and narrows. The strict Cedar context validation that produced the
-#21 backdoor finding is load-bearing here too: the compiled schema's strictness is
-what makes unknown-attribute requests deny on both sides of the comparison. The
+issue-021 backdoor finding is load-bearing here too: the compiled schema's strictness
+is what makes unknown-attribute requests deny on both sides of the comparison. The
 reference decision function had to implement the declared arithmetic exactly (an
 upper limit includes negative values) or the subset check would misreport
 disagreements; boundary corpus values include -1 for that reason. Cedar emits no
