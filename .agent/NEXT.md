@@ -1,12 +1,11 @@
 # Next issue
 
-- Milestone: **M1 - RCE Containment Vertical Slice**.
-- Current issue: [#18 - Test containment after real guest RCE](https://github.com/NehharShah/soverign-deployment-stack/issues/18).
-- Dependency #16 is closed (PR #102, `3fd3906`); #17 is closed (PR #103, `5b4a572`).
-- Branch: `issue-18-post-rce-containment`, from updated main. PR: [#105](https://github.com/NehharShah/soverign-deployment-stack/pull/105).
-  Keep #18 open until user review and squash merge.
-- Real KVM is available on disposable hosted Ubuntu; the workspace has no `/dev/kvm`.
-- Plan: `.agent/plans/post-rce-containment.md`. Status: executed in CI
-  (run 44534880359, all checks green, post-review hardening included); evidence
-  in `docs/evidence/018.md`. Open: user review and the fresh high-risk review
-  (AGENTS section 6) before #18 can close.
+- Milestone: **M2 — Declarative Authority**.
+- Current issue: [#19 - Add a strict versioned deployment manifest](https://github.com/NehharShah/soverign-deployment-stack/issues/19).
+- Dependency #18 is closed (PR #105, `eb51c9d`); #8 and #9 long closed.
+- Branch: `issue-19-versioned-manifest`, from updated main. PR: pending until local
+  checks pass and the PR is opened. Keep #19 open until user review and squash merge.
+- Plan: `.agent/plans/versioned-manifest.md`. Status: implementation complete locally
+  (13-test acceptance suite and `just check` green); runtime status is DECLARED by
+  definition — a manifest is a declaration, never authority or evidence (INV-014).
+- This is host-only Rust: no KVM, hardware or network prerequisite is claimed.
