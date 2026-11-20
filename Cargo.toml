@@ -12,6 +12,12 @@ publish = false
 description = "Authority declarations, scoped evidence metadata and bootstrap CLI for Sovereign"
 
 [dependencies]
+# Pinned exactly: an engine bump is a reviewed diff, not a routine update.
+# Default features are off: the compiler and its verifier use no extension
+# calls (ipaddr/decimal/datetime), and the datetime feature is what pulled the
+# unmaintained-upstream chrono into the trusted lockfile (RUSTSEC-2026-0543).
+cedar-policy = { version = "=4.15.0", default-features = false }
+sha2 = "0.10"
 serde = "1.0.228"
 serde_json = "1.0"
 
