@@ -4,6 +4,17 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # Adopted with issue #22 (authority-graph compiler): cedar-policy — the
+    # engine selected by ADR-0006 — pulls an unmaintained-upstream chrono
+    # transitively. The unmaintained state is a property of the selected
+    # engine, not of Sovereign code; the crate is reached only on the
+    # authorization-evaluation path with no network or file-IO surface.
+    # This adoption is the review focus of PR #22: the fresh reviewer and
+    # the user must accept it explicitly. Revisit when cedar-policy moves
+    # off chrono (jiff/time are the upstream-recommended alternatives).
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained chrono via cedar-policy (ADR-0006 engine); adopted with issue #22 for explicit review" },
+]
 
 [licenses]
 version = 2
@@ -15,9 +26,43 @@ confidence-threshold = 0.93
 name = "unicode-ident"
 allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
 
+# The remaining exceptions are permissive licenses in cedar-policy's transitive
+# tree, adopted with issue #22. All are OSI-approved; none is copyleft.
+
+# unicode-normalization (via cedar-policy): Unicode License v3, permissive.
+[[licenses.exceptions]]
+name = "unicode-normalization"
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+
+# ar_archive_writer (via cedar-policy's stacker): the LLVM/Rust-ecosystem
+# Apache-2.0 WITH LLVM-exception, permissive.
+[[licenses.exceptions]]
+name = "ar_archive_writer"
+allow = ["Apache-2.0", "MIT", "Apache-2.0 WITH LLVM-exception"]
+
+# foldhash (via cedar-policy's serde_with): Zlib, permissive.
+[[licenses.exceptions]]
+name = "foldhash"
+allow = ["Apache-2.0", "MIT", "Zlib"]
+
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
+
+# cedar-policy (the ADR-0006 engine, adopted with issue #22) resolves two
+# versions of these transitive crates against the workspace's existing tree.
+# Skips are recorded per crate, not a blanket downgrade of the standard.
+[[bans.skip]]
+crate = "itertools"
+reason = "cedar-policy transitive duplicate"
+
+[[bans.skip]]
+crate = "syn"
+reason = "cedar-policy uses a newer syn than serde_derive; both pinned in Cargo.lock"
+
+[[bans.skip]]
+crate = "unicode-width"
+reason = "cedar-policy transitive duplicate"
 
 [sources]
 unknown-registry = "deny"

@@ -3,8 +3,8 @@
 | Category | Current command | Bootstrap meaning |
 |---|---|---|
 | UNIT | `just test-unit` | CLI argument parsing; 2 tests |
-| INTEGRATION | `just test-integration` | CLI processes, authority primitives, scoped evidence, the strict versioned manifest and the normalised authority graph; 53 tests on Unix (52 on other platforms) |
-| API BOUNDARIES | `cargo test --locked --workspace --doc` | 14 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope, no assurance ordering/boolean conversion and no manifest or graph constructed outside their parsers |
+| INTEGRATION | `just test-integration` | CLI processes, authority primitives, scoped evidence, the strict versioned manifest, the normalised authority graph and the subset-verified graph compiler; 59 tests on Unix (58 on other platforms) |
+| API BOUNDARIES | `cargo test --locked --workspace --doc` | 15 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope, no assurance ordering/boolean conversion, no manifest or graph constructed outside their parsers and no compiled policy outside the compiler |
 | DEPENDENCIES | `just deps` | cargo-deny source/license/bans and RustSec scan; not runtime security |
 | KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios, 6 vsock transport/cancellation scenarios, 3 image checks (including 2 real guest lifetimes), 3 bridge/replacement scenarios (6 real guest lifetimes), 4 gateway scenarios (9 real guest lifetimes), 3 ingress scenarios (7 real guest lifetimes), 3 traced outbound scenarios (6 real guest lifetimes), 3 local PHP RCE-fixture scenarios (6 real guest lifetimes), and 3 post-RCE containment scenarios (7 real guest lifetimes) on an isolated Linux x86_64 KVM host; missing prerequisites fail |
 | RUST TRANSPORT | `cargo test --locked -p sovereign-transport` | 10 Linux-only transport checks 9 gateway/outbound authorization/dispatch checks and 6 ingress routing/parser/lifecycle checks; no guest execution |

@@ -7,6 +7,7 @@
 //! verification and runtime enforcement are separate work.
 
 pub mod authority;
+pub mod compile;
 pub mod evidence;
 pub mod graph;
 pub mod manifest;

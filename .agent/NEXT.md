@@ -1,11 +1,14 @@
 # Next issue
 
-- Milestone: **Research — policy engine gate (issue #21)**.
-- Current issue: [#21 - Evaluate Cedar and OPA for gateway authorization](https://github.com/NehharShah/soverign-deployment-stack/issues/21).
-- Dependency #20 is closed (PR #107, `c086f8f`); #6 is closed.
-- Branch: `issue-21-policy-engine-evaluation`, from updated main. PR: [#108](https://github.com/NehharShah/soverign-deployment-stack/pull/108).
-  Keep #21 open until user review and squash merge.
-- Plan: `.agent/plans/policy-engine-evaluation.md`. Status: executable comparison
-  complete locally and in CI (run 44681545927; 15/15 identical final decisions, determinism, fail-closed
-  mapping, forbidden-IO enforcement, WASM bundle); ADR-0006 selects Cedar with OPA
-  obligations documented. Research only: no engine ships or enters the core.
+- Milestone: **M2 — Declarative Authority**.
+- Current issue: [#22 - Compile authority graphs without widening permissions](https://github.com/NehharShah/soverign-deployment-stack/issues/22).
+- Dependency #21 is closed (PR #108, `b1a0e0f`).
+- Branch: `issue-22-graph-compiler`, from updated main. PR: pending until local
+  checks pass and the PR is opened. Keep #22 open until user review and squash
+  merge.
+- Plan: `.agent/plans/graph-compiler.md`. Status: implementation complete locally
+  (6-test acceptance suite, subset gate with widened counterexamples, `just check`
+  and `just deps` green). REVIEW FOCUS: this issue adopts cedar-policy into the
+  trusted core, including the unmaintained-upstream chrono advisory and the
+  documented deny.toml exceptions — the fresh review must accept them explicitly.
+- This is host-only Rust: no KVM, hardware or network prerequisite is claimed.

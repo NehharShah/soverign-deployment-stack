@@ -12,6 +12,8 @@ publish = false
 description = "Authority declarations, scoped evidence metadata and bootstrap CLI for Sovereign"
 
 [dependencies]
+cedar-policy = "4.15.0"
+sha2 = "0.10"
 serde = "1.0.228"
 serde_json = "1.0"
 
