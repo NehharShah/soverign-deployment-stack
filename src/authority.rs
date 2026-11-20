@@ -179,7 +179,10 @@ impl Constraint {
             })
     }
 
-    fn kind(self) -> u8 {
+    /// The canonical kind order of this constraint. Shared with the authority
+    /// graph normaliser (pub(crate)) so exactly one definition of constraint
+    /// ordering exists in the crate.
+    pub(crate) fn kind(self) -> u8 {
         match self {
             Self::MaxRequestBytes(_) => 0,
             Self::MaxResponseBytes(_) => 1,

@@ -108,4 +108,16 @@ No persistent state or runtime effect; reverting the commit removes the graph.
 
 ## Outcome
 
-In progress.
+Implemented, reviewed and executed. Local and CI runs are green (PR #107 run
+44667323076 plus the post-review run): the required command passes 12/12, `just
+check` green including 14 doc-tests, integration filter 53 tests on Unix (52 on other
+platforms). The review pass hardened the suite: constraint values are now proven to
+participate in canonical order (verified by deliberately dropping them from the
+comparator and watching the new test fail), constraint ordering reuses the authority
+module's own pub(crate) kind numbering instead of mirrored discriminants, the v1
+single-workload assumption is pinned by an explicit check, distinctness coverage
+includes namespace, resource name and case-differing resource components, and the
+reconstruction invariant now runs on three fixtures. Graphs remain DECLARED authority
+only: comparison is structural equality of declarations, never containment,
+evaluation or admission (INV-014). PR #107 awaits user review and squash merge; keep
+#20 open until then.

@@ -90,6 +90,8 @@ fn every_semantic_difference_produces_a_different_graph() {
     let changes = [
         (TWO_CAPABILITIES.replace("payment.create", "payment.update"), "operation"),
         (TWO_CAPABILITIES.replace("\"owner\": \"account-a\"", "\"owner\": \"account-b\""), "owner"),
+        (TWO_CAPABILITIES.replace("\"namespace\": \"payments\"", "\"namespace\": \"billing\""), "namespace"),
+        (TWO_CAPABILITIES.replace("\"name\": \"intents\"", "\"name\": \"captures\""), "resource.name"),
         (TWO_CAPABILITIES.replace("\"limit\": 64", "\"limit\": 128"), "limit"),
         (TWO_CAPABILITIES.replace("\"limit\": 4096 } ] },", "\"limit\": 4096 }, { \"kind\": \"max_request_bytes\", \"limit\": 8 } ] },"),
          "extra constraint"),
@@ -110,15 +112,84 @@ fn every_semantic_difference_produces_a_different_graph() {
 
 #[test]
 fn case_sensitive_identifiers_stay_distinct_edges() {
-    let upper = TWO_CAPABILITIES.replace("payment.create", "Payment.Create");
-    assert_ne!(normalize(TWO_CAPABILITIES), normalize(&upper));
-    let graphs = normalize(&upper);
-    assert_eq!(graphs.entries().len(), 2);
+    for (label, text) in [
+        (
+            "operation",
+            TWO_CAPABILITIES.replace("payment.create", "Payment.Create"),
+        ),
+        (
+            "resource.name",
+            TWO_CAPABILITIES.replace("\"name\": \"intents\"", "\"name\": \"Intents\""),
+        ),
+        (
+            "resource.owner",
+            TWO_CAPABILITIES.replace("account-a", "Account-A"),
+        ),
+    ] {
+        assert_ne!(
+            normalize(TWO_CAPABILITIES),
+            normalize(&text),
+            "graph conflated case in {label}"
+        );
+        assert_eq!(
+            normalize(&text).entries().len(),
+            2,
+            "case difference collapsed edges in {label}"
+        );
+    }
     assert!(
-        graphs
+        normalize(&TWO_CAPABILITIES.replace("payment.create", "Payment.Create"))
             .entries()
             .iter()
             .any(|entry| entry.operation().as_str() == "Payment.Create")
+    );
+}
+
+#[test]
+fn constraint_values_participate_in_canonical_order_regardless_of_declaration() {
+    // Same operation and resource, two different constraints, declared in
+    // opposite orders across two manifests: the graphs must be identical with
+    // a fixed entry order. This is the test that goes red if constraints are
+    // dropped from the canonical comparison.
+    let first = r#"{
+        "version": 1, "workload": "payments",
+        "capabilities": [
+            { "name": "narrow", "operation": "payment.create",
+              "resource": { "namespace": "payments", "owner": "account-a", "name": "intents" },
+              "constraints": [ { "kind": "max_request_bytes", "limit": 64 } ] },
+            { "name": "broad", "operation": "payment.create",
+              "resource": { "namespace": "payments", "owner": "account-a", "name": "intents" },
+              "constraints": [ { "kind": "max_request_bytes", "limit": 4096 } ] }
+        ]
+    }"#;
+    let second = r#"{
+        "version": 1, "workload": "payments",
+        "capabilities": [
+            { "name": "broad", "operation": "payment.create",
+              "resource": { "namespace": "payments", "owner": "account-a", "name": "intents" },
+              "constraints": [ { "kind": "max_request_bytes", "limit": 4096 } ] },
+            { "name": "narrow", "operation": "payment.create",
+              "resource": { "namespace": "payments", "owner": "account-a", "name": "intents" },
+              "constraints": [ { "kind": "max_request_bytes", "limit": 64 } ] }
+        ]
+    }"#;
+    let (a, b) = (normalize(first), normalize(second));
+    assert_eq!(a, b);
+    let limits = |graph: &AuthorityGraph| {
+        graph
+            .entries()
+            .iter()
+            .map(|entry| match entry.constraints()[0] {
+                Constraint::MaxRequestBytes(limit) => limit.get(),
+                Constraint::MaxResponseBytes(_) => unreachable!("kind was changed"),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(limits(&a), [64, 4096], "entries are not in canonical order");
+    assert_eq!(
+        limits(&b),
+        [64, 4096],
+        "declaration order leaked into the graph"
     );
 }
 
@@ -135,7 +206,9 @@ fn shared_operation_and_resource_with_different_constraints_keep_both() {
               "constraints": [ { "kind": "max_request_bytes", "limit": 4096 } ] }
         ]
     }"#;
-    let graph = normalize(text);
+    let manifest = parse(text);
+    let graph = AuthorityGraph::of(&manifest);
+    assert_no_widening_or_narrowing(&manifest, &graph);
     assert_eq!(graph.entries().len(), 2, "distinct constraints were merged");
     let limits: Vec<u64> = graph
         .entries()
@@ -169,7 +242,9 @@ fn exact_duplicates_collapse_without_widening_or_narrowing() {
               "constraints": [ { "kind": "max_request_bytes", "limit": 64 } ] }
         ]
     }"#;
-    let graph = normalize(doubled);
+    let doubled_manifest = parse(doubled);
+    let graph = AuthorityGraph::of(&doubled_manifest);
+    assert_no_widening_or_narrowing(&doubled_manifest, &graph);
     assert_eq!(graph.entries().len(), 1, "exact duplicates were kept apart");
     assert_eq!(
         graph,
@@ -178,13 +253,10 @@ fn exact_duplicates_collapse_without_widening_or_narrowing() {
     );
 }
 
-#[test]
-fn normalisation_neither_widens_nor_narrows_the_declaration() {
-    // Reconstruction invariant: every graph entry equals some declared
-    // capability, and every declared capability is represented by an equal
-    // entry. Nothing synthesised, nothing dropped.
-    let manifest = parse(TWO_CAPABILITIES);
-    let graph = AuthorityGraph::of(&manifest);
+/// Declaration-level reconstruction invariant: every graph entry equals some
+/// declared capability and every declared capability is represented by an
+/// equal entry — nothing synthesised, nothing dropped.
+fn assert_no_widening_or_narrowing(manifest: &Manifest, graph: &AuthorityGraph) {
     for entry in graph.entries() {
         assert!(
             manifest.capabilities().iter().any(|capability| {
@@ -205,6 +277,12 @@ fn normalisation_neither_widens_nor_narrows_the_declaration() {
             "a declared capability is missing from the graph"
         );
     }
+}
+
+#[test]
+fn normalisation_neither_widens_nor_narrows_the_declaration() {
+    let manifest = parse(TWO_CAPABILITIES);
+    assert_no_widening_or_narrowing(&manifest, &AuthorityGraph::of(&manifest));
 }
 
 #[test]
