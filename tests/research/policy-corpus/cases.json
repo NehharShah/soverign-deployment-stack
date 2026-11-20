@@ -1,0 +1,243 @@
+{
+  "cases": [
+    {
+      "id": "allow-create-at-boundary",
+      "expect": "allow",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 64
+      },
+      "cedar": "allow",
+      "opa": "allow"
+    },
+    {
+      "id": "allow-create-below-boundary",
+      "expect": "allow",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 1
+      },
+      "cedar": "allow",
+      "opa": "allow"
+    },
+    {
+      "id": "deny-create-over-limit",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 65
+      },
+      "cedar": "deny",
+      "opa": "deny"
+    },
+    {
+      "id": "allow-read-at-boundary",
+      "expect": "allow",
+      "principal": "payments",
+      "action": "payment.read",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 4096
+      },
+      "cedar": "allow",
+      "opa": "allow"
+    },
+    {
+      "id": "deny-read-over-limit",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.read",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 4097
+      },
+      "cedar": "deny",
+      "opa": "deny"
+    },
+    {
+      "id": "deny-undeclared-action",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.delete",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 1
+      },
+      "cedar": "error",
+      "opa": "deny"
+    },
+    {
+      "id": "deny-wrong-owner",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-b",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 1
+      },
+      "cedar": "deny",
+      "opa": "deny"
+    },
+    {
+      "id": "deny-wrong-namespace",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "billing",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 1
+      },
+      "cedar": "deny",
+      "opa": "deny"
+    },
+    {
+      "id": "deny-wrong-name",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "captures"
+      },
+      "context": {
+        "request_bytes": 1
+      },
+      "cedar": "deny",
+      "opa": "deny"
+    },
+    {
+      "id": "deny-unknown-principal",
+      "expect": "deny",
+      "principal": "billing",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 1
+      },
+      "cedar": "deny",
+      "opa": "deny"
+    },
+    {
+      "id": "error-context-wrong-type-must-deny",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": "sixty-four"
+      },
+      "cedar": "error",
+      "opa": "deny"
+    },
+    {
+      "id": "error-missing-context-attribute-must-deny",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "unrelated": true
+      },
+      "cedar": "error",
+      "opa": "deny"
+    },
+    {
+      "id": "error-unknown-extra-attribute-must-deny",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 1,
+        "backdoor": "exfiltrate"
+      },
+      "cedar": "error",
+      "opa": "deny"
+    },
+    {
+      "id": "error-unavailable-context-must-deny",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": "payments",
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": null,
+      "cedar": "error",
+      "opa": "deny"
+    },
+    {
+      "id": "error-schema-violation-must-deny",
+      "expect": "deny",
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": {
+        "namespace": 7,
+        "owner": "account-a",
+        "name": "intents"
+      },
+      "context": {
+        "request_bytes": 1
+      },
+      "cedar": "deny",
+      "opa": "deny"
+    }
+  ]
+}

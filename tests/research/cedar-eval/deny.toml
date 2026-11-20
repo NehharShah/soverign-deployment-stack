@@ -1,0 +1,58 @@
+# Only the issue-021 research evaluator has these dependencies; product policy
+# is unchanged. Unlike the product and vsock-fixture configs, duplicate
+# transitive versions are a warning here: the evaluator is disposable research
+# tooling outside the trusted workspace, and its large lockfile legitimately
+# resolves two versions of a few transitive crates.
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # Surfaced by this scan (review finding: the lockfile previously escaped
+    # cargo-deny entirely). chrono is unmaintained upstream and reaches this
+    # crate transitively through cedar-policy 4.15.0. Accepted here ONLY
+    # because this crate is disposable research tooling that never runs in
+    # production; the future gateway-engine integration issue must not adopt
+    # an unmaintained transitive dependency without its own review.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained chrono via cedar-policy; research-only evaluator, tracked for the engine-integration issue" },
+]
+
+[licenses]
+version = 2
+allow = ["Apache-2.0", "MIT"]
+confidence-threshold = 0.93
+
+# serde's derive macros use Unicode identifier tables under this permissive
+# license (same exception as the root workspace config).
+[[licenses.exceptions]]
+name = "unicode-ident"
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+
+# The remaining exceptions are permissive licenses in cedar-policy's transitive
+# tree (ar_archive_writer via stacker, foldhash via serde_with,
+# unicode-normalization). All are OSI-approved; none is copyleft. They are
+# recorded as explicit decisions for the research crate only.
+
+[[licenses.exceptions]]
+name = "unicode-normalization"
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+
+[[licenses.exceptions]]
+name = "ar_archive_writer"
+allow = ["Apache-2.0", "MIT", "Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "foldhash"
+allow = ["Apache-2.0", "MIT", "Zlib"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
