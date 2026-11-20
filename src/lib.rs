@@ -8,3 +8,4 @@
 
 pub mod authority;
 pub mod evidence;
+pub mod manifest;
