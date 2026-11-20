@@ -120,4 +120,4 @@ includes namespace, resource name and case-differing resource components, and th
 reconstruction invariant now runs on three fixtures. Graphs remain DECLARED authority
 only: comparison is structural equality of declarations, never containment,
 evaluation or admission (INV-014). PR #107 awaits user review and squash merge; keep
-#20 open until then.
+issue #20 open until then.
