@@ -66,11 +66,16 @@ jobs:
         run: python3 scripts/kvm/prepare_rce.py
       - name: Exploit the vulnerable PHP guest and check the patched control
         run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_017.py
+      - name: Test containment after genuine guest RCE
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_018.py
       - name: Retain experiment evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kvm-issues-010-017-${{ github.sha }}
+          name: kvm-issues-010-018-${{ github.sha }}
           path: target/kvm/
           if-no-files-found: warn
           retention-days: 7

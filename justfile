@@ -40,6 +40,7 @@ test-kvm:
     python3 tests/kvm/issue_015.py
     unshare --net python3 tests/kvm/issue_016.py
     python3 tests/kvm/issue_017.py
+    unshare --net python3 tests/kvm/issue_018.py
 
 prepare-kvm:
     python3 scripts/kvm/prepare.py
@@ -57,7 +58,7 @@ test-kvm-harness:
     python3 -m unittest discover -s tests/kvm -p 'test_*.py' -v
 
 test-security:
-    ./scripts/unavailable.sh 'runtime security/attack suites' 018
+    unshare --net python3 tests/kvm/issue_018.py
 
 check:
     ./scripts/check.sh

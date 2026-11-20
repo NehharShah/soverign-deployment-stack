@@ -6,13 +6,13 @@
 | INTEGRATION | `just test-integration` | CLI processes, authority primitives and scoped evidence; 27 tests on Unix (26 on other platforms) |
 | API BOUNDARIES | `cargo test --locked --workspace --doc` | 10 compile-fail checks: distinct types, private fields, positive limits, mandatory claim scope and no assurance ordering/boolean conversion |
 | DEPENDENCIES | `just deps` | cargo-deny source/license/bans and RustSec scan; not runtime security |
-| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios, 6 vsock transport/cancellation scenarios, 3 image checks (including 2 real guest lifetimes), 3 bridge/replacement scenarios (6 real guest lifetimes), 4 gateway scenarios (9 real guest lifetimes), 3 ingress scenarios (7 real guest lifetimes), 3 traced outbound scenarios (6 real guest lifetimes), and 3 local PHP RCE-fixture scenarios (6 real guest lifetimes) on an isolated Linux x86_64 KVM host; missing prerequisites fail |
+| KVM | `just test-kvm` | 4 real jailed guest lifecycle scenarios, 6 vsock transport/cancellation scenarios, 3 image checks (including 2 real guest lifetimes), 3 bridge/replacement scenarios (6 real guest lifetimes), 4 gateway scenarios (9 real guest lifetimes), 3 ingress scenarios (7 real guest lifetimes), 3 traced outbound scenarios (6 real guest lifetimes), 3 local PHP RCE-fixture scenarios (6 real guest lifetimes), and 3 post-RCE containment scenarios (7 real guest lifetimes) on an isolated Linux x86_64 KVM host; missing prerequisites fail |
 | RUST TRANSPORT | `cargo test --locked -p sovereign-transport` | 10 Linux-only transport checks 9 gateway/outbound authorization/dispatch checks and 6 ingress routing/parser/lifecycle checks; no guest execution |
 | GUEST IMAGE | `cargo test --locked -p sovereign-guest-image` | 9 Linux inventory/pin checks; no guest execution |
 | PROTOCOL | `cargo test --locked -p sovereign-protocol` | 3 schema/version/encoded-bound checks plus 1 Unix EOF check and 1 bounded application-record check; no guest execution |
 | GUEST BRIDGE | `cargo test --locked -p sovereign-guest-bridge` | 5 Unix socket request/response/deadline checks; no guest execution |
-| KVM HARNESS | `just test-kvm-harness` | 35 hardware-independent failure/fixture/trace/pin checks; not guest execution evidence |
-| SECURITY / ATTACK | `just test-security` | Intentionally exits 2 until actual issue 018 suite exists |
+| KVM HARNESS | `just test-kvm-harness` | 44 hardware-independent failure/fixture/trace/pin/containment checks; not guest execution evidence |
+| SECURITY / ATTACK | `just test-security` | The issue-018 post-RCE containment suite (3 scenarios, 7 real guest lifetimes) in an isolated network namespace; fails without the disposable KVM host |
 | SLOW | per-issue future harness | KVM/fuzz/model/benchmark results require named hardware, duration and bounds |
 | DEMO / BENCHMARK | `just demo`, `just benchmark` | Intentionally exit 2 until 062/083 |
 
@@ -35,7 +35,7 @@ The stable `CI checks` status fails when any required job fails, is skipped or i
 
 Both workflows use read-only repository tokens, pinned action commits and hosted runners without deployment credentials. They do not publish a GitHub Release, deploy infrastructure or grant runtime authority (INV-007, INV-014; ADR-0005). The real release gates remain unmet. Artifact checksums detect corruption; they do not provide signing, provenance or production approval. A future deployment workflow needs an implemented target and separately approved authority.
 
-`cargo test --locked --workspace --test issue_008 -- --nocapture` runs the authority primitive acceptance tests. `cargo test --locked --workspace --test issue_009 -- --nocapture` runs the scoped claim/evidence acceptance tests. These validate metadata structure and API boundaries, not the truth of a claim or referenced evidence. Future commands such as `python3 tests/kvm/issue_018.py` name required deliverables that do not exist yet. Their absence must fail. Record executed test counts; passing an empty filter is not evidence. Explicitly distinguish pass, fail, expected-failure assertions, skipped, disabled and unrun tests.
+`cargo test --locked --workspace --test issue_008 -- --nocapture` runs the authority primitive acceptance tests. `cargo test --locked --workspace --test issue_009 -- --nocapture` runs the scoped claim/evidence acceptance tests. These validate metadata structure and API boundaries, not the truth of a claim or referenced evidence. Commands that name required deliverables must exist and fail on absence. Record executed test counts; passing an empty filter is not evidence. Explicitly distinguish pass, fail, expected-failure assertions, skipped, disabled and unrun tests.
 
 The KVM job uses disposable GitHub-hosted runners with read-only repository tokens, no persisted checkout credentials and no production secrets. A real KVM_CREATE_VM and jailed guest boot were observed on `ubuntu-24.04`; a future runner without those capabilities must fail. No persistent privileged self-hosted runner is used. Local policy work remains possible without Linux/KVM. Product runtime benchmarks are absent, not zero.
 
