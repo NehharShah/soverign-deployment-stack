@@ -45,7 +45,8 @@ pub enum ManifestError {
         limit: usize,
     },
     Malformed {
-        reason: String,
+        line: usize,
+        column: usize,
     },
     UnsupportedVersion,
     MissingVersion,
@@ -87,7 +88,10 @@ impl fmt::Display for ManifestError {
             Self::TooManyCapabilities { limit } => {
                 write!(f, "manifest exceeds the maximum of {limit} capabilities")
             }
-            Self::Malformed { reason } => write!(f, "manifest is not well-formed JSON: {reason}"),
+            Self::Malformed { line, column } => write!(
+                f,
+                "manifest is not well-formed JSON: parse error at line {line} column {column}"
+            ),
             Self::UnsupportedVersion => write!(
                 f,
                 "manifest version is not supported by this parser; no version is inferred"
@@ -155,8 +159,9 @@ pub struct Manifest {
 pub struct Version(u64);
 
 impl Manifest {
-    /// Parse one complete manifest document. Trailing bytes after the
-    /// document are rejected, and all bounds are enforced before conversion.
+    /// Parse one complete manifest document. Trailing whitespace after the
+    /// document is ignored; any other trailing content is rejected, and all
+    /// bounds are enforced before conversion.
     pub fn parse(input: &[u8]) -> Result<Self, ManifestError> {
         if input.len() > MAX_BYTES {
             return Err(ManifestError::TooLarge { limit: MAX_BYTES });
@@ -437,8 +442,12 @@ enum StrictJson {
 
 impl StrictJson {
     fn parse(text: &str) -> Result<Self, ManifestError> {
+        // Position only: no token or message text from the parser is retained,
+        // so a malformed-document diagnostic cannot echo input values by
+        // construction.
         serde_json::from_str::<Self>(text).map_err(|error| ManifestError::Malformed {
-            reason: error.to_string(),
+            line: error.line(),
+            column: error.column(),
         })
     }
 }

@@ -160,6 +160,10 @@ fn duplicate_keys_are_rejected_at_every_level() {
             "constraint",
             r#"{ "version": 1, "workload": "w", "capabilities": [ { "name": "a", "operation": "o", "resource": { "namespace": "n", "owner": "o", "name": "r" }, "constraints": [ { "kind": "max_request_bytes", "kind": "max_response_bytes", "limit": 64 } ] } ] }"#,
         ),
+        (
+            "capability",
+            r#"{ "version": 1, "workload": "w", "capabilities": [ { "name": "a", "name": "b", "operation": "o", "resource": { "namespace": "n", "owner": "o", "name": "r" }, "constraints": [] } ] }"#,
+        ),
     ];
     for (object, text) in cases {
         assert_eq!(
@@ -292,16 +296,24 @@ fn missing_and_mistyped_fields_are_rejected() {
 
 #[test]
 fn zero_limits_are_rejected_not_read_as_unlimited() {
-    assert_eq!(
-        reject(
-            r#"{ "version": 1, "workload": "w", "capabilities": [ { "name": "a", "operation": "o",
-                "resource": { "namespace": "n", "owner": "o", "name": "r" },
-                "constraints": [ { "kind": "max_request_bytes", "limit": 0 } ] } ] }"#
-        ),
-        ManifestError::Invalid(ValidationError::ZeroLimit {
-            constraint: "max_request_bytes"
-        })
-    );
+    for kind in ["max_request_bytes", "max_response_bytes"] {
+        let text = format!(
+            r#"{{ "version": 1, "workload": "w", "capabilities": [ {{ "name": "a", "operation": "o",
+                "resource": {{ "namespace": "n", "owner": "o", "name": "r" }},
+                "constraints": [ {{ "kind": "{kind}", "limit": 0 }} ] }} ] }}"#
+        );
+        assert_eq!(
+            reject(&text),
+            ManifestError::Invalid(ValidationError::ZeroLimit {
+                constraint: if kind == "max_request_bytes" {
+                    "max_request_bytes"
+                } else {
+                    "max_response_bytes"
+                }
+            }),
+            "accepted zero limit for {kind}"
+        );
+    }
 }
 
 #[test]
@@ -353,14 +365,36 @@ fn identifiers_follow_the_authority_rules_and_admit_no_wildcards() {
         "a".repeat(129)
     );
     assert!(matches!(reject(&text), ManifestError::Invalid(_)));
+    // The same rules hold for operations and every resource component.
+    for (label, text) in [
+        (
+            "operation",
+            r#"{ "version": 1, "workload": "w", "capabilities": [ { "name": "a", "operation": "*", "resource": { "namespace": "n", "owner": "o", "name": "r" }, "constraints": [] } ] }"#,
+        ),
+        (
+            "resource.namespace",
+            r#"{ "version": 1, "workload": "w", "capabilities": [ { "name": "a", "operation": "o", "resource": { "namespace": "..", "owner": "o", "name": "r" }, "constraints": [] } ] }"#,
+        ),
+        (
+            "resource.owner",
+            r#"{ "version": 1, "workload": "w", "capabilities": [ { "name": "a", "operation": "o", "resource": { "namespace": "n", "owner": "", "name": "r" }, "constraints": [] } ] }"#,
+        ),
+        (
+            "resource.name",
+            r#"{ "version": 1, "workload": "w", "capabilities": [ { "name": "a", "operation": "o", "resource": { "namespace": "n", "owner": "o", "name": "payments/*" }, "constraints": [] } ] }"#,
+        ),
+    ] {
+        assert!(
+            matches!(reject(text), ManifestError::Invalid(_)),
+            "accepted {label}"
+        );
+    }
 }
 
 #[test]
 fn malformed_documents_fail_closed() {
     for (label, text) in [
         ("empty", ""),
-        ("trailing content", "[] trailing"),
-        ("truncated", &FIXTURE[..FIXTURE.len() - 4]),
         ("non-object root", "[1, 2, 3]"),
         ("null root", "null"),
         ("bare number root", "1"),
@@ -373,10 +407,41 @@ fn malformed_documents_fail_closed() {
             "wrong rejection for {label}"
         );
     }
+    // Truncated mid-value: exact Malformed with position diagnostics.
+    assert!(matches!(
+        reject(&FIXTURE[..FIXTURE.len() - 4]),
+        ManifestError::Malformed { line: 1.., .. }
+    ));
     // Invalid UTF-8 bytes fail before any parsing; no replacement characters.
     let mut bytes = FIXTURE.as_bytes().to_vec();
     bytes[FIXTURE.len() / 2] = 0xff;
     assert_eq!(Manifest::parse(&bytes), Err(ManifestError::Utf8));
+}
+
+#[test]
+fn trailing_content_is_rejected_and_trailing_whitespace_is_inert() {
+    // A complete valid document followed by non-whitespace content never
+    // parses: the second value is not silently discarded.
+    let trailing = format!("{FIXTURE} not-json");
+    assert_eq!(
+        reject(&trailing),
+        ManifestError::Malformed {
+            line: 19,
+            column: 3
+        }
+    );
+    let trailing_digit = format!("{FIXTURE} 42");
+    assert_eq!(
+        reject(&trailing_digit),
+        ManifestError::Malformed {
+            line: 19,
+            column: 3
+        }
+    );
+    // Trailing whitespace is semantically empty and stays accepted; it cannot
+    // carry a second value. This is the documented contract, not an accident.
+    let spaced = format!("{FIXTURE}\n  \n");
+    assert!(parse(&spaced).is_ok());
 }
 
 #[test]

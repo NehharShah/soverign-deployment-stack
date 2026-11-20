@@ -12,7 +12,7 @@ publish = false
 description = "Authority declarations, scoped evidence metadata and bootstrap CLI for Sovereign"
 
 [dependencies]
-serde = { version = "1.0.228", features = ["derive"] }
+serde = "1.0.228"
 serde_json = "1.0"
 
 [lints.rust]

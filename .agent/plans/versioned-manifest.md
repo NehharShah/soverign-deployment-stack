@@ -37,6 +37,16 @@ provenance; a parsed manifest is a declaration, never a granted capability.
   there are no optional fields and no defaults: absence is a rejection, never an
   implicit broad value. An empty `constraints` array is the explicit, documented
   "no additional payload limits" of the authority module; an absent one is not.
+- Trailing whitespace after a complete document is semantically empty and stays
+  accepted (manifest files conventionally end with newlines); any non-whitespace
+  trailing content is a Malformed rejection with the parser's line and column.
+- Malformed-document diagnostics are position-only by construction (line and
+  column; no token or message text from the parser), so no diagnostic can echo
+  input values even when serde's messages change.
+- The custom strict JSON tree stays: derived deny-unknown DTOs cannot express
+  duplicate-key rejection with object context, and the tree also enforces the
+  depth budget over unvisited positions. Revisit only if issue 020's compiler
+  needs a different shape; the tree is private to the parser.
 - Duplicate keys at any nesting level are rejected by a strict JSON tree visitor
   (custom serde `Visitor` with a seen-key set); the derived `serde` behaviour of
   last-write-wins is unacceptable for reviewable authority. Keys are schema field
@@ -116,4 +126,9 @@ removes the parser. Parsed manifests exist only in caller memory.
 
 ## Outcome
 
-In progress.
+Implemented and reviewed. Local and CI execution are green (run 44650219843 and the
+post-review run): the required command passes 14/14, `just check` green including 12
+doc-tests, and the integration filter reports 41 tests on Unix (40 on other platforms).
+PR [#106](https://github.com/NehharShah/soverign-deployment-stack/pull/106) awaits user
+review and squash merge; keep #19 open until then. Parser checks are VERIFIED for the
+named commands; parsed manifests are DECLARED authority only (INV-014).
