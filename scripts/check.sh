@@ -10,5 +10,7 @@ if [[ "$(uname -s)" == Linux ]]; then
     cargo build --locked -p sovereign-transport --bin transport-harness
     cargo fmt --manifest-path tests/kvm/vsock-guest/Cargo.toml -- --check
     cargo clippy --locked --manifest-path tests/kvm/vsock-guest/Cargo.toml --all-targets -- -D warnings
+    cargo fmt --manifest-path tests/research/cedar-eval/Cargo.toml -- --check
+    cargo clippy --locked --manifest-path tests/research/cedar-eval/Cargo.toml --all-targets -- -D warnings
     python3 -m unittest discover -s tests/kvm -p 'test_*.py' -v
 fi

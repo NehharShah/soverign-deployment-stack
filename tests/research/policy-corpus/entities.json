@@ -1,0 +1,17 @@
+[
+  {
+    "uid": { "__entity": { "type": "Workload", "id": "payments" } },
+    "attrs": {},
+    "parents": []
+  },
+  {
+    "uid": { "__entity": { "type": "Workload", "id": "billing" } },
+    "attrs": {},
+    "parents": []
+  },
+  {
+    "uid": { "__entity": { "type": "Resource", "id": "intents" } },
+    "attrs": { "namespace": "payments", "owner": "account-a", "name": "intents" },
+    "parents": []
+  }
+]
