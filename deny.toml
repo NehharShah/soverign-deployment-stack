@@ -5,15 +5,20 @@ all-features = true
 version = 2
 yanked = "deny"
 ignore = [
-    # Adopted with issue #22 (authority-graph compiler): cedar-policy — the
-    # engine selected by ADR-0006 — pulls an unmaintained-upstream chrono
-    # transitively. The unmaintained state is a property of the selected
-    # engine, not of Sovereign code; the crate is reached only on the
-    # authorization-evaluation path with no network or file-IO surface.
-    # This adoption is the review focus of PR #22: the fresh reviewer and
-    # the user must accept it explicitly. Revisit when cedar-policy moves
-    # off chrono (jiff/time are the upstream-recommended alternatives).
-    { id = "RUSTSEC-2026-0543", reason = "unmaintained chrono via cedar-policy (ADR-0006 engine); adopted with issue #22 for explicit review" },
+    # Adopted with issue #22 / PR #109 (authority-graph compiler): the ADR-0006
+    # engine, cedar-policy, pulls an unmaintained-upstream chrono transitively.
+    # MEASURED, not assumed: chrono is NOT removable by feature flags at
+    # cedar-policy 4.15.0 — the wrapper declares cedar-policy-core without
+    # default-features = false, so core's defaults (datetime -> chrono) are
+    # unconditional for every downstream crate. default-features = false is
+    # still set on the wrapper in Cargo.toml: Sovereign uses no extension
+    # calls (ipaddr/decimal/datetime), and the setting makes deleting this
+    # ignore possible the moment upstream decouples core's defaults. The crate
+    # is reached only on the authorization-evaluation path with no network or
+    # file-IO surface. The engine is pinned exactly (=4.15.0), so every bump is
+    # an explicit reviewed diff — revisit this ignore on every bump and when
+    # cedar moves to jiff/time.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained chrono, unconditional via cedar-policy-core defaults at 4.15.0 (measured); engine exactly pinned; revisit on every bump" },
 ]
 
 [licenses]
@@ -49,20 +54,23 @@ allow = ["Apache-2.0", "MIT", "Zlib"]
 multiple-versions = "deny"
 wildcards = "deny"
 
-# cedar-policy (the ADR-0006 engine, adopted with issue #22) resolves two
-# versions of these transitive crates against the workspace's existing tree.
-# Skips are recorded per crate, not a blanket downgrade of the standard.
+# cedar-policy (the ADR-0006 engine, adopted with issue #22 / PR #109)
+# resolves a second version of these transitive crates alongside the
+# workspace's existing tree. Skips are version-scoped: a THIRD version
+# entering later fails the check and must be reviewed, not silently
+# accepted. Syn's duplicate is cedar-policy's older 2.0.x against
+# serde_derive's 3.0.x — both exactly pinned in Cargo.lock.
 [[bans.skip]]
-crate = "itertools"
-reason = "cedar-policy transitive duplicate"
+crate = "itertools@0.14.0"
+reason = "cedar-policy transitive duplicate; a third version is not skipped"
 
 [[bans.skip]]
-crate = "syn"
-reason = "cedar-policy uses a newer syn than serde_derive; both pinned in Cargo.lock"
+crate = "syn@2.0.119"
+reason = "cedar-policy's older syn alongside serde_derive's 3.x; a third version is not skipped"
 
 [[bans.skip]]
-crate = "unicode-width"
-reason = "cedar-policy transitive duplicate"
+crate = "unicode-width@0.1.14"
+reason = "cedar-policy transitive duplicate; a third version is not skipped"
 
 [sources]
 unknown-registry = "deny"

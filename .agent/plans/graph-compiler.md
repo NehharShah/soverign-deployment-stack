@@ -99,6 +99,26 @@ disagreements; boundary corpus values include -1 for that reason. Cedar emits no
 to widen the schema alongside the policy — a consistent-but-wider artifact, which
 the gate catches.
 
+From the #109 review: schema required-ness was last-write-wins over same-operation
+edges instead of the documented AND — caught only because the review added a mixed
+two-edge fixture; the fix (only ever writing `false` after initialisation, so no
+edge ordering can flip another edge's constraint) is mutation-verified: reverting
+fails exactly the mixed-operation, schema-shape and subset tests. Same-operation
+mixed actions also require GUARDED constraint access (`context has "f" && context.f
+<= limit`): Cedar's strict validator rejects unguarded access to optional
+attributes, and the guard is the exact semantics anyway (absent field denies the
+constrained edge, the open sibling still allows). The response-bytes arm had no
+corpus coverage — a flipped comparison there would have passed; both constraint
+kinds now have boundary rows and their own widening counterexamples. The corpus is
+58 requests, derived and asserted at runtime. On the supply chain, the reviewer's
+deletion proposal for the chrono ignore was measured and refuted: cedar-policy
+4.15.0 declares cedar-policy-core without default-features = false, so core's
+defaults (datetime -> chrono) are unconditional downstream; default-features = false
+is still set on the wrapper and the ignore records the measurement with revisit
+conditions. bans.skip entries are version-scoped. cedar links psm/stacker (unsafe
+stack probing) into host builds — third-party unsafe in the trusted link graph is a
+recorded consequence for the unsafe-policy follow-up.
+
 ## Implementation Plan
 
 1. `src/compile.rs`: `CompiledPolicy` (private fields, accessors for policies text,
@@ -140,4 +160,9 @@ exists.
 
 ## Outcome
 
-In progress.
+Implemented, review-hardened and executed locally (7/7 on the required command over
+the 58-request corpus; `just check` and `just deps` green). PR
+[#109](https://github.com/NehharShah/soverign-deployment-stack/pull/109) awaits user
+review and squash merge; keep issue #22 open until then. The compiler's subset
+evidence is bounded-corpus plus structural, not a formal proof; nothing runs in the
+gateway yet.

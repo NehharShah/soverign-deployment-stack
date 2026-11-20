@@ -66,8 +66,12 @@ fn constraint_field(constraint: &Constraint) -> (&'static str, u64) {
     }
 }
 
-/// Deterministic, unambiguous entity ids. The `:` separator cannot occur in
-/// any #8 identifier, so the resource triple round-trips exactly.
+/// Deterministic, unambiguous entity ids. Emission is string interpolation, so
+/// its safety rests on the #8 identifier charset — ASCII alphanumerics plus
+/// `.`, `_`, `-` only: no quotes, no backslashes, no `:` — which makes the
+/// resource separator below unambiguous and blocks any string-injection path
+/// into the emitted policy. Relaxing identifier validation breaks this
+/// function's invariant visibly here.
 fn resource_eid(resource: &Resource) -> String {
     format!(
         "{}:{}:{}",
@@ -85,12 +89,18 @@ fn permit(edge_index: usize, workload: &Workload, edge: &crate::graph::Entry) ->
         resource_eid(edge.resource()),
     );
     if !edge.constraints().is_empty() {
+        // Guarded access: a field the action's schema marks optional (because
+        // a sibling edge leaves it unconstrained) must not be accessed
+        // unguarded — strict validation rejects that, and unguarded access
+        // would be the wrong semantics anyway. The guard is exact: an absent
+        // field denies this edge, and the unconstrained sibling edge still
+        // allows the request.
         let conjunction = edge
             .constraints()
             .iter()
             .map(|constraint| {
                 let (field, limit) = constraint_field(constraint);
-                format!("context.{field} <= {limit}")
+                format!("context has \"{field}\" && context.{field} <= {limit}")
             })
             .collect::<Vec<_>>()
             .join(" && ");
@@ -124,10 +134,11 @@ fn schema_for(graph: &AuthorityGraph) -> String {
         let required = actions
             .entry(operation)
             .or_insert_with(|| all_fields.iter().map(|field| (*field, true)).collect());
-        for constraint in edge.constraints() {
-            let (field, _) = constraint_field(constraint);
-            required.insert(field, true);
-        }
+        // Required-ness is the AND over ALL edges of the action: a field stays
+        // required only if every edge constrains it. Only false is ever
+        // written after initialisation, so no edge ordering can flip another
+        // edge's constraint away (last-write-wins here would silently narrow
+        // the unconstrained edge or fail strict validation).
         for field in &all_fields {
             if !edge
                 .constraints()
@@ -203,6 +214,14 @@ impl CompiledPolicy {
     /// identically.
     pub fn digest(&self) -> &str {
         &self.digest
+    }
+
+    /// Verify externally produced policy and schema text with the selected
+    /// engine, exactly as `compile` verifies its own output. Intended for
+    /// load-time re-verification of digested artifacts by the future gateway;
+    /// rejected text is an error, never accepted silently (INV-005).
+    pub fn verify_artifacts(policies: &str, schema: &str) -> Result<(), CompileError> {
+        cedar_verify(policies, schema)
     }
 }
 
