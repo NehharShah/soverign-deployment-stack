@@ -1,12 +1,12 @@
 # Next issue
 
 - Milestone: **M2 — Declarative Authority**.
-- Current issue: [#19 - Add a strict versioned deployment manifest](https://github.com/NehharShah/soverign-deployment-stack/issues/19).
-- Dependency #18 is closed (PR #105, `eb51c9d`); #8 and #9 long closed.
-- Branch: `issue-19-versioned-manifest`, from updated main. PR: [#106](https://github.com/NehharShah/soverign-deployment-stack/pull/106).
-  Keep #19 open until user review and squash merge.
-- Plan: `.agent/plans/versioned-manifest.md`. Status: executed locally and in CI
-  (run 44650219843, all checks green; post-review hardening committed). The parser
-  checks are VERIFIED for the named commands; a parsed manifest itself is DECLARED
-  by definition — never evaluation, admission or evidence (INV-014).
+- Current issue: [#20 - Normalize manifests into an authority graph](https://github.com/NehharShah/soverign-deployment-stack/issues/20).
+- Dependency #19 is closed (PR #106, `b52d585`).
+- Branch: `issue-20-authority-graph`, from updated main. PR: pending until local
+  checks pass and the PR is opened. Keep #20 open until user review and squash merge.
+- Plan: `.agent/plans/authority-graph.md`. Status: implementation complete locally
+  (11-test acceptance suite and `just check` green). The graph is DECLARED by
+  definition: comparison is structural equality of declarations, never containment,
+  evaluation or admission (INV-014).
 - This is host-only Rust: no KVM, hardware or network prerequisite is claimed.
