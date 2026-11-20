@@ -153,15 +153,26 @@ fn run() -> Result<(), String> {
     let corpus = parse_json(&root.join("cases.json"))?;
     let policy_text = read(&root.join("policy.cedar"))?;
     let schema = Schema::from_json_str(&read(&root.join("schema.json"))?)
-        .map_err(|error| format!("schema: {error:?}"))
-        .unwrap();
-    let policies: PolicySet = policy_text
+        .map_err(|error| format!("schema: {error:?}"))?;
+    let parsed: PolicySet = policy_text
         .parse()
-        .map_err(|error| format!("policy: {error:?}"))
-        .unwrap();
+        .map_err(|error| format!("policy: {error:?}"))?;
+    // PolicySet::from_str assigns positional ids (policy0, ...); the @id
+    // annotations survive as annotations, so rebuild the set with the declared
+    // names. Matching-policy diagnostics then carry real capability names.
+    let mut policies = PolicySet::new();
+    for policy in parsed.policies() {
+        let declared = policy
+            .annotations()
+            .find(|(name, _)| *name == "id")
+            .map(|(_, value)| value)
+            .ok_or_else(|| "policy has no @id annotation".to_owned())?;
+        policies
+            .add(policy.new_id(PolicyId::new(declared)))
+            .map_err(|error| format!("policy id: {error:?}"))?;
+    }
     let entities = Entities::from_json_str(&read(&root.join("entities.json"))?, Some(&schema))
-        .map_err(|error| format!("entities: {error:?}"))
-        .unwrap();
+        .map_err(|error| format!("entities: {error:?}"))?;
 
     // Analysis evidence: strict schema validation of the real policy and of a
     // deliberately violating one.
@@ -170,11 +181,9 @@ fn run() -> Result<(), String> {
         .validation_errors()
         .map(|error| error.to_string())
         .collect::<Vec<_>>();
-    let bad: PolicySet = read(&root.join("bad.cedar"))
-        .unwrap()
+    let bad: PolicySet = read(&root.join("bad.cedar"))?
         .parse()
-        .map_err(|error| format!("bad policy: {error:?}"))
-        .unwrap();
+        .map_err(|error| format!("bad policy: {error:?}"))?;
     let bad_errors = Validator::new(schema.clone())
         .validate(&bad, ValidationMode::Strict)
         .validation_errors()
@@ -191,11 +200,16 @@ fn run() -> Result<(), String> {
     let mut results: Vec<Value> = Vec::new();
     let mut classifications: BTreeMap<String, u32> = BTreeMap::new();
     let mut pass = true;
+    // A missing, non-array or empty case list is a hard failure, never a green
+    // empty report: the corpus itself is part of the checked contract.
     let cases = corpus
         .get("cases")
         .and_then(Value::as_array)
         .cloned()
-        .unwrap_or_default();
+        .ok_or_else(|| "cases.json has no cases array".to_owned())?;
+    if cases.is_empty() {
+        return Err("cases.json contains no cases; refusing an empty report".to_owned());
+    }
     for case in &cases {
         let id = text(case, "id")?;
         let expect = text(case, "expect")?;
@@ -216,12 +230,14 @@ fn run() -> Result<(), String> {
     }
 
     let report = json!({
-        "engine": "cedar-policy 4.15.0, evaluated in-process",
+        "engine": "cedar-policy in-process (version resolved by the harness)",
         "policy_schema_validation_errors": validation,
+        "policy_validation_passed": validation.is_empty(),
         "bad_policy_rejected_by_validator": !bad_errors.is_empty(),
         "bad_policy_validation_errors": bad_errors,
         "http_parse_failure": http_parse_fails.is_some(),
         "http_parse_error": http_parse_fails,
+        "case_count": cases.len(),
         "classifications": classifications,
         "cases": results,
         "all_expectations_matched": pass,
@@ -230,7 +246,10 @@ fn run() -> Result<(), String> {
         "{}",
         serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
     );
-    if !pass {
+    // Validation of the real policy is part of the executable gate: the
+    // evaluation may not run at all against a policy that fails strict
+    // schema validation.
+    if !pass || !validation.is_empty() {
         std::process::exit(1);
     }
     Ok(())

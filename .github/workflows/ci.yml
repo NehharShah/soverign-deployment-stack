@@ -92,6 +92,8 @@ jobs:
         run: rustup show active-toolchain
       - name: Download and verify the pinned OPA binary
         run: python3 scripts/research/prepare_policy_eval.py
+      - name: Offline harness gate checks
+        run: python3 -m unittest discover -s tests/research -p 'test_*.py' -v
       - name: Run the executable engine comparison
         run: python3 scripts/research/compare_policy_engines.py
       - name: Retain evaluation report
@@ -99,7 +101,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: policy-engine-comparison-${{ github.sha }}
-          path: target/research/
+          path: |
+            target/research/issue021-report.json
+            target/research/capabilities-restricted.json
           if-no-files-found: warn
           retention-days: 7
 

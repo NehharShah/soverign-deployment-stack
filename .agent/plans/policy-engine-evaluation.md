@@ -93,6 +93,22 @@ at parse); OPA 1.x removed `//` comments (only `#`); OPA capabilities files list
 builtins as an array; `opa build -t wasm` (not `wasm/rego`) produces the bundle; OPA
 publishes per-asset sha256 checksums, so the pin is verified against two sources.
 
+From the review hardening: the first harness draft could report green on an empty
+corpus and folded engine errors on deny-expected cases into agreement — both closed
+with corpus-count, id-set-equality and per-case taxonomy exit gates (each case now
+declares its expected per-engine classification, so an engine crash or silent
+reclassification fails the suite). The OPA undefined arm was dead code under
+`default allow := false` and is now exercised once by querying a default-less rule. The
+`uuid.,` filter entry was dead and is fixed (141/206 kept, 65 removed — the evidence's
+earlier 54/152 count was wrong). The restricted capabilities file is now enforced at
+eval time as well as check time, and the http.send rejection is asserted causally
+(parses under default capabilities, rejected only under the restricted file, stderr
+naming the builtin). Cedar evaluation runs under `--locked` with the version resolved
+from the lockfile, and matching-policy diagnostics use the declared `@id` names
+(`create-payment`, `read-payment`). The cedar-eval lockfile now has its own cargo-deny
+config; the first scan surfaced an unmaintained-upstream chrono advisory (transitive
+via cedar-policy) and four permissive-license exceptions, all recorded with rationale.
+
 ## Implementation Plan
 
 1. Corpus `tests/research/policy-corpus/`: `cases.json` (~15 cases: allows at
