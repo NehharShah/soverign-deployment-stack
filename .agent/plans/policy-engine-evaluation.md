@@ -130,7 +130,7 @@ OPA binary lives under `target/` and is disposable.
 
 ## Outcome
 
-Executed locally with the harness exit 0 (see Progress); CI run recorded in
-`docs/evidence/021.md` once the PR is green. ADR-0006 selects Cedar and documents OPA's
-integration obligations; no engine ships in this issue. PR pending until checks pass;
-keep #21 open until user review and squash merge.
+Executed locally and in CI (run 44681545927, all checks green including the new
+policy-engines job). ADR-0006 selects Cedar and documents OPA's integration
+obligations; no engine ships in this issue. PR [#108](https://github.com/NehharShah/soverign-deployment-stack/pull/108)
+awaits user review and squash merge; keep issue #21 open until then.
