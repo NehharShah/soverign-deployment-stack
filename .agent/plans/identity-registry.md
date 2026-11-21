@@ -83,42 +83,16 @@ launch collision check to tolerate stale records and the replacement collision c
 to exempt the record being superseded — same-facts replacement rebinds atomically, and
 a failed replacement leaves the old record untouched.
 
-## Implementation Plan
-
-1. `src/identity.rs`: `HostFacts`, `LaunchApproval`, `InstanceRecord` (private),
-   `InstanceRegistry` with `launch`/`replace`/`revoke`/`authorize`, structured
-   `IdentityError`, compile-fail doctest; wire into `lib.rs`.
-2. `tests/issue_023.rs`: the acceptance corpus — normal launch/authorize; spoofed
-   guest ID (no presentation path exists: facts always resolve to the registered
-   principal, never another); endpoint substitution (wrong PID/UID denies);
-   old-CID reconnect after replacement denies; generation supersession; CID reuse
-   by a new instance authorizes only the new facts; cross-instance facts never
-   authorize as another workload; revoked instances deny; digest immutability;
-   monotonic generations; denial reasons; determinism.
-3. Wire `--test issue_023` into `just test-integration`; verification counts;
-   `docs/evidence/023.md` with executed counts; `NEXT.md`.
-
-## Verification
-
-`just check`, `just deps`, and the required command
-`cargo test --locked --workspace --test issue_023 -- --nocapture` — host-only Rust,
-no KVM, hardware or network claimed. Any authorization of stale facts, any
-presentation-based identity path, or any unexplained denial is FAILED, never a
-warning.
-
-## Security Impact
-
-The registry is the identity root the gateway will consult; a flaw here would let a
-compromised guest inherit another workload's authority. The core risk — presented
-identity — is designed out structurally (facts-only lookup). Nothing here grants
-runtime authority yet: the registry is declaration/lifecycle machinery, and its
-records bind digests for later use.
-
-## Rollback
-
-Pure in-memory data structures; reverting the commit removes the registry. No
-persistent state, no sockets, no guests.
-
-## Outcome
-
-In progress.
+From the #110 review: `launch` of an already-launched principal left two concurrently
+Active generations of one workload — both facts tuples authorized forever, the
+stop-and-relaunch incident path keeping the compromised instance alive. The semantic is
+now single-active: a new launch supersedes the prior record (mutation-verified:
+removing the supersession fails exactly the double-launch test), while generations stay
+monotonic. Two denial reasons were split for INV-013: `PrincipalMismatch` for the
+cross-workload substitution path (was `InvalidApproval`), and `InstanceNotActive` for
+lifecycle operations on superseded/revoked records (was `NoSuchInstance`).
+`authorize` now returns a borrowed record (no per-request clone), the collision and
+generation invariants live in one enforcement point inside `bind`, and the honest
+limits record the retention, dead-VMM fact-aliasing and launcher revoke-on-death
+obligations the gateway issue must carry — with the connection-time liveness re-check
+proposed as an explicit acceptance criterion there.

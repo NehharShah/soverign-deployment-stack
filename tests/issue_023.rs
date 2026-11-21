@@ -2,7 +2,8 @@
 //! Acceptance tests for issue #23: workload identity derives from approved host
 //! facts and generation. A spoofed guest ID has no code path, endpoint
 //! substitution, stale generations, reused CIDs and revoked instances all
-//! deny, and denials name the reason (INV-005/010/013).
+//! deny, one workload has at most one active generation, and denials name the
+//! reason (INV-005/010/013).
 
 use sovereign::identity::{HostFacts, IdentityError, InstanceRegistry, LaunchApproval};
 
@@ -29,7 +30,7 @@ fn a_registered_instance_authorizes_from_its_facts() {
     assert_eq!(record.artifact_digest(), "artifact-sha256");
     assert_eq!(record.policy_digest(), "policy-sha256");
     let resolved = registry.authorize(facts(3, 100)).expect("authorize");
-    assert_eq!(resolved, record, "facts resolved to a different record");
+    assert_eq!(resolved, &record, "facts resolved to a different record");
 }
 
 #[test]
@@ -47,8 +48,8 @@ fn a_spoofed_guest_id_has_no_code_path() {
         .expect("launch");
     // Exact fact tuples resolve only to their own instance; there is no
     // name input to confuse, and mutated facts (a wrong PID) deny outright.
-    assert_eq!(registry.authorize(facts(7, 200)).unwrap(), alpha);
-    assert_eq!(registry.authorize(facts(8, 300)).unwrap(), beta);
+    assert_eq!(registry.authorize(facts(7, 200)).unwrap(), &alpha);
+    assert_eq!(registry.authorize(facts(8, 300)).unwrap(), &beta);
     for unknown in [facts(7, 201), facts(8, 301), facts(9, 200)] {
         assert!(
             registry.authorize(unknown).is_err(),
@@ -59,6 +60,36 @@ fn a_spoofed_guest_id_has_no_code_path() {
     assert_eq!(
         registry.authorize(facts(7, 200)).unwrap().principal(),
         "alpha"
+    );
+}
+
+#[test]
+fn a_second_launch_of_a_workload_supersedes_the_first() {
+    // The stop-and-relaunch path: one workload, at most one active
+    // generation. Relaunching must kill the previous instance's authority,
+    // never leave both facts tuples authorized.
+    let mut registry = InstanceRegistry::new();
+    let first = registry
+        .launch(approval("payments"), facts(3, 100))
+        .expect("launch");
+    let second = registry
+        .launch(approval("payments"), facts(4, 500))
+        .expect("relaunch");
+    assert_eq!(second.generation(), 2, "generations advance on relaunch");
+    assert_eq!(
+        registry.authorize(facts(3, 100)),
+        Err(IdentityError::SupersededInstance),
+        "the compromised old instance stayed authorized after a relaunch"
+    );
+    assert_eq!(registry.authorize(facts(4, 500)).unwrap(), &second);
+    // The old instance id is dead for lifecycle operations too.
+    assert_eq!(
+        registry.replace(first.instance_id(), approval("payments"), facts(5, 900)),
+        Err(IdentityError::InstanceNotActive)
+    );
+    assert_eq!(
+        registry.revoke(first.instance_id()),
+        Err(IdentityError::InstanceNotActive)
     );
 }
 
@@ -116,10 +147,10 @@ fn a_superseded_generation_denies_even_when_facts_still_match() {
         .replace(first.instance_id(), approval("payments"), facts(3, 100))
         .expect("same-facts replacement");
     assert_eq!(second.generation(), 2);
-    assert_eq!(registry.authorize(facts(3, 100)).unwrap(), second);
+    assert_eq!(registry.authorize(facts(3, 100)).unwrap(), &second);
     assert_eq!(
         registry.replace(first.instance_id(), approval("payments"), facts(5, 900)),
-        Err(IdentityError::NoSuchInstance),
+        Err(IdentityError::InstanceNotActive),
         "a superseded instance is not replaceable again"
     );
 }
@@ -142,6 +173,53 @@ fn superseded_facts_get_their_precise_denial_reason() {
 }
 
 #[test]
+fn facts_freed_by_supersession_can_be_rebound_by_a_new_launch() {
+    // The collision exemption: a superseded record's facts are free for a
+    // later launch, which rebinds the map and takes the next generation.
+    let mut registry = InstanceRegistry::new();
+    let first = registry
+        .launch(approval("payments"), facts(3, 100))
+        .expect("launch");
+    registry
+        .replace(first.instance_id(), approval("payments"), facts(4, 500))
+        .expect("replacement");
+    let reborn = registry
+        .launch(approval("payments"), facts(3, 100))
+        .expect("rebind");
+    assert_eq!(reborn.generation(), 3);
+    assert_eq!(registry.authorize(facts(3, 100)).unwrap(), &reborn);
+    assert_eq!(
+        registry.authorize(facts(4, 500)),
+        Err(IdentityError::SupersededInstance),
+        "the replacement's facts were silently killed by the rebind"
+    );
+}
+
+#[test]
+fn replace_after_revoke_is_refused_not_reviving() {
+    // Revocation is permanent: replace must not treat a revoked record as a
+    // replaceable target, which would revive its facts.
+    let mut registry = InstanceRegistry::new();
+    let record = registry
+        .launch(approval("payments"), facts(3, 100))
+        .expect("launch");
+    registry.revoke(record.instance_id()).expect("revoke");
+    assert_eq!(
+        registry.replace(record.instance_id(), approval("payments"), facts(4, 500)),
+        Err(IdentityError::InstanceNotActive)
+    );
+    assert_eq!(
+        registry.authorize(facts(3, 100)),
+        Err(IdentityError::RevokedInstance)
+    );
+    // A fresh launch after revocation binds cleanly and never resets generations.
+    let fresh = registry
+        .launch(approval("payments"), facts(4, 500))
+        .expect("launch");
+    assert_eq!(fresh.generation(), 2);
+}
+
+#[test]
 fn cid_reuse_authorizes_only_the_new_instance() {
     // The host reuses CID 3 for a different workload's new instance. CID
     // alone is never authoritative: the old facts deny, the new facts allow.
@@ -160,7 +238,7 @@ fn cid_reuse_authorizes_only_the_new_instance() {
         registry.authorize(facts(3, 100)),
         Err(IdentityError::RevokedInstance)
     );
-    assert_eq!(registry.authorize(facts(3, 900)).unwrap(), reused);
+    assert_eq!(registry.authorize(facts(3, 900)).unwrap(), &reused);
     assert_eq!(
         registry.authorize(facts(3, 900)).unwrap().principal(),
         "billing"
@@ -169,8 +247,9 @@ fn cid_reuse_authorizes_only_the_new_instance() {
 
 #[test]
 fn cross_instance_reconnect_never_authorizes_as_another_workload() {
-    // beta's facts must never resolve to alpha's record, and vice versa,
-    // across launches, replacements and CID collisions.
+    // beta's facts must never resolve to alpha's record and vice versa,
+    // including under CID collisions: only exact fact tuples authorize, and
+    // they authorize as their own workload.
     let mut registry = InstanceRegistry::new();
     let alpha = registry
         .launch(approval("alpha"), facts(3, 100))
@@ -179,10 +258,9 @@ fn cross_instance_reconnect_never_authorizes_as_another_workload() {
         .launch(approval("beta"), facts(3, 200))
         .expect("launch");
     let resolved = registry.authorize(facts(3, 200)).expect("beta's facts");
-    assert_eq!(resolved, beta);
-    assert_ne!(resolved, alpha);
-    assert_eq!(registry.authorize(facts(3, 100)).unwrap(), alpha);
-    let _ = registry;
+    assert_eq!(resolved, &beta);
+    assert_ne!(resolved, &alpha);
+    assert_eq!(registry.authorize(facts(3, 100)).unwrap(), &alpha);
 }
 
 #[test]
@@ -198,7 +276,7 @@ fn a_revoked_instance_denies_forever_with_its_reason_named() {
     );
     assert_eq!(
         registry.revoke(record.instance_id()),
-        Err(IdentityError::NoSuchInstance),
+        Err(IdentityError::InstanceNotActive),
         "revocation is idempotent as a failure"
     );
     // A fresh launch on the same facts after revocation binds cleanly, and
@@ -211,12 +289,12 @@ fn a_revoked_instance_denies_forever_with_its_reason_named() {
         2,
         "generations never reset after revocation"
     );
-    assert_eq!(registry.authorize(facts(3, 100)).unwrap(), fresh);
+    assert_eq!(registry.authorize(facts(3, 100)).unwrap(), &fresh);
 }
 
 #[test]
 fn colliding_facts_refuse_launch() {
-    // The host must never bind one endpoint's facts to two instances;
+    // The host must never bind one endpoint's facts to two active instances;
     // refusing the launch fails closed instead of aliasing authority.
     let mut registry = InstanceRegistry::new();
     registry
@@ -241,11 +319,11 @@ fn replacement_cannot_change_the_workload_identity() {
         .expect("launch");
     assert_eq!(
         registry.replace(record.instance_id(), approval("beta"), facts(4, 500)),
-        Err(IdentityError::InvalidApproval),
-        "replacement must not re-approve a different principal"
+        Err(IdentityError::PrincipalMismatch),
+        "the cross-workload substitution path must carry its own reason"
     );
     // The original instance is untouched by the refused replacement.
-    assert_eq!(registry.authorize(facts(3, 100)).unwrap(), record);
+    assert_eq!(registry.authorize(facts(3, 100)).unwrap(), &record);
 }
 
 #[test]
@@ -287,6 +365,8 @@ fn approvals_are_validated_not_repaired() {
             "accepted invalid approval"
         );
     }
+    // The exact boundary is accepted, one past it is not.
+    assert!(LaunchApproval::new("p".repeat(128), "a".repeat(128), "z".repeat(128)).is_ok());
 }
 
 #[test]
@@ -300,10 +380,12 @@ fn denial_reasons_name_the_failure_class() {
         (IdentityError::SupersededInstance, "superseded generation"),
         (IdentityError::RevokedInstance, "revoked instance"),
         (IdentityError::NoSuchInstance, "nonexistent instance"),
+        (IdentityError::InstanceNotActive, "no longer active"),
         (
             IdentityError::FactsAlreadyBound,
-            "already bound to another instance",
+            "already bound to another active instance",
         ),
+        (IdentityError::PrincipalMismatch, "different workload"),
     ] {
         assert!(
             error.to_string().contains(expected),

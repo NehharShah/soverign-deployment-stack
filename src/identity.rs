@@ -8,15 +8,21 @@
 //! There is no code path where a caller or guest supplies a principal name and
 //! receives authority, so a hostile guest cannot obtain another workload's
 //! permissions by supplying an identity string or reusing a transport
-//! identifier. Old generations, stale CIDs, revoked instances and endpoint
-//! mismatches deny (INV-005), with structured reasons (INV-013).
+//! identifier.
 //!
-//! Records exist only through this registry: no `InstanceRecord` can be
-//! constructed outside `launch`/`replace`, so every record is bound to an
-//! approved [`LaunchApproval`] (principal, artifact digest, accepted policy
-//! digest) and to the host facts observed at launch. This module is pure
-//! declaration/lifecycle machinery; it grants no runtime authority, and the
-//! future gateway wires it to the per-connection transport binding.
+//! One workload has at most one **Active** generation at a time: launching a
+//! principal again (the stop-and-relaunch path) supersedes the previous
+//! instance, and replacement or revocation ends the old authority with a
+//! precise denial reason (INV-005/013). Generations are monotonic per
+//! workload and never reset. Records exist only through this registry, bound
+//! at launch to an approved [`LaunchApproval`] (principal, artifact digest,
+//! accepted policy digest). This module is declaration/lifecycle machinery;
+//! it grants no runtime authority, and the future gateway wires it to the
+//! per-connection transport binding.
+//!
+//! Mutating operations take `&mut self`, so a single registry owner mediates
+//! all lifecycle changes; the gateway wiring should hold it behind a mutex
+//! rather than cloning registries across threads.
 
 use std::collections::HashMap;
 use std::{error::Error, fmt};
@@ -100,11 +106,13 @@ pub struct InstanceRecord {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Status {
-    /// The current generation for its workload.
+    /// The current active generation for its workload. At most one record
+    /// per workload is Active at any time.
     Active,
-    /// Superseded by a later generation of the same workload.
+    /// Superseded by a later generation of the same workload; its facts
+    /// deny with the supersession named.
     Superseded,
-    /// Explicitly revoked; its facts can never authorize again.
+    /// Explicitly revoked; its facts deny with the revocation named.
     Revoked,
 }
 
@@ -114,8 +122,8 @@ impl InstanceRecord {
         self.instance_id
     }
 
-    /// The per-workload generation. Monotonic; only the current generation
-    /// authorizes.
+    /// The per-workload generation. Monotonic and never reset; only the
+    /// workload's single Active record authorizes.
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -135,11 +143,6 @@ impl InstanceRecord {
         &self.approval.policy_digest
     }
 
-    /// The host facts this record was bound to.
-    pub fn facts(&self) -> HostFacts {
-        self.facts
-    }
-
     fn status(&self) -> Status {
         self.status
     }
@@ -151,17 +154,23 @@ impl InstanceRecord {
 pub enum IdentityError {
     /// The approval record itself was structurally invalid.
     InvalidApproval,
-    /// No instance matches the observed facts.
+    /// No instance is bound to the observed facts.
     UnknownInstance,
-    /// The facts match a record that a later generation superseded.
+    /// The facts belong to a record that a later generation superseded.
     SupersededInstance,
-    /// The facts match a record that was explicitly revoked.
+    /// The facts belong to a record that was explicitly revoked.
     RevokedInstance,
-    /// The referenced instance does not exist (lifecycle misuse).
+    /// The referenced instance does not exist at all.
     NoSuchInstance,
-    /// The same facts are already bound to another instance; the host must
-    /// not launch colliding endpoints.
+    /// The referenced instance exists but is no longer active (superseded
+    /// or revoked); lifecycle operations cannot target it again.
+    InstanceNotActive,
+    /// The same facts are already bound to another active instance; the host
+    /// must not launch colliding endpoints.
     FactsAlreadyBound,
+    /// A replacement approval names a different workload than the instance
+    /// it replaces — the cross-workload substitution path.
+    PrincipalMismatch,
 }
 
 impl fmt::Display for IdentityError {
@@ -173,15 +182,23 @@ impl fmt::Display for IdentityError {
             }
             Self::SupersededInstance => write!(
                 f,
-                "the observed facts belong to a superseded generation; only the current generation authorizes"
+                "the observed facts belong to a superseded generation; only the workload's current active generation authorizes"
             ),
             Self::RevokedInstance => {
                 write!(f, "the observed facts belong to a revoked instance")
             }
             Self::NoSuchInstance => write!(f, "lifecycle operation names a nonexistent instance"),
+            Self::InstanceNotActive => write!(
+                f,
+                "lifecycle operation targets an instance that is no longer active"
+            ),
             Self::FactsAlreadyBound => write!(
                 f,
-                "host facts are already bound to another instance; launch refuses colliding endpoints"
+                "host facts are already bound to another active instance; launch refuses colliding endpoints"
+            ),
+            Self::PrincipalMismatch => write!(
+                f,
+                "replacement approval names a different workload; replacement cannot re-approve identity"
             ),
         }
     }
@@ -190,20 +207,23 @@ impl fmt::Display for IdentityError {
 impl Error for IdentityError {}
 
 /// The launch registry. Identity lives here; guests and connections only ever
-/// present facts.
+/// present facts. One Active record per workload at any time.
 ///
 /// No records exist outside the registry:
 /// ```compile_fail
 /// use sovereign::identity::InstanceRegistry;
-/// let registry = InstanceRegistry { next_instance_id: 1, generations: Default::default(), by_id: Default::default(), by_facts: Default::default() };
+/// let registry = InstanceRegistry { next_instance_id: 1, generations: Default::default(), by_id: Default::default(), by_facts: Default::default(), by_principal: Default::default() };
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InstanceRegistry {
     next_instance_id: u64,
-    /// Per-workload current generation and the set of superseded records.
+    /// Per-workload generation counters, monotonic for the registry's
+    /// lifetime and never reset.
     generations: HashMap<String, u64>,
     by_id: HashMap<u64, InstanceRecord>,
     by_facts: HashMap<HostFacts, u64>,
+    /// The single Active instance id per workload, if any.
+    by_principal: HashMap<String, u64>,
 }
 
 impl InstanceRegistry {
@@ -214,28 +234,35 @@ impl InstanceRegistry {
 
     /// Launch a new instance under an approved workload. The record's identity
     /// is derived from the approval and the observed host facts; nothing is
-    /// taken from the guest. The first instance of a workload is generation 1.
+    /// taken from the guest. A workload has at most one Active instance, so
+    /// launching an already-launched principal supersedes the previous
+    /// instance — the stop-and-relaunch path never leaves the old instance
+    /// authorized. Generations are monotonic and never reset.
     pub fn launch(
         &mut self,
         approval: LaunchApproval,
         facts: HostFacts,
     ) -> Result<InstanceRecord, IdentityError> {
-        // Generations are monotonic per workload for the registry's lifetime:
-        // a relaunch after revocation takes the NEXT generation, never a
-        // reset — rollback epochs must not go backward.
-        let generation = self
-            .generations
-            .get(approval.principal())
-            .copied()
-            .unwrap_or_default()
-            + 1;
-        self.bind(approval, facts, generation, None)
+        let principal = approval.principal().to_owned();
+        let previous_active = self.by_principal.get(&principal).copied();
+        let record = self.bind(approval, facts, None)?;
+        if let Some(previous) = previous_active {
+            // Supersede only after the new binding succeeded, so a failed
+            // launch leaves the old instance untouched. The old facts stay
+            // reachable for the precise denial reason.
+            if let Some(old) = self.by_id.get_mut(&previous) {
+                old.status = Status::Superseded;
+            }
+        }
+        self.by_principal.insert(principal, record.instance_id());
+        Ok(record)
     }
 
-    /// Replace an instance: the old record becomes stale (its facts can never
-    /// authorize again, even if the CID is reused), and the new instance takes
-    /// the next generation for the same workload. The new record may reuse
-    /// the CID, never the old endpoint identity.
+    /// Replace an instance: the old record becomes superseded (its facts can
+    /// never authorize again, even if the CID is reused), and the new
+    /// instance takes the next generation of the same workload. Replacement
+    /// cannot re-approve a different principal — that is a launch, and the
+    /// attempt is the cross-workload substitution path.
     pub fn replace(
         &mut self,
         instance_id: u64,
@@ -253,45 +280,38 @@ impl InstanceRegistry {
             )
         };
         if !previous_active {
-            return Err(IdentityError::NoSuchInstance);
+            return Err(IdentityError::InstanceNotActive);
         }
         if approval.principal() != previous_principal {
-            // Replacement changes the instance, not the workload identity;
-            // re-approving a different principal is a launch, not a replace.
-            return Err(IdentityError::InvalidApproval);
+            return Err(IdentityError::PrincipalMismatch);
         }
-        if let Some(&existing) = self.by_facts.get(&facts) {
-            let colliding =
-                existing != instance_id && self.by_id[&existing].status() == Status::Active;
-            if colliding {
-                return Err(IdentityError::FactsAlreadyBound);
-            }
-        }
-        let generation = self
-            .generations
-            .get(&previous_principal)
-            .copied()
-            .unwrap_or_default()
-            + 1;
-        let record = self.bind(approval, facts, generation, Some(instance_id))?;
+        let record = self.bind(approval, facts, Some(instance_id))?;
         // Supersede only after the new binding succeeded. The old record
         // stays reachable through by_facts when its facts differ from the
         // replacement's, so reconnects with the old facts get the precise
-        // SupersededInstance denial instead of a bare UnknownInstance.
+        // SupersededInstance denial.
         if let Some(old) = self.by_id.get_mut(&instance_id) {
             old.status = Status::Superseded;
         }
+        self.by_principal
+            .insert(record.principal().to_owned(), record.instance_id());
         Ok(record)
     }
 
     /// Revoke an instance: its facts can never authorize again.
     pub fn revoke(&mut self, instance_id: u64) -> Result<(), IdentityError> {
-        let record = self
-            .by_id
-            .get(&instance_id)
-            .ok_or(IdentityError::NoSuchInstance)?;
-        if record.status() != Status::Active {
-            return Err(IdentityError::NoSuchInstance);
+        let (principal, active) = {
+            let record = self
+                .by_id
+                .get(&instance_id)
+                .ok_or(IdentityError::NoSuchInstance)?;
+            (
+                record.principal().to_owned(),
+                record.status() == Status::Active,
+            )
+        };
+        if !active {
+            return Err(IdentityError::InstanceNotActive);
         }
         // The record stays reachable through by_facts so a reconnect with
         // the revoked facts gets the precise RevokedInstance denial; a later
@@ -299,44 +319,51 @@ impl InstanceRegistry {
         if let Some(revoked) = self.by_id.get_mut(&instance_id) {
             revoked.status = Status::Revoked;
         }
+        self.by_principal.remove(&principal);
         Ok(())
     }
 
     /// Resolve observed host facts to the current authorized instance.
     /// Structurally identity-deriving: there is no principal-name input, so a
-    /// spoofed guest ID has no path. Stale generations, revoked instances and
-    /// mismatched endpoints deny with the reason.
-    pub fn authorize(&self, facts: HostFacts) -> Result<InstanceRecord, IdentityError> {
+    /// spoofed guest ID has no path. Superseded generations, revoked
+    /// instances and unknown or mutated facts deny with the reason. Wrong
+    /// PID or UID facts are simply not bound to any instance: they deny as
+    /// unknown facts.
+    pub fn authorize(&self, facts: HostFacts) -> Result<&InstanceRecord, IdentityError> {
         let instance_id = self
             .by_facts
             .get(&facts)
             .ok_or(IdentityError::UnknownInstance)?;
         let record = &self.by_id[instance_id];
         match record.status() {
-            Status::Active => Ok(record.clone()),
+            Status::Active => Ok(record),
             Status::Superseded => Err(IdentityError::SupersededInstance),
             Status::Revoked => Err(IdentityError::RevokedInstance),
         }
     }
 
+    /// The single enforcement point for the two bind-time invariants: facts
+    /// may not collide with another active instance (the record a
+    /// replacement supersedes is exempt until the new binding succeeds), and
+    /// generations advance monotonically per workload without ever resetting.
     fn bind(
         &mut self,
         approval: LaunchApproval,
         facts: HostFacts,
-        generation: u64,
         replacing: Option<u64>,
     ) -> Result<InstanceRecord, IdentityError> {
         if let Some(&existing) = self.by_facts.get(&facts) {
-            // Allowing a rebinding here would let two instances share an
-            // endpoint; the host must never launch colliding facts. The one
-            // exception is the record a replacement is superseding, which is
-            // still Active until the new binding succeeds.
-            let colliding =
-                Some(existing) != replacing && self.by_id[&existing].status() == Status::Active;
+            let colliding = existing != replacing.unwrap_or(u64::MAX) && self.is_active(existing);
             if colliding {
                 return Err(IdentityError::FactsAlreadyBound);
             }
         }
+        let generation = self
+            .generations
+            .get(approval.principal())
+            .copied()
+            .unwrap_or_default()
+            + 1;
         let instance_id = self.next_instance_id;
         self.next_instance_id += 1;
         let record = InstanceRecord {
@@ -346,17 +373,16 @@ impl InstanceRegistry {
             facts,
             status: Status::Active,
         };
-        self.generations.insert(
-            record.principal().to_owned(),
-            generation.max(
-                self.generations
-                    .get(record.principal())
-                    .copied()
-                    .unwrap_or_default(),
-            ),
-        );
+        self.generations
+            .insert(record.principal().to_owned(), generation);
         self.by_id.insert(instance_id, record.clone());
         self.by_facts.insert(facts, instance_id);
         Ok(record)
+    }
+
+    fn is_active(&self, instance_id: u64) -> bool {
+        self.by_id
+            .get(&instance_id)
+            .is_some_and(|record| record.status() == Status::Active)
     }
 }
