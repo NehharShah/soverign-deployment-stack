@@ -29,7 +29,7 @@ test-unit:
     cargo test --locked --bin sovereign
 
 test-integration:
-    cargo test --locked --test cli --test issue_008 --test issue_009 --test issue_019 --test issue_020 --test issue_022
+    cargo test --locked --test cli --test issue_008 --test issue_009 --test issue_019 --test issue_020 --test issue_022 --test issue_023
 
 test-kvm:
     python3 tests/kvm/issue_010.py
