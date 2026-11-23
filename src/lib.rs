@@ -9,6 +9,7 @@
 pub mod authority;
 pub mod compile;
 pub mod evidence;
+pub mod grant;
 pub mod graph;
 pub mod identity;
 pub mod manifest;
