@@ -8,6 +8,7 @@
 
 pub mod authority;
 pub mod compile;
+pub mod enforcement;
 pub mod evidence;
 pub mod grant;
 pub mod graph;

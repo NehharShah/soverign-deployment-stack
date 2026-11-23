@@ -1,12 +1,9 @@
 # Next issue
 
 - Milestone: **M2 — Declarative Authority**.
-- Current issue: [#24 - Bind instances to independently approved deployment grants](https://github.com/NehharShah/soverign-deployment-stack/issues/24).
-- Dependency #22 (PR #109) and #23 (PR #110) are closed.
-- Branch: `issue-24-deployment-grants`. PR:
-  [#111](https://github.com/NehharShah/soverign-deployment-stack/pull/111). CI
-  [45223136667](https://github.com/NehharShah/soverign-deployment-stack/actions/runs/45223136667)
-  green on head `cfae214`. Keep #24 open until user review and squash merge.
-- Plan: `.agent/plans/deployment-grants.md`. Status: implementation and CI complete
-  (13-test acceptance suite, `just check` and `just deps` green locally).
-- This is host-only Rust: no KVM, hardware or network prerequisite is claimed.
+- Current issue: [#25 - Enforce gateway decisions before external side effects](https://github.com/NehharShah/soverign-deployment-stack/issues/25).
+- Dependency [#24](https://github.com/NehharShah/soverign-deployment-stack/issues/24) closed (PR #111).
+- Branch: `issue-25-gateway-enforcement`. PR: pending after local `just check` /
+  `just deps` and review.
+- Plan: `.agent/plans/gateway-enforcement.md`.
+- Host-only Rust acceptance; no KVM prerequisite for #25 evidence.
