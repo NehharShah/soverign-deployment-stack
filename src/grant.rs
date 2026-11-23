@@ -7,10 +7,12 @@
 //! ceiling and the durable cumulative operation budget. No field can be
 //! remapped while retaining the grant: a changed tuple is a new grant with a
 //! new id, and an ordinary controller cannot approve ceilings (INV-006/011/012).
-//! Instances admit against a grant by exact digest and node match, under the
-//! replica ceiling and budget, with accounting that persists across
-//! replacement — a cloned instance never receives fresh budgets, and a
-//! replacement never resets the counters (fail closed on loss, INV-005).
+//! Instances admit against a grant by exact match on every tuple field the
+//! scheduler presents (principal, digests, adapter, account, credential
+//! reference and node), under the replica ceiling and budget. Accounting
+//! persists across replacement — a cloned instance never receives fresh
+//! budgets, and a replacement never resets the counters (fail closed on loss,
+//! INV-005).
 //!
 //! The artifact digest binds bytes; it does not make the artifact trusted
 //! (INV-007), and nothing here grants runtime authority: the gateway consults
@@ -166,6 +168,21 @@ impl DeploymentGrant {
     pub fn policy_digest(&self) -> &str {
         &self.request.policy_digest
     }
+
+    /// The bound entity-schema digest.
+    pub fn schema_digest(&self) -> &str {
+        &self.request.schema_digest
+    }
+
+    /// The bound adapter identity.
+    pub fn adapter(&self) -> &str {
+        &self.request.adapter
+    }
+
+    /// The workload principal this grant was approved for.
+    pub fn principal(&self) -> &str {
+        &self.request.principal
+    }
 }
 
 /// An admission or lifecycle failure. Every variant denies; reasons name the
@@ -176,9 +193,11 @@ pub enum GrantError {
     InvalidRequest,
     /// No grant with the presented id exists.
     NoSuchGrant,
-    /// The presented artifact or policy digest does not match the approved
-    /// tuple. The tuple binds atomically; nothing else is compared.
+    /// A presented digest or tuple identity field does not match the approved
+    /// tuple. The tuple binds atomically.
     DigestMismatch,
+    /// The presented principal does not match the grant's approved workload.
+    PrincipalMismatch,
     /// The instance is not on the grant's permitted node (V0: single node).
     WrongNode,
     /// The replica ceiling is exhausted; cloning denies.
@@ -205,7 +224,11 @@ impl fmt::Display for GrantError {
             Self::NoSuchGrant => write!(f, "no grant with the presented id exists"),
             Self::DigestMismatch => write!(
                 f,
-                "the presented digests do not match the approved tuple; the tuple binds atomically"
+                "the presented tuple fields do not match the approved tuple; the tuple binds atomically"
+            ),
+            Self::PrincipalMismatch => write!(
+                f,
+                "the presented principal does not match the grant's approved workload"
             ),
             Self::WrongNode => write!(
                 f,
@@ -232,8 +255,10 @@ impl fmt::Display for GrantError {
 
 impl Error for GrantError {}
 
-/// One instance's live reservation against a grant.
+/// One instance's live reservation against a grant. `epoch` and `reserved` are
+/// persisted for #048 lifecycle and spend linearization.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 struct Binding {
     principal: String,
     epoch: u64,
@@ -262,10 +287,13 @@ impl GrantRegistry {
         Self::default()
     }
 
-    /// The current state of one grant, if it exists and is not revoked.
-    /// Read-only; the returned clone is a snapshot, not authority.
-    pub fn grant(&self, grant_id: u64) -> DeploymentGrant {
-        self.grants[&grant_id].clone()
+    /// The current state of one grant, if it exists. Read-only; the returned
+    /// clone is a snapshot, not authority.
+    pub fn grant(&self, grant_id: u64) -> Result<DeploymentGrant, GrantError> {
+        self.grants
+            .get(&grant_id)
+            .cloned()
+            .ok_or(GrantError::NoSuchGrant)
     }
 
     /// The ceiling path: approve a grant from a request. Grant ids are opaque
@@ -293,12 +321,10 @@ impl GrantRegistry {
         Err(GrantError::TupleImmutable)
     }
 
-    /// Admit an instance against a grant. Atomic checks: the digests must
-    /// match the approved tuple exactly, the node must match, the replica
-    /// ceiling must not be exhausted by live bindings, and the durable
-    /// budget must cover the reservation. Admission RESERVES budget; it
-    /// never resets the counters (a clone under the same identity sees the
-    /// same remaining budget and denies when exhausted).
+    /// Admit an instance against a grant. Atomic checks: every presented
+    /// tuple field must match the approved grant, the replica ceiling must
+    /// not be exhausted by live bindings, and the durable budget must cover
+    /// the reservation. Admission RESERVES budget; it never resets counters.
     #[allow(clippy::too_many_arguments)]
     pub fn admit_instance(
         &mut self,
@@ -306,10 +332,23 @@ impl GrantRegistry {
         principal: &str,
         artifact_digest: &str,
         policy_digest: &str,
+        schema_digest: &str,
+        adapter: &str,
+        provider_account: &str,
+        credential_reference: &str,
         node: &str,
     ) -> Result<DeploymentGrant, GrantError> {
-        let (matched, _ceiling, remaining_budget) =
-            self.check(grant_id, artifact_digest, policy_digest, node)?;
+        let (matched, _ceiling, remaining_budget) = self.check(
+            grant_id,
+            principal,
+            artifact_digest,
+            policy_digest,
+            schema_digest,
+            adapter,
+            provider_account,
+            credential_reference,
+            node,
+        )?;
         let live = self.bindings.entry(grant_id).or_default();
         let already = live
             .iter()
@@ -342,19 +381,33 @@ impl GrantRegistry {
     }
 
     /// Replace an instance's binding under the same grant: the reservation
-    /// carries over with the accounting intact. Budget totals, spent
-    /// counters and the epoch are UNCHANGED — replacement never resets
-    /// durable accounting (the ARCHITECTURE obligation). Only the presented
-    /// digests/node are re-checked against the immutable tuple.
+    /// carries over with the accounting intact. Budget totals, spent counters
+    /// and the epoch are UNCHANGED — replacement never resets durable
+    /// accounting. Every presented tuple field is re-checked.
+    #[allow(clippy::too_many_arguments)]
     pub fn replace_binding(
         &mut self,
         grant_id: u64,
         principal: &str,
         artifact_digest: &str,
         policy_digest: &str,
+        schema_digest: &str,
+        adapter: &str,
+        provider_account: &str,
+        credential_reference: &str,
         node: &str,
     ) -> Result<DeploymentGrant, GrantError> {
-        self.check(grant_id, artifact_digest, policy_digest, node)?;
+        self.check(
+            grant_id,
+            principal,
+            artifact_digest,
+            policy_digest,
+            schema_digest,
+            adapter,
+            provider_account,
+            credential_reference,
+            node,
+        )?;
         let live = self.bindings.entry(grant_id).or_default();
         let _position = live
             .iter()
@@ -402,11 +455,9 @@ impl GrantRegistry {
         Ok(())
     }
 
-    /// Spend budget under a presented epoch. The epoch must be current
-    /// (stale epochs deny); the amount must be coverable by the un-reserved
-    /// remainder... reservations held by live bindings are already
-    /// accounted: spending reduces the total remaining. Cumulative spend
-    /// persists across replacement and cloning (INV-005 durable budgets).
+    /// Spend budget under a presented epoch. The epoch must be current; the
+    /// amount must fit within what remains after live reservations and prior
+    /// spend (`spent + reserved + amount` must not exceed `budget_total`).
     pub fn spend(
         &mut self,
         grant_id: u64,
@@ -423,33 +474,53 @@ impl GrantRegistry {
         if grant.epoch != epoch {
             return Err(GrantError::StaleEpoch);
         }
-        if grant.spent + amount > grant.request.budget_total {
+        if grant
+            .spent
+            .saturating_add(grant.reserved)
+            .saturating_add(amount)
+            > grant.request.budget_total
+        {
             return Err(GrantError::BudgetExhausted);
         }
         grant.spent += amount;
         Ok(self.grants[&grant_id].clone())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn check(
         &self,
         grant_id: u64,
+        principal: &str,
         artifact_digest: &str,
         policy_digest: &str,
+        schema_digest: &str,
+        adapter: &str,
+        provider_account: &str,
+        credential_reference: &str,
         node: &str,
     ) -> Result<(DeploymentGrant, u32, u64), GrantError> {
         let grant = self.grants.get(&grant_id).ok_or(GrantError::NoSuchGrant)?;
         if grant.epoch == 0 {
             return Err(GrantError::GrantRevoked);
         }
+        if grant.request.principal != principal {
+            return Err(GrantError::PrincipalMismatch);
+        }
         if grant.request.artifact_digest != artifact_digest
             || grant.request.policy_digest != policy_digest
+            || grant.request.schema_digest != schema_digest
+        {
+            return Err(GrantError::DigestMismatch);
+        }
+        if grant.request.adapter != adapter
+            || grant.request.provider_account != provider_account
+            || grant.request.credential_reference != credential_reference
         {
             return Err(GrantError::DigestMismatch);
         }
         if grant.request.node != node {
             return Err(GrantError::WrongNode);
         }
-        let _live = self.bindings.get(&grant_id).map(Vec::len).unwrap_or(0);
         let remaining_budget = grant
             .request
             .budget_total

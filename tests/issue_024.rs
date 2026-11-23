@@ -6,16 +6,17 @@
 
 use sovereign::grant::{DeploymentGrant, GrantError, GrantRegistry, GrantRequest};
 
+const ARTIFACT: &str = "artifact-sha256";
+const POLICY: &str = "policy-sha256";
+const SCHEMA: &str = "schema-sha256";
+const ADAPTER: &str = "adapter-1.2.3";
+const ACCOUNT: &str = "provider://account-a";
+const CREDENTIAL: &str = "vault://secrets/payments";
+const NODE: &str = "node-1";
+
 fn request(principal: &str) -> GrantRequest {
     GrantRequest::new(
-        principal,
-        "artifact-sha256",
-        "policy-sha256",
-        "schema-sha256",
-        "adapter-1.2.3",
-        "provider://account-a",
-        "vault://secrets/payments",
-        "node-1",
+        principal, ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
         2,   // replica ceiling: two workloads may bind
         100, // durable budget total
     )
@@ -28,11 +29,17 @@ fn admit(
     principal: &str,
 ) -> Result<DeploymentGrant, GrantError> {
     registry.admit_instance(
-        grant_id,
-        principal,
-        "artifact-sha256",
-        "policy-sha256",
-        "node-1",
+        grant_id, principal, ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
+    )
+}
+
+fn replace(
+    registry: &mut GrantRegistry,
+    grant_id: u64,
+    principal: &str,
+) -> Result<DeploymentGrant, GrantError> {
+    registry.replace_binding(
+        grant_id, principal, ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
     )
 }
 
@@ -40,31 +47,36 @@ fn admit(
 fn approval_records_the_full_tuple_atomically() {
     let mut registry = GrantRegistry::new();
     let grant = registry.approve(request("payments"));
+    assert_eq!(grant.principal(), "payments");
     assert_eq!(grant.epoch(), 1);
     assert_eq!(grant.replica_ceiling(), 2);
     assert_eq!(grant.budget_total(), 100);
     assert_eq!(grant.budget_reserved(), 0);
     assert_eq!(grant.budget_spent(), 0);
-    assert_eq!(grant.provider_account(), "provider://account-a");
-    assert_eq!(grant.credential_reference(), "vault://secrets/payments");
-    assert_eq!(grant.node(), "node-1");
-    assert_eq!(grant.artifact_digest(), "artifact-sha256");
-    assert_eq!(grant.policy_digest(), "policy-sha256");
+    assert_eq!(grant.provider_account(), ACCOUNT);
+    assert_eq!(grant.credential_reference(), CREDENTIAL);
+    assert_eq!(grant.adapter(), ADAPTER);
+    assert_eq!(grant.schema_digest(), SCHEMA);
+    assert_eq!(grant.node(), NODE);
+    assert_eq!(grant.artifact_digest(), ARTIFACT);
+    assert_eq!(grant.policy_digest(), POLICY);
 }
 
 #[test]
 fn admission_binds_only_the_exact_tuple_and_node() {
     let mut registry = GrantRegistry::new();
     let grant = registry.approve(request("payments"));
-    // Digest mismatch: policy bytes alone (or any single-field drift) deny —
-    // the tuple binds atomically.
     assert_eq!(
         registry.admit_instance(
             grant.grant_id(),
             "payments",
-            "artifact-sha256",
+            ARTIFACT,
             "policy-drift",
-            "node-1"
+            SCHEMA,
+            ADAPTER,
+            ACCOUNT,
+            CREDENTIAL,
+            NODE,
         ),
         Err(GrantError::DigestMismatch)
     );
@@ -73,34 +85,77 @@ fn admission_binds_only_the_exact_tuple_and_node() {
             grant.grant_id(),
             "payments",
             "artifact-drift",
-            "policy-sha256",
-            "node-1"
+            POLICY,
+            SCHEMA,
+            ADAPTER,
+            ACCOUNT,
+            CREDENTIAL,
+            NODE,
         ),
         Err(GrantError::DigestMismatch)
     );
-    // Cross-node admission is rejected in V0.
     assert_eq!(
         registry.admit_instance(
             grant.grant_id(),
             "payments",
-            "artifact-sha256",
-            "policy-sha256",
-            "node-2"
+            ARTIFACT,
+            POLICY,
+            "schema-drift",
+            ADAPTER,
+            ACCOUNT,
+            CREDENTIAL,
+            NODE,
+        ),
+        Err(GrantError::DigestMismatch)
+    );
+    assert_eq!(
+        registry.admit_instance(
+            grant.grant_id(),
+            "payments",
+            ARTIFACT,
+            POLICY,
+            SCHEMA,
+            "adapter-drift",
+            ACCOUNT,
+            CREDENTIAL,
+            NODE,
+        ),
+        Err(GrantError::DigestMismatch)
+    );
+    assert_eq!(
+        registry.admit_instance(
+            grant.grant_id(),
+            "attacker",
+            ARTIFACT,
+            POLICY,
+            SCHEMA,
+            ADAPTER,
+            ACCOUNT,
+            CREDENTIAL,
+            NODE,
+        ),
+        Err(GrantError::PrincipalMismatch)
+    );
+    assert_eq!(
+        registry.admit_instance(
+            grant.grant_id(),
+            "payments",
+            ARTIFACT,
+            POLICY,
+            SCHEMA,
+            ADAPTER,
+            ACCOUNT,
+            CREDENTIAL,
+            "node-2",
         ),
         Err(GrantError::WrongNode)
     );
-    // Unknown grants deny.
     assert_eq!(
         registry.admit_instance(
-            999,
-            "payments",
-            "artifact-sha256",
-            "policy-sha256",
-            "node-1"
+            999, "payments", ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
         ),
         Err(GrantError::NoSuchGrant)
     );
-    // The exact tuple and node admit.
     assert!(admit(&mut registry, grant.grant_id(), "payments").is_ok());
 }
 
@@ -109,18 +164,15 @@ fn a_clone_attempt_denies_at_the_replica_ceiling_per_identity() {
     let mut registry = GrantRegistry::new();
     let grant = registry.approve(request("payments"));
     assert!(admit(&mut registry, grant.grant_id(), "payments").is_ok());
-    // The SAME identity under the same grant is a clone: denied immediately.
     assert_eq!(
         admit(&mut registry, grant.grant_id(), "payments"),
         Err(GrantError::ReplicaCeilingExhausted),
         "a cloned instance readmitted under the same identity"
     );
-    // A different workload can use the second replica slot.
-    assert!(admit(&mut registry, grant.grant_id(), "billing").is_ok());
-    // The ceiling is exhausted now.
     assert_eq!(
-        admit(&mut registry, grant.grant_id(), "audit"),
-        Err(GrantError::ReplicaCeilingExhausted)
+        admit(&mut registry, grant.grant_id(), "billing"),
+        Err(GrantError::PrincipalMismatch),
+        "a different workload cannot bind under another principal's grant"
     );
 }
 
@@ -129,22 +181,13 @@ fn budget_accounting_is_durable_across_replacement() {
     let mut registry = GrantRegistry::new();
     let grant = registry.approve(request("payments"));
     assert!(admit(&mut registry, grant.grant_id(), "payments").is_ok());
-    let admitted = registry.grant(grant.grant_id());
+    let admitted = registry.grant(grant.grant_id()).expect("grant");
     let reserved_before = admitted.budget_reserved();
     let spent = registry
         .spend(grant.grant_id(), grant.epoch(), 30)
         .expect("spend under the current epoch");
     assert_eq!(spent.budget_spent(), 30);
-    // Replacement: the accounting carries over — no reset anywhere.
-    let replaced = registry
-        .replace_binding(
-            grant.grant_id(),
-            "payments",
-            "artifact-sha256",
-            "policy-sha256",
-            "node-1",
-        )
-        .expect("replacement");
+    let replaced = replace(&mut registry, grant.grant_id(), "payments").expect("replacement");
     assert_eq!(
         replaced.budget_spent(),
         30,
@@ -172,25 +215,22 @@ fn budget_exhaustion_denies_durably() {
     let mut registry = GrantRegistry::new();
     let grant = registry.approve(request("payments"));
     assert!(admit(&mut registry, grant.grant_id(), "payments").is_ok());
+    let admitted = registry.grant(grant.grant_id()).expect("grant");
+    assert_eq!(admitted.budget_reserved(), 50, "proportional reservation");
     registry
-        .spend(grant.grant_id(), grant.epoch(), 100)
-        .expect("spend");
-    // The grant's budget is spent; further spends deny.
+        .spend(grant.grant_id(), grant.epoch(), 50)
+        .expect("spend up to the unreserved remainder");
     assert_eq!(
         registry.spend(grant.grant_id(), grant.epoch(), 1),
-        Err(GrantError::BudgetExhausted)
+        Err(GrantError::BudgetExhausted),
+        "spend ignores live reservations"
     );
-    // A clone/replacement cannot conjure budget: the counters persist.
     assert_eq!(
-        registry
-            .replace_binding(
-                grant.grant_id(),
-                "payments",
-                "artifact-sha256",
-                "policy-sha256",
-                "node-1"
-            )
-            .and_then(|replaced| registry.spend(grant.grant_id(), replaced.epoch(), 1)),
+        replace(&mut registry, grant.grant_id(), "payments").and_then(|replaced| registry.spend(
+            grant.grant_id(),
+            replaced.epoch(),
+            1
+        )),
         Err(GrantError::BudgetExhausted)
     );
 }
@@ -199,17 +239,15 @@ fn budget_exhaustion_denies_durably() {
 fn retargeting_the_account_or_credential_denies() {
     let mut registry = GrantRegistry::new();
     let grant = registry.approve(request("payments"));
-    // The substitution path: an ordinary controller tries to retarget the
-    // account or credential reference under the unchanged grant.
     let retargeted_account = GrantRequest::new(
         "payments",
-        "artifact-sha256",
-        "policy-sha256",
-        "schema-sha256",
-        "adapter-1.2.3",
+        ARTIFACT,
+        POLICY,
+        SCHEMA,
+        ADAPTER,
         "provider://attacker",
-        "vault://secrets/payments",
-        "node-1",
+        CREDENTIAL,
+        NODE,
         2,
         100,
     )
@@ -221,13 +259,13 @@ fn retargeting_the_account_or_credential_denies() {
     );
     let retargeted_credential = GrantRequest::new(
         "payments",
-        "artifact-sha256",
-        "policy-sha256",
-        "schema-sha256",
-        "adapter-1.2.3",
-        "provider://account-a",
+        ARTIFACT,
+        POLICY,
+        SCHEMA,
+        ADAPTER,
+        ACCOUNT,
         "vault://attacker/credentials",
-        "node-1",
+        NODE,
         2,
         100,
     )
@@ -236,10 +274,9 @@ fn retargeting_the_account_or_credential_denies() {
         registry.retarget(grant.grant_id(), retargeted_credential),
         Err(GrantError::TupleImmutable)
     );
-    // The original tuple is untouched by both refusals.
-    let after = registry.grant(grant.grant_id());
-    assert_eq!(after.provider_account(), "provider://account-a");
-    assert_eq!(after.credential_reference(), "vault://secrets/payments");
+    let after = registry.grant(grant.grant_id()).expect("grant");
+    assert_eq!(after.provider_account(), ACCOUNT);
+    assert_eq!(after.credential_reference(), CREDENTIAL);
 }
 
 #[test]
@@ -248,20 +285,17 @@ fn stale_epochs_deny_after_renewal_and_renewal_is_the_only_reset() {
     let grant = registry.approve(request("payments"));
     assert!(admit(&mut registry, grant.grant_id(), "payments").is_ok());
     registry
-        .spend(grant.grant_id(), grant.epoch(), 80)
+        .spend(grant.grant_id(), grant.epoch(), 50)
         .expect("spend");
-    // Renewal: the separately administered path starts a fresh epoch and budget.
     let renewed = registry.renew(grant.grant_id(), 200).expect("renewal");
     assert_eq!(renewed.epoch(), 2);
     assert_eq!(renewed.budget_total(), 200);
     assert_eq!(renewed.budget_spent(), 0);
-    // The stale epoch denies.
     assert_eq!(
         registry.spend(grant.grant_id(), grant.epoch(), 1),
         Err(GrantError::StaleEpoch),
         "the old epoch still spends after renewal"
     );
-    // The current epoch spends; the renewal is the only path that reset.
     assert!(registry.spend(grant.grant_id(), renewed.epoch(), 1).is_ok());
 }
 
@@ -271,21 +305,12 @@ fn replacement_does_not_bypass_renewal() {
     let grant = registry.approve(request("payments"));
     assert!(admit(&mut registry, grant.grant_id(), "payments").is_ok());
     registry
-        .spend(grant.grant_id(), grant.epoch(), 90)
+        .spend(grant.grant_id(), grant.epoch(), 40)
         .expect("spend");
-    // Replacement does not reset, renew or freshen anything.
-    let replaced = registry
-        .replace_binding(
-            grant.grant_id(),
-            "payments",
-            "artifact-sha256",
-            "policy-sha256",
-            "node-1",
-        )
-        .expect("replacement");
+    let replaced = replace(&mut registry, grant.grant_id(), "payments").expect("replacement");
     assert_eq!(
         replaced.budget_spent(),
-        90,
+        40,
         "replacement reset durable accounting"
     );
     assert_eq!(
@@ -293,7 +318,6 @@ fn replacement_does_not_bypass_renewal() {
         grant.epoch(),
         "replacement started a new epoch"
     );
-    // The budget is nearly exhausted and stays that way.
     assert_eq!(
         registry.spend(grant.grant_id(), replaced.epoch(), 11),
         Err(GrantError::BudgetExhausted)
@@ -385,7 +409,6 @@ fn requests_are_validated_not_repaired() {
             "accepted invalid request"
         );
     }
-    // The exact boundaries are accepted.
     assert!(
         GrantRequest::new(
             "p".repeat(128),
@@ -405,26 +428,47 @@ fn requests_are_validated_not_repaired() {
 
 #[test]
 fn denial_reasons_name_the_failure_class() {
-    for (error, expected) in [
-        (GrantError::InvalidRequest, "structurally invalid"),
-        (GrantError::NoSuchGrant, "no grant with the presented id"),
-        (GrantError::DigestMismatch, "tuple binds atomically"),
-        (GrantError::WrongNode, "cross-node use is rejected"),
-        (GrantError::ReplicaCeilingExhausted, "cloning denies"),
-        (GrantError::BudgetExhausted, "durable budget is exhausted"),
-        (GrantError::StaleEpoch, "stale"),
-        (GrantError::GrantRevoked, "revoked"),
-        (GrantError::NoSuchBinding, "binding does not exist"),
-        (
-            GrantError::TupleImmutable,
-            "cannot be retargeted under an unchanged grant",
-        ),
-    ] {
-        assert!(
-            error.to_string().contains(expected),
-            "reason lost context: {error}"
-        );
-    }
+    assert_eq!(
+        GrantError::InvalidRequest.to_string(),
+        "grant request is structurally invalid"
+    );
+    assert_eq!(
+        GrantError::NoSuchGrant.to_string(),
+        "no grant with the presented id exists"
+    );
+    assert_eq!(
+        GrantError::DigestMismatch.to_string(),
+        "the presented tuple fields do not match the approved tuple; the tuple binds atomically"
+    );
+    assert_eq!(
+        GrantError::PrincipalMismatch.to_string(),
+        "the presented principal does not match the grant's approved workload"
+    );
+    assert_eq!(
+        GrantError::WrongNode.to_string(),
+        "the instance is not on the grant's permitted node; cross-node use is rejected"
+    );
+    assert_eq!(
+        GrantError::ReplicaCeilingExhausted.to_string(),
+        "the approved replica ceiling is exhausted; cloning denies"
+    );
+    assert_eq!(
+        GrantError::BudgetExhausted.to_string(),
+        "the approved durable budget is exhausted"
+    );
+    assert_eq!(
+        GrantError::StaleEpoch.to_string(),
+        "the presented budget epoch is stale; only the current epoch spends"
+    );
+    assert_eq!(GrantError::GrantRevoked.to_string(), "the grant is revoked");
+    assert_eq!(
+        GrantError::NoSuchBinding.to_string(),
+        "the binding does not exist"
+    );
+    assert_eq!(
+        GrantError::TupleImmutable.to_string(),
+        "an approved tuple cannot be retargeted under an unchanged grant; a changed tuple is a new grant through the approval path"
+    );
 }
 
 #[test]
@@ -445,6 +489,11 @@ fn the_registry_is_deterministic_and_empty_safe() {
         first, rebuilt,
         "identical approvals produce identical grants"
     );
+    assert_eq!(
+        registry.grant(999),
+        Err(GrantError::NoSuchGrant),
+        "missing grant ids fail closed"
+    );
 }
 
 #[test]
@@ -454,10 +503,10 @@ fn grants_are_never_confusable_across_ids() {
     let second = registry.approve(
         GrantRequest::new(
             "billing",
-            "artifact-sha256",
-            "policy-sha256",
-            "schema-sha256",
-            "adapter-1.2.3",
+            ARTIFACT,
+            POLICY,
+            SCHEMA,
+            ADAPTER,
             "provider://account-b",
             "vault://secrets/billing",
             "node-2",
@@ -468,19 +517,20 @@ fn grants_are_never_confusable_across_ids() {
     );
     assert_ne!(first.grant_id(), second.grant_id());
     assert_ne!(first, second);
-    // Each grant's tuple independently governs its own admissions; the
-    // opaque ids carry no cross-grant meaning.
     assert_ne!(first.provider_account(), second.provider_account());
     assert_ne!(first.node(), second.node());
-    // Grant one's admissions are unaffected by grant two's existence.
     assert!(admit(&mut registry, first.grant_id(), "payments").is_ok());
     assert_eq!(
         registry.admit_instance(
             first.grant_id(),
-            "audit",
-            "artifact-sha256",
-            "policy-sha256",
-            "node-2"
+            "payments",
+            ARTIFACT,
+            POLICY,
+            SCHEMA,
+            ADAPTER,
+            ACCOUNT,
+            CREDENTIAL,
+            "node-2",
         ),
         Err(GrantError::WrongNode),
         "grant two's node leaked into grant one's admission"
