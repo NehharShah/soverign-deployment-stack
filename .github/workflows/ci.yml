@@ -6,8 +6,6 @@ on:
     branches: [main]
   merge_group:
   workflow_dispatch:
-  schedule:
-    - cron: '17 6 * * 1'
 
 permissions:
   contents: read
@@ -19,6 +17,7 @@ concurrency:
 jobs:
   kvm:
     name: Firecracker KVM launch and vsock
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -82,6 +81,7 @@ jobs:
 
   policy-engines:
     name: Cedar versus OPA comparison
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -144,13 +144,43 @@ jobs:
       - run: ./scripts/lint-repository.sh
 
   test:
-    name: Tests (${{ matrix.os }})
+    name: Tests (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Activate pinned toolchain
+        run: rustup show active-toolchain
+      - name: Test debug builds
+        id: debug-tests
+        shell: bash
+        run: cargo test --locked --workspace --all-targets --all-features 2>&1 | tee "$RUNNER_TEMP/rust-debug.log"
+      - name: Retain bounded debug failure annotation
+        if: ${{ failure() && steps.debug-tests.outcome == 'failure' }}
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          tail = (Path(os.environ['RUNNER_TEMP']) / 'rust-debug.log').read_text(errors='replace')[-3000:]
+          message = json.dumps(tail).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Rust debug failure::' + message)
+          PYTHON
+      - run: cargo test --locked --workspace --all-features --doc
+      - name: Test optimized builds
+        run: cargo test --locked --workspace --all-targets --all-features --release
+
+  test-platforms:
+    name: Tests (macOS and Windows)
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [macos-15, windows-2025]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -198,13 +228,14 @@ jobs:
 
   delivery:
     name: Verify delivery
-    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, test-platforms]
     uses: ./.github/workflows/cd.yml
 
   checks:
     name: CI checks
     if: ${{ always() }}
-    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, delivery]
+    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, test-platforms, delivery]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -215,7 +246,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           results = json.loads(os.environ['RESULTS'])
-          failed = [name for name, job in results.items() if job['result'] != 'success']
+          failed = [name for name, job in results.items() if job['result'] not in ('success', 'skipped')]
           if failed:
               raise SystemExit('Failed, skipped or cancelled checks: ' + ', '.join(failed))
           PY
