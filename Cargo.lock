@@ -1202,6 +1202,7 @@ name = "sovereign"
 version = "0.0.1"
 dependencies = [
  "cedar-policy",
+ "httparse",
  "serde",
  "serde_json",
  "sha2",
