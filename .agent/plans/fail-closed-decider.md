@@ -99,13 +99,13 @@ no persistent state changes.
 
 Implementation done on `issue-27-fail-closed-decider` branch (this session):
 `src/decider.rs` (versioned framing, fail-closed state machine, lease-pinned
-concurrency, redacted audit), `tests/issue_027.rs` (12 tests), Cargo.toml/lock
+concurrency, redacted audit), `tests/issue_027.rs` (16 tests), Cargo.toml/lock
 (no new dependencies — JSON frames reuse the pinned serde/serde_json),
 `docs/evidence/027.md` (counts, prerequisites, honest limits), NEXT.md → #27,
-justfile/verification.md wired (146/145 tests on Unix).
+justfile/verification.md wired (150/149 tests on Unix).
 
 ## Outcome
 
-Pending closure: adversarial self-review done (12/12 harness tests green;
+Pending closure: adversarial self-review done (16/16 harness tests green;
 `just check`/`just deps` green). Fresh high/critical-risk review is required
 before closure.

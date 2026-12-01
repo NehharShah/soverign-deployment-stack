@@ -63,7 +63,6 @@ pub enum DeciderError {
     UnsupportedVersion,
     MalformedFrame,
     MismatchedVerdict,
-    Timeout,
     /// The decider's verdict explicitly said no. This is the decider's answer,
     /// not a protocol failure.
     DenyVerdict,
@@ -81,7 +80,6 @@ impl DeciderError {
             Self::UnsupportedVersion => DenyClass::UnsupportedVersion,
             Self::MalformedFrame => DenyClass::MalformedFrame,
             Self::MismatchedVerdict => DenyClass::MismatchedVerdict,
-            Self::Timeout => DenyClass::Timeout,
             Self::DenyVerdict => DenyClass::DenyVerdict,
         }
     }
@@ -105,7 +103,6 @@ impl std::fmt::Display for DeciderError {
             Self::MismatchedVerdict => {
                 write!(f, "the verdict does not belong to the outstanding request")
             }
-            Self::Timeout => write!(f, "the verdict arrived after the deadline"),
             Self::DenyVerdict => write!(f, "the decider denied the request"),
         }
     }
@@ -297,6 +294,12 @@ fn sanitize_reason(reason: &str) -> Option<String> {
 
 /// The lease for one admitted request. Consumed by `complete_request`; leaked
 /// leases pin the outstanding slot — fail closed. Not cloneable.
+///
+/// Created only by the adapter — direct construction is impossible:
+/// ```compile_fail
+/// use sovereign::decider::RequestLease;
+/// let _ = RequestLease { id: 0, deadline: std::time::Instant::now(), operation: "x".into(), resource: sovereign::authority::Resource::new("ns", "owner", "name").unwrap(), frame: vec![] };
+/// ```
 #[derive(Debug)]
 pub struct RequestLease {
     id: u64,
@@ -327,6 +330,15 @@ impl RequestLease {
     /// The bounded frame bytes to hand to the external decider transport.
     pub fn frame(&self) -> &[u8] {
         &self.frame
+    }
+}
+
+/// Quote a free-text reason for the flat audit summary: JSON string encoding,
+/// so spaces and `decision=`-like tokens cannot be misread by log parsers.
+fn quote_reason(reason: Option<&str>) -> String {
+    match reason {
+        Some(r) => serde_json::to_string(r).unwrap_or_else(|_| "\"<invalid>\"".to_owned()),
+        None => "<none>".to_owned(),
     }
 }
 
@@ -365,9 +377,16 @@ impl AuditRecord {
         self.protocol_version
     }
 
+    /// The sanitized decider reason, if any. Exposed as a structured field —
+    /// consumers should prefer this to parsing the flat `redacted_summary`.
+    pub fn sanitized_reason(&self) -> Option<&str> {
+        self.sanitized_reason.as_deref()
+    }
+
     /// Redacted text for operators. Never contains guest payloads or
-    /// credential bytes; the sanitized decider reason is included only when
-    /// the decider provided one.
+    /// credential bytes; the sanitized reason is quoted (JSON string) so the
+    /// free-text cannot confuse log parsers. Consumers that need the reason
+    /// structurally should use `sanitized_reason` instead of parsing this.
     pub fn redacted_summary(&self) -> String {
         format!(
             "operation={} resource={} protocol_version={} request_id={} decision={:?} reason={:?} sanitized_reason={} outcome={:?}",
@@ -377,7 +396,7 @@ impl AuditRecord {
             self.request_id,
             self.decision,
             self.reason,
-            self.sanitized_reason.as_deref().unwrap_or("<none>"),
+            quote_reason(self.sanitized_reason.as_deref()),
             self.outcome,
         )
     }
@@ -401,6 +420,12 @@ pub enum RequestOutcome {
 /// The fail-closed external decider adapter. One instance owns one approved
 /// session, one bounded outstanding-request counter and a simulated effects
 /// counter (test seam — no live socket here).
+///
+/// Created only through `new` — direct construction is impossible:
+/// ```compile_fail
+/// use sovereign::decider::ExternalDecider;
+/// let _ = ExternalDecider { config: sovereign::decider::DeciderConfig::new(1, std::time::Duration::from_millis(1)).unwrap(), state: sovereign::decider::DeciderState::Uninitialized, outstanding: 0, next_id: 0, effects: 0 };
+/// ```
 #[derive(Debug)]
 pub struct ExternalDecider {
     config: DeciderConfig,
@@ -522,6 +547,13 @@ impl ExternalDecider {
         lease: RequestLease,
         verdict_frame: &[u8],
     ) -> RequestOutcome {
+        // The lease is consumed by value: a second completion cannot happen in
+        // safe code. A zero slot would mean an invariant violation — make it
+        // loud (debug) instead of saturating silently.
+        debug_assert!(
+            self.outstanding > 0,
+            "completion must own an outstanding slot"
+        );
         self.outstanding = self.outstanding.saturating_sub(1);
         let audit = |decision, reason, outcome, sanitized_reason| AuditRecord {
             operation: lease.operation().to_owned(),
@@ -559,13 +591,15 @@ impl ExternalDecider {
         };
 
         // Wrong request id — the verdict belongs to a stale/mismatched request.
+        // The audit must not carry the wrong frame's reason; only a verdict
+        // that matches this lease may contribute a sanitized reason.
         if verdict.id != lease.id() {
             let error = DeciderError::MismatchedVerdict;
             let audit = audit(
                 Decision::Deny,
                 DenyClass::MismatchedVerdict,
                 Outcome::NoSideEffect,
-                verdict.reason,
+                None,
             );
             return RequestOutcome::Denied { audit, error };
         }

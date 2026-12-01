@@ -5,10 +5,10 @@
 
 use sovereign::authority::Resource;
 use sovereign::decider::{
-    DeciderConfig, DeciderError, DeciderState, DenyClass, ExternalDecider, RequestOutcome,
-    RequestSpec,
+    DeciderConfig, DeciderError, DeciderState, Decision, DenyClass, ExternalDecider, Outcome,
+    RequestOutcome, RequestSpec,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const HELLO_FRAME: &str = r#"{"kind":"hello","v":1}"#;
 const HELLO_ACK: &str = r#"{"kind":"hello_ack","v":1}"#;
@@ -72,6 +72,28 @@ fn negotiated() -> ExternalDecider {
 
 fn spec() -> RequestSpec {
     RequestSpec::new("payment.create", resource("intents")).expect("spec")
+}
+
+fn expected_audit_summary(
+    request_id: u64,
+    decision: Decision,
+    reason: DenyClass,
+    sanitized_reason: Option<&str>,
+    outcome: Outcome,
+) -> String {
+    let quoted = match sanitized_reason {
+        Some(r) => serde_json::to_string(r).expect("reason quotes"),
+        None => "<none>".to_owned(),
+    };
+    format!(
+        "operation=payment.create resource=payments/account-a/intents protocol_version=1 request_id={request_id} decision={decision:?} reason={reason:?} sanitized_reason={quoted} outcome={outcome:?}"
+    )
+}
+
+fn spin_past_deadline(deadline: Instant) {
+    while Instant::now() <= deadline {
+        std::hint::spin_loop();
+    }
 }
 
 #[test]
@@ -241,37 +263,74 @@ fn deny_verdict_is_classified_and_has_no_effect() {
     assert_eq!(connector.effects(), 0);
     assert_eq!(connector.in_flight(), 0);
 
-    let summary = audit.redacted_summary();
-    assert!(summary.contains("decision=Deny"));
-    assert!(summary.contains("sanitized_reason=policy denied"));
-    assert!(summary.contains("operation=payment.create"));
-    assert!(summary.contains("resource=payments/account-a/intents"));
+    assert_eq!(
+        audit.redacted_summary(),
+        expected_audit_summary(
+            0,
+            Decision::Deny,
+            DenyClass::DenyVerdict,
+            Some("policy denied"),
+            Outcome::NoSideEffect,
+        )
+    );
 }
 
 #[test]
 fn timeout_after_deadline_is_timed_out() {
-    let config = DeciderConfig::new(2, Duration::from_millis(20)).expect("config");
+    let config = DeciderConfig::new(2, Duration::from_millis(1)).expect("config");
     let mut connector = ExternalDecider::new(config);
-    let hello = connector.hello().expect("hello");
-    assert_eq!(hello, HELLO_FRAME.as_bytes());
+    connector.hello().expect("hello");
     connector
         .finish_hello(HELLO_ACK.as_bytes())
         .expect("finish_hello");
 
     let lease = lease_for(&mut connector, &spec());
-    std::thread::sleep(Duration::from_millis(60));
+    spin_past_deadline(lease.deadline());
 
-    // Even a valid-looking verdict is irrelevant once the lease expired.
     let outcome = connector.complete_request(lease, &allow_verdict(0, None));
     let audit = match outcome {
         RequestOutcome::TimedOut { audit } => audit,
         other => panic!("expected timeout, got {other:?}"),
     };
-    assert_eq!(audit.outcome(), sovereign::decider::Outcome::TimedOut);
-    assert_eq!(audit.decision(), sovereign::decider::Decision::Deny);
+    assert_eq!(audit.outcome(), Outcome::TimedOut);
+    assert_eq!(audit.decision(), Decision::Deny);
     assert_eq!(audit.reason(), DenyClass::Timeout);
+    assert_eq!(
+        audit.redacted_summary(),
+        expected_audit_summary(
+            0,
+            Decision::Deny,
+            DenyClass::Timeout,
+            None,
+            Outcome::TimedOut
+        )
+    );
     assert_eq!(connector.effects(), 0);
     assert_eq!(connector.in_flight(), 0);
+}
+
+#[test]
+fn late_verdict_after_deadline_never_permits() {
+    let config = DeciderConfig::new(1, Duration::from_millis(1)).expect("config");
+    let mut connector = ExternalDecider::new(config);
+    connector.hello().expect("hello");
+    connector
+        .finish_hello(HELLO_ACK.as_bytes())
+        .expect("finish_hello");
+
+    let lease = lease_for(&mut connector, &spec());
+    spin_past_deadline(lease.deadline());
+
+    // A well-formed allow verdict that arrives after the deadline is still denied.
+    let frame = allow_verdict(lease.id(), Some("late allow"));
+    let outcome = connector.complete_request(lease, &frame);
+    let audit = match outcome {
+        RequestOutcome::TimedOut { audit } => audit,
+        other => panic!("expected late verdict timeout, got {other:?}"),
+    };
+    assert_eq!(audit.reason(), DenyClass::Timeout);
+    assert_eq!(audit.outcome(), Outcome::TimedOut);
+    assert_eq!(connector.effects(), 0);
 }
 
 #[test]
@@ -285,10 +344,6 @@ fn malformed_verdict_is_classified() {
                 .as_slice(),
         ),
         (
-            "wrong version",
-            br#"{"kind":"verdict","v":2,"id":0,"allow":true}"#.as_slice(),
-        ),
-        (
             "unknown fields",
             br#"{"kind":"verdict","v":1,"id":0,"allow":true,"secret":"abc"}"#.as_slice(),
         ),
@@ -296,16 +351,42 @@ fn malformed_verdict_is_classified() {
     ] {
         let mut connector = negotiated();
         let lease = lease_for(&mut connector, &spec());
+        let id = lease.id();
         let outcome = connector.complete_request(lease, frame);
-        let error = match outcome {
-            RequestOutcome::Denied { error, .. } => error,
+        let (audit, error) = match outcome {
+            RequestOutcome::Denied { audit, error } => (audit, error),
             other => panic!("expected denial for {name}, got {other:?}"),
         };
-        assert_ne!(
-            error,
-            DeciderError::DenyVerdict,
-            "{name}: protocol refusals must not be misclassified as a deny verdict"
-        );
+        assert_eq!(error, DeciderError::MalformedFrame, "{name}");
+        assert_eq!(audit.decision(), Decision::Deny);
+        assert_eq!(audit.reason(), DenyClass::MalformedFrame);
+        assert_eq!(audit.outcome(), Outcome::NoSideEffect);
+        assert_eq!(audit.request_id(), id);
+        assert_eq!(connector.effects(), 0, "{name}");
+        assert_eq!(connector.in_flight(), 0, "{name}");
+    }
+}
+
+#[test]
+fn malformed_verdict_reason_is_rejected() {
+    let long_reason = "x".repeat(129);
+    for (name, reason_json) in [
+        ("crlf", r#""reason":"ok\r\ninjected""#),
+        ("control byte", r#""reason":"bad\x01byte""#),
+        ("empty", r#""reason":"""#),
+        ("over bound", &format!(r#""reason":"{long_reason}""#)),
+    ] {
+        let mut connector = negotiated();
+        let lease = lease_for(&mut connector, &spec());
+        let id = lease.id();
+        let frame = format!(r#"{{"kind":"verdict","v":1,"id":{id},"allow":true,{reason_json}}}"#);
+        let outcome = connector.complete_request(lease, frame.as_bytes());
+        let (audit, error) = match outcome {
+            RequestOutcome::Denied { audit, error } => (audit, error),
+            other => panic!("expected denial for {name}, got {other:?}"),
+        };
+        assert_eq!(error, DeciderError::MalformedFrame, "{name}");
+        assert_eq!(audit.reason(), DenyClass::MalformedFrame);
         assert_eq!(connector.effects(), 0, "{name}");
     }
 }
@@ -325,43 +406,78 @@ fn wrong_version_verdict_denies() {
 }
 
 #[test]
-fn mismatched_verdict_id_denies() {
+fn mismatched_verdict_id_denies_without_borrowing_the_wrong_reason() {
     let mut connector = negotiated();
 
     let lease = lease_for(&mut connector, &spec());
     let id = lease.id();
-    // A verdict built for a different (older/future) request id.
-    let frame = allow_verdict(id + 99, None);
+    // A verdict built for a different request — its reason must never leak
+    // into this lease's audit.
+    let frame = allow_verdict(id + 99, Some("wrong-frame reason"));
     let outcome = connector.complete_request(lease, &frame);
-    let (_, error) = match outcome {
-        RequestOutcome::Denied { error, .. } => ("mismatch", error),
+    let (audit, error) = match outcome {
+        RequestOutcome::Denied { audit, error } => (audit, error),
         other => panic!("expected denial, got {other:?}"),
     };
     assert_eq!(error, DeciderError::MismatchedVerdict);
+    assert_eq!(audit.decision(), Decision::Deny);
+    assert_eq!(audit.reason(), DenyClass::MismatchedVerdict);
+    // The wrong frame's free-text reason must not be attached to this audit.
+    assert_eq!(audit.sanitized_reason(), None);
+    assert!(!audit.redacted_summary().contains("wrong-frame reason"));
     assert_eq!(connector.effects(), 0);
     assert_eq!(connector.in_flight(), 0);
 }
 
 #[test]
-fn backpressure_is_denied_and_no_frame_is_built() {
-    // Leaked leases pin the slots — crash simulation (decider died mid-request).
+fn backpressure_denies_without_building_a_frame() {
+    let mut connector = negotiated();
+
+    let _lease_a = lease_for(&mut connector, &spec());
+    let _lease_b = lease_for(&mut connector, &spec());
+    assert_eq!(connector.in_flight(), 2);
+
+    let error = deny_start(connector.start_request(&spec()));
+    assert_eq!(error, DeciderError::Backpressure);
+    assert_eq!(connector.effects(), 0);
+    assert_eq!(connector.in_flight(), 2);
+}
+
+#[test]
+fn leaked_lease_pins_slot_fail_closed() {
     let mut connector = negotiated();
 
     let lease_a = lease_for(&mut connector, &spec());
     let lease_b = lease_for(&mut connector, &spec());
     assert_eq!(connector.in_flight(), 2);
 
-    // The third start denies with no frame to hand out.
-    let error = deny_start(connector.start_request(&spec()));
-    assert_eq!(error, DeciderError::Backpressure);
-    assert_eq!(connector.effects(), 0);
+    // Decider crash: leases are never completed and the slots stay pinned.
+    drop((lease_a, lease_b));
     assert_eq!(connector.in_flight(), 2);
 
-    // Crash: the harness never completes the two leases. The slot stays pinned
-    // and future requests remain denied — exactly the fail-closed behaviour.
-    let _ = (lease_a, lease_b);
-    let error = deny_start(connector.start_request(&spec()));
-    assert_eq!(error, DeciderError::Backpressure);
+    for _ in 0..3 {
+        assert_eq!(
+            deny_start(connector.start_request(&spec())),
+            DeciderError::Backpressure
+        );
+    }
+    assert_eq!(connector.effects(), 0);
+    assert_eq!(connector.in_flight(), 2);
+}
+
+#[test]
+fn complete_consumes_lease_once_no_double_effect() {
+    let mut connector = negotiated();
+    let lease = lease_for(&mut connector, &spec());
+    let id = lease.id();
+    assert_eq!(connector.in_flight(), 1);
+
+    let outcome = connector.complete_request(lease, &allow_verdict(id, None));
+    assert!(matches!(outcome, RequestOutcome::Allowed { .. }));
+    assert_eq!(connector.in_flight(), 0);
+    assert_eq!(connector.effects(), 1);
+    // RequestLease is move-consumed by complete_request (not Clone) — a second
+    // completion for the same admission is impossible at compile time.
 }
 
 #[test]
@@ -400,17 +516,18 @@ fn audit_is_redacted_and_does_not_leak_request_material() {
         other => panic!("expected allow, got {other:?}"),
     };
 
-    let summary = audit.redacted_summary();
-    assert!(summary.contains("operation=payment.create"));
-    assert!(summary.contains("resource=payments/account-a/intents"));
-    assert!(summary.contains("protocol_version=1"));
-    assert!(summary.contains("request_id=0"));
-    assert!(summary.contains("decision=Allow"));
-    assert!(summary.contains("outcome=Dispatched"));
-    assert!(summary.contains("sanitized_reason=ok"));
+    assert_eq!(
+        audit.redacted_summary(),
+        expected_audit_summary(
+            0,
+            Decision::Allow,
+            DenyClass::Permitted,
+            Some("ok"),
+            Outcome::Dispatched,
+        )
+    );
 
-    // Redacted: no material beyond the audit fields; never a credential or
-    // payload.
+    let summary = audit.redacted_summary();
     assert!(!summary.contains("secret"));
     assert!(!summary.contains("payload"));
     assert!(!summary.contains("credential"));
