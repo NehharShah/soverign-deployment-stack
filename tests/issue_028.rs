@@ -36,12 +36,27 @@ fn request() -> SecretRequest {
     .expect("request")
 }
 
+fn response_value(expiry_ms: u64, bytes_hex: &str) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "secret_response",
+        "v": 1,
+        "reference": "cred:payments:read:token",
+        "provider": "secretless-v1",
+        "account": "account-a",
+        "purpose": "payments-api",
+        "dest_host": "api.example.com",
+        "dest_port": 443,
+        "expiry_ms": expiry_ms,
+        "bytes_hex": bytes_hex,
+    })
+}
+
+fn encode_response(value: &serde_json::Value) -> Vec<u8> {
+    serde_json::to_vec(value).expect("response serializes")
+}
+
 fn response_frame(expiry_ms: u64) -> Vec<u8> {
-    let hex = hex_encode(CANARY_BYTES);
-    format!(
-        r#"{{"kind":"secret_response","v":1,"reference":"cred:payments:read:token","provider":"secretless-v1","account":"account-a","purpose":"payments-api","dest_host":"api.example.com","dest_port":443,"expiry_ms":{expiry_ms},"bytes_hex":"{hex}"}}"#
-    )
-    .into_bytes()
+    encode_response(&response_value(expiry_ms, &hex_encode(CANARY_BYTES)))
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -87,7 +102,16 @@ fn grant(
 
 fn deny_finalize(outcome: FinalizeOutcome) -> (sovereign::secrets::SecretAudit, SecretError) {
     match outcome {
-        FinalizeOutcome::Denied { audit, error } => (audit, error),
+        FinalizeOutcome::Denied { audit, error } => {
+            // A frame was already handed out to the provider at admission, so
+            // the audit must never claim the dispatch did not happen.
+            assert_eq!(
+                audit.outcome(),
+                sovereign::secrets::Outcome::ResponseRejected
+            );
+            assert_eq!(audit.decision(), Decision::Deny);
+            (audit, error)
+        }
         FinalizeOutcome::Granted { .. } => panic!("expected finalize denial"),
     }
 }
@@ -301,6 +325,26 @@ fn reference_provider_account_mismatch_denies() {
 }
 
 #[test]
+fn request_admits_mixed_case_destination_host() {
+    let mixed = SecretRequest::new(
+        "payments-api",
+        "cred:payments:read:token",
+        "secretless-v1",
+        "account-a",
+        "API.Example.COM",
+        443,
+    )
+    .expect("request");
+    let mut connector = SecretProvider::new(allocation());
+    let lease = admit(&mut connector, &mixed);
+    let parsed: serde_json::Value = serde_json::from_slice(lease.frame()).expect("frame parses");
+    assert_eq!(parsed["dest_host"], "api.example.com");
+    let (credential, _) = grant(connector.finalize_credential(lease, &response_frame(30_000)));
+    assert_eq!(credential.destination().host(), "api.example.com");
+    assert_eq!(connector.effects(), 1);
+}
+
+#[test]
 fn destination_mismatch_denies() {
     let wrong_host = SecretRequest::new(
         "payments-api",
@@ -400,85 +444,56 @@ fn response_garbage_and_unknown_fields_are_refused() {
 fn response_wrong_version_is_refused() {
     let mut connector = SecretProvider::new(allocation());
     let lease = admit(&mut connector, &request());
-    let frame = response_frame(30_000);
-    let frame = {
-        let text = String::from_utf8(frame).unwrap();
-        text.replace(r#""v":1"#, r#""v":2"#).into_bytes()
-    };
-    let (_, error) = deny_finalize(connector.finalize_credential(lease, &frame));
+    let mut value = response_value(30_000, &hex_encode(CANARY_BYTES));
+    value["v"] = serde_json::json!(2);
+    let (_, error) = deny_finalize(connector.finalize_credential(lease, &encode_response(&value)));
     assert_eq!(error, SecretError::UnsupportedVersion);
     assert_eq!(connector.effects(), 0);
 }
 
 #[test]
 fn response_mismatch_is_refused() {
-    // Wrong reference.
-    let mut connector = SecretProvider::new(allocation());
-    let lease = admit(&mut connector, &request());
-    let frame = response_frame(30_000);
-    let frame = String::from_utf8(frame)
-        .unwrap()
-        .replace("cred:payments:read:token", "cred:evil:read:token")
-        .into_bytes();
-    let (_, error) = deny_finalize(connector.finalize_credential(lease, &frame));
-    assert_eq!(error, SecretError::ReferenceMismatch);
-
-    // Wrong provider.
-    let mut connector = SecretProvider::new(allocation());
-    let lease = admit(&mut connector, &request());
-    let frame = response_frame(30_000);
-    let frame = String::from_utf8(frame)
-        .unwrap()
-        .replace("secretless-v1", "other-provider-v1")
-        .into_bytes();
-    let (_, error) = deny_finalize(connector.finalize_credential(lease, &frame));
-    assert_eq!(error, SecretError::ProviderMismatch);
-
-    // Wrong account.
-    let mut connector = SecretProvider::new(allocation());
-    let lease = admit(&mut connector, &request());
-    let frame = response_frame(30_000);
-    let frame = String::from_utf8(frame)
-        .unwrap()
-        .replace("account-a", "account-b")
-        .into_bytes();
-    let (_, error) = deny_finalize(connector.finalize_credential(lease, &frame));
-    assert_eq!(error, SecretError::AccountMismatch);
-
-    // Wrong purpose.
-    let mut connector = SecretProvider::new(allocation());
-    let lease = admit(&mut connector, &request());
-    let frame = response_frame(30_000);
-    let frame = String::from_utf8(frame)
-        .unwrap()
-        .replace("payments-api", "other-purpose")
-        .into_bytes();
-    let (_, error) = deny_finalize(connector.finalize_credential(lease, &frame));
-    assert_eq!(error, SecretError::PurposeMismatch);
-
-    // Wrong destination host.
-    let mut connector = SecretProvider::new(allocation());
-    let lease = admit(&mut connector, &request());
-    let frame = response_frame(30_000);
-    let frame = String::from_utf8(frame)
-        .unwrap()
-        .replace("api.example.com", "evil.example.com")
-        .into_bytes();
-    let (_, error) = deny_finalize(connector.finalize_credential(lease, &frame));
-    assert_eq!(error, SecretError::DestinationMismatch);
-
-    // Wrong destination port.
-    let mut connector = SecretProvider::new(allocation());
-    let lease = admit(&mut connector, &request());
-    let frame = response_frame(30_000);
-    let frame = String::from_utf8(frame)
-        .unwrap()
-        .replace("\"dest_port\":443", "\"dest_port\":8443")
-        .into_bytes();
-    let (_, error) = deny_finalize(connector.finalize_credential(lease, &frame));
-    assert_eq!(error, SecretError::DestinationMismatch);
-
-    assert_eq!(connector.effects(), 0);
+    for (field, wrong, expected) in [
+        (
+            "reference",
+            serde_json::json!("cred:evil:read:token"),
+            SecretError::ReferenceMismatch,
+        ),
+        (
+            "provider",
+            serde_json::json!("other-provider-v1"),
+            SecretError::ProviderMismatch,
+        ),
+        (
+            "account",
+            serde_json::json!("account-b"),
+            SecretError::AccountMismatch,
+        ),
+        (
+            "purpose",
+            serde_json::json!("other-purpose"),
+            SecretError::PurposeMismatch,
+        ),
+        (
+            "dest_host",
+            serde_json::json!("evil.example.com"),
+            SecretError::DestinationMismatch,
+        ),
+        (
+            "dest_port",
+            serde_json::json!(8443),
+            SecretError::DestinationMismatch,
+        ),
+    ] {
+        let mut connector = SecretProvider::new(allocation());
+        let lease = admit(&mut connector, &request());
+        let mut value = response_value(30_000, &hex_encode(CANARY_BYTES));
+        value[field] = wrong;
+        let (_, error) =
+            deny_finalize(connector.finalize_credential(lease, &encode_response(&value)));
+        assert_eq!(error, expected, "field {field}");
+        assert_eq!(connector.effects(), 0, "field {field}");
+    }
 }
 
 #[test]
@@ -505,38 +520,47 @@ fn response_expiry_bounds_are_enforced() {
 
 #[test]
 fn response_hex_and_size_bounds_are_enforced() {
-    // Odd-length hex.
-    let mut connector = SecretProvider::new(allocation());
-    let lease = admit(&mut connector, &request());
-    let frame = r#"{"kind":"secret_response","v":1,"reference":"cred:payments:read:token","provider":"secretless-v1","account":"account-a","purpose":"payments-api","dest_host":"api.example.com","dest_port":443,"expiry_ms":1000,"bytes_hex":"abc"}"#.to_string();
-    let (_, error) = deny_finalize(connector.finalize_credential(lease, frame.as_bytes()));
-    assert_eq!(error, SecretError::MalformedHex);
-
-    // Non-hex characters.
-    let mut connector = SecretProvider::new(allocation());
-    let lease = admit(&mut connector, &request());
-    let frame = r#"{"kind":"secret_response","v":1,"reference":"cred:payments:read:token","provider":"secretless-v1","account":"account-a","purpose":"payments-api","dest_host":"api.example.com","dest_port":443,"expiry_ms":1000,"bytes_hex":"zzzz"}"#.to_string();
-    let (_, error) = deny_finalize(connector.finalize_credential(lease, frame.as_bytes()));
-    assert_eq!(error, SecretError::MalformedHex);
+    for (label, bytes_hex) in [
+        ("odd-length hex", "abc"),
+        ("non-hex characters", "zzzz"),
+        ("zero-byte credential", ""),
+    ] {
+        let mut connector = SecretProvider::new(allocation());
+        let lease = admit(&mut connector, &request());
+        let frame = encode_response(&response_value(1000, bytes_hex));
+        let (_, error) = deny_finalize(connector.finalize_credential(lease, &frame));
+        assert_eq!(error, SecretError::MalformedHex, "{label}");
+    }
 
     // Hex decoding to more bytes than the approved bound.
     let mut connector = SecretProvider::new(allocation());
     let lease = admit(&mut connector, &request());
     let big_bytes = vec![b'x'; 4097];
-    let frame = format!(
-        r#"{{"kind":"secret_response","v":1,"reference":"cred:payments:read:token","provider":"secretless-v1","account":"account-a","purpose":"payments-api","dest_host":"api.example.com","dest_port":443,"expiry_ms":1000,"bytes_hex":"{}"}}"#,
-        hex_encode(&big_bytes)
-    );
-    let (_, error) = deny_finalize(connector.finalize_credential(lease, frame.as_bytes()));
+    let frame = encode_response(&response_value(1000, &hex_encode(&big_bytes)));
+    let (_, error) = deny_finalize(connector.finalize_credential(lease, &frame));
     assert_eq!(error, SecretError::OversizedBytes);
     assert_eq!(connector.effects(), 0);
 }
 
 #[test]
-fn grant_is_unique_per_lease() {
+fn finalize_consumes_lease_once_no_double_effect() {
     let mut connector = SecretProvider::new(allocation());
     let lease = admit(&mut connector, &request());
     let outcome = connector.finalize_credential(lease, &response_frame(30_000));
     assert!(matches!(outcome, FinalizeOutcome::Granted { .. }));
     assert_eq!(connector.effects(), 1);
+    // SecretLease is move-consumed by finalize_credential (not Clone) — a second
+    // finalize for the same admission is impossible at compile time.
+}
+
+#[test]
+fn each_successful_finalize_increments_effects_once() {
+    let mut connector = SecretProvider::new(allocation());
+    let lease_a = admit(&mut connector, &request());
+    let _ = grant(connector.finalize_credential(lease_a, &response_frame(30_000)));
+    assert_eq!(connector.effects(), 1);
+
+    let lease_b = admit(&mut connector, &request());
+    let _ = grant(connector.finalize_credential(lease_b, &response_frame(30_000)));
+    assert_eq!(connector.effects(), 2);
 }

@@ -82,12 +82,12 @@ state changes.
 Implementation done on `issue-28-host-side-secret-provider` branch (this
 session): `src/secrets.rs` (host-owned allocation, guest-declared request,
 strict wire frames, host-side `HostCredential` handle),
-`tests/issue_028.rs` (13 tests), no new dependencies (strict JSON reuses the
+`tests/issue_028.rs` (15 tests), no new dependencies (strict JSON reuses the
 pinned serde/serde_json), `docs/evidence/028.md` (counts, prerequisites, honest
-limits), NEXT.md → #28, justfile/verification.md wired (163/162 tests).
+limits), NEXT.md → #28, justfile/verification.md wired (165/164 tests).
 
 ## Outcome
 
-Pending closure: adversarial self-review done (13/13 harness tests green;
+Pending closure: adversarial self-review done (15/15 harness tests green;
 `just check`/`just deps` green). Fresh high/critical-risk review is required
 before closure.

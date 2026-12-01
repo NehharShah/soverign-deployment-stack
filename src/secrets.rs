@@ -150,13 +150,19 @@ pub enum DenyClass {
     OversizedBytes,
 }
 
-/// Whether an external effect occurred for this request.
+/// Whether an external effect occurred for this request. Sounds are scoped:
+/// `NoSideEffect` means the request never reached the provider; `Dispatched`
+/// means the frame was handed out; `Granted` means a credential was granted;
+/// `ResponseRejected` means the frame was handed out but the provider's
+/// response was refused (the dispatch already happened — no further effect).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Outcome {
     /// Denied before any provider activity: no side effect.
     NoSideEffect,
     /// The request frame was handed to the provider (exactly one send).
     Dispatched,
+    /// The request frame was handed out but the response was refused.
+    ResponseRejected,
     /// The credential was granted and credentialed: exactly one effect.
     Granted,
 }
@@ -192,6 +198,13 @@ impl ScopeRef {
 }
 
 /// The host-owned, approved allocation — the request's ground truth.
+///
+/// Created only through `new`, which replaces the untrusted values with
+/// validated ones — direct construction bypasses both checks:
+/// ```compile_fail
+/// use sovereign::secrets::SecretAllocation;
+/// let _ = SecretAllocation { purpose: Default::default(), reference: Default::default(), provider: Default::default(), account: Default::default(), destination: Default::default(), lifetime: std::time::Duration::from_secs(60) };
+/// ```
 #[derive(Clone, Debug)]
 pub struct SecretAllocation {
     purpose: ScopeRef,
@@ -288,6 +301,10 @@ impl SecretRequest {
         let account = account.as_ref().to_owned();
         let destination_host = destination_host.as_ref().to_owned();
         if !valid_request_shape(&purpose, &reference, &provider, &account, &destination_host) {
+            return Err(SecretError::InvalidRequest);
+        }
+        // Same charset discipline as the allocation's CredentialRef.
+        if CredentialRef::new(reference.as_str()).is_err() {
             return Err(SecretError::InvalidRequest);
         }
         Ok(Self {
@@ -435,6 +452,9 @@ impl SecretLease {
 
 /// The host-side credential returned by the provider. The reference, provider,
 /// account and purpose are already vetted; the bytes never leave this handle.
+/// A `Clone` copy duplicates credential bytes in memory — treat this handle as
+/// single-consumer (dispatch reads it once and drops it) when the transport
+/// wiring lands.
 #[derive(Clone)]
 pub struct HostCredential {
     bytes: Vec<u8>,
@@ -564,6 +584,12 @@ pub enum FinalizeOutcome {
 /// The host-side secret-provider boundary. One instance owns one approved
 /// allocation and a simulated effects counter (test seam — no live provider
 /// here).
+///
+/// Created only through `new` — direct construction is impossible:
+/// ```compile_fail
+/// use sovereign::secrets::SecretProvider;
+/// let _ = SecretProvider { allocation: sovereign::secrets::SecretAllocation::new("p", sovereign::connector::CredentialRef::new("cred:x").unwrap(), "provider", "account", sovereign::connector::Endpoint::new("api.example.com", 443).unwrap(), std::time::Duration::from_secs(60)).unwrap(), effects: 0 };
+/// ```
 #[derive(Debug)]
 pub struct SecretProvider {
     allocation: SecretAllocation,
@@ -600,9 +626,13 @@ impl SecretProvider {
         if request.purpose() != self.allocation.purpose().as_str() {
             return deny(SecretError::PurposeMismatch);
         }
-        if Endpoint::new(request.destination_host(), request.destination_port()).is_err()
-            || request.destination_host() != self.allocation.destination().host()
-            || request.destination_port() != self.allocation.destination().port()
+        let guest_destination =
+            match Endpoint::new(request.destination_host(), request.destination_port()) {
+                Ok(endpoint) => endpoint,
+                Err(_) => return deny(SecretError::DestinationMismatch),
+            };
+        if guest_destination.host() != self.allocation.destination().host()
+            || guest_destination.port() != self.allocation.destination().port()
         {
             return deny(SecretError::DestinationMismatch);
         }
@@ -629,13 +659,19 @@ impl SecretProvider {
 
     /// Phase 2: validate the provider's response frame. A valid allow returns
     /// the host-side credential; any other outcome denies with no effect.
+    /// The response was never trusted — the dispatch already happened, so the
+    /// audit is `ResponseRejected`, never `NoSideEffect`.
     pub fn finalize_credential(
         &mut self,
         _lease: SecretLease,
         response_frame: &[u8],
     ) -> FinalizeOutcome {
         let deny = |error: SecretError| FinalizeOutcome::Denied {
-            audit: self.audit(Decision::Deny, error.denial_class(), Outcome::NoSideEffect),
+            audit: self.audit(
+                Decision::Deny,
+                error.denial_class(),
+                Outcome::ResponseRejected,
+            ),
             error,
         };
 
@@ -686,10 +722,17 @@ impl SecretProvider {
             return deny(SecretError::OversizedBytes);
         }
 
+        // The allocation destination is valid by construction; the response
+        // fields were validated to match it above — but never panic on this
+        // path. Any malformed rebuild is refused as DestinationMismatch.
+        let destination = match Endpoint::new(response.dest_host.as_str(), response.dest_port) {
+            Ok(destination) => destination,
+            Err(_) => {
+                return deny(SecretError::DestinationMismatch);
+            }
+        };
         self.effects += 1;
         let now = Instant::now();
-        let destination = Endpoint::new(response.dest_host.as_str(), response.dest_port)
-            .expect("the allocation destination is valid");
         let credential = HostCredential {
             bytes,
             purpose: response.purpose,
