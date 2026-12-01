@@ -9,6 +9,7 @@
 pub mod authority;
 pub mod compile;
 pub mod connector;
+pub mod decider;
 pub mod enforcement;
 pub mod evidence;
 pub mod grant;

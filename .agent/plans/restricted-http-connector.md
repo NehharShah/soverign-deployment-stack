@@ -13,11 +13,11 @@ separation). Attack matrix AT-006 (HTTP parser/DNS deputy) and AT-018
 ## Context
 
 Dependencies #19–#25 closed (PR #111/#112 merged to `origin/main` `92ac5f3`).
-#25 (`src/enforcement.rs`) established the identity-first dispatch seam; this
+Issue #25 (`src/enforcement.rs`) established the identity-first dispatch seam; this
 issue adds the network-boundary semantic enforcer that the host transport
 (`crates/transport`) will call later. The guest remains untrusted end to end.
 No KVM prerequisite for the acceptance harness: host-only Rust, mirroring the
-#25/#24 pattern, with effects as a counter, not DNS/TCP/TLS I/O.
+Issues #25/#24 pattern, with effects as a counter, not DNS/TCP/TLS I/O.
 
 ## Decisions
 
