@@ -16,3 +16,4 @@ pub mod grant;
 pub mod graph;
 pub mod identity;
 pub mod manifest;
+pub mod secrets;
