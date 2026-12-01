@@ -223,6 +223,30 @@ impl CredentialRef {
 /// traversal path starting with `/`. Dot segments, double slashes, trailing
 /// slashes, query strings, fragments, percent-encoding, control bytes and
 /// absolute-form references are all refused.
+/// Structural shape shared by construction and admission — one rule, one place
+/// (a guest-declared attempt can never drift between the two paths).
+fn attempt_shape_error(
+    method: &str,
+    target: &str,
+    host: &str,
+    sni: &str,
+    header_count: usize,
+) -> Option<ConnectorError> {
+    if method.is_empty()
+        || method.len() > MAX_METHOD_BYTES
+        || target.is_empty()
+        || target.len() > MAX_PATH_BYTES
+        || host.is_empty()
+        || host.len() > MAX_HOSTNAME_BYTES
+        || sni.is_empty()
+        || sni.len() > MAX_HOSTNAME_BYTES
+        || header_count > MAX_HEADERS
+    {
+        return Some(ConnectorError::InvalidAttempt);
+    }
+    None
+}
+
 fn is_valid_path(path: &str) -> bool {
     if path.is_empty() || path.len() > MAX_PATH_BYTES {
         return false;
@@ -451,20 +475,8 @@ impl HttpAttempt {
         let target = target.as_ref().to_owned();
         let host = host.as_ref().to_owned();
         let sni = sni.as_ref().to_owned();
-        if method.is_empty() || method.len() > MAX_METHOD_BYTES {
-            return Err(ConnectorError::InvalidAttempt);
-        }
-        if target.is_empty() || target.len() > MAX_PATH_BYTES {
-            return Err(ConnectorError::InvalidAttempt);
-        }
-        if host.is_empty() || host.len() > MAX_HOSTNAME_BYTES {
-            return Err(ConnectorError::InvalidAttempt);
-        }
-        if sni.is_empty() || sni.len() > MAX_HOSTNAME_BYTES {
-            return Err(ConnectorError::InvalidAttempt);
-        }
-        if headers.len() > MAX_HEADERS {
-            return Err(ConnectorError::InvalidAttempt);
+        if let Some(error) = attempt_shape_error(&method, &target, &host, &sni, headers.len()) {
+            return Err(error);
         }
         Ok(Self {
             method,
@@ -801,8 +813,10 @@ fn valid_header_name(name: &str) -> bool {
 
 /// Validate the hostile upstream response against the spec contract. Returns
 /// `Ok(())` only when the response is a canonical, unambiguous HTTP/1.1
-/// response carrying exactly the approved status, content-length, content-type
-/// contract, no redirect escape and no ambiguous framing.
+/// response carrying exactly the approved status, a required single
+/// content-length and matching body, no redirect escape and no ambiguous
+/// framing. Content-type is optional — if present it must be single and its
+/// media type allowlisted; parameters are never interpreted.
 fn validate_response(response_bytes: &[u8], spec: &ConnectorSpec) -> Result<(), ConnectorError> {
     let mut headers_buf = [httparse::EMPTY_HEADER; 16];
     let mut response = httparse::Response::new(&mut headers_buf);
@@ -896,7 +910,12 @@ fn validate_response(response_bytes: &[u8], spec: &ConnectorSpec) -> Result<(), 
     }
     let content_length = content_length.ok_or(ConnectorError::InvalidResponse)?;
 
-    // Content-type, if present, must be single and from a strict allowlist.
+    // Content-type, if present, must be single and its media type (everything
+    // before the first ';', trimmed) must be from a strict allowlist. Parameters
+    // (e.g. `charset=utf-8`) are never interpreted, forwarded or normalized —
+    // only the media type is checked, so `application/json; charset=utf-8` is
+    // admitted, and `text/html; charset=utf-8` is refused (wrong media type).
+    // Absent Content-Type is allowed; nothing is rewritten.
     if has_content_type {
         let mut value_found = None;
         for header in response.headers.iter() {
@@ -908,9 +927,10 @@ fn validate_response(response_bytes: &[u8], spec: &ConnectorSpec) -> Result<(), 
             }
         }
         let value = value_found.ok_or(ConnectorError::InvalidResponse)?;
+        let media_type = value.split(';').next().unwrap_or("").trim();
         if !RESPONSE_CONTENT_TYPES
             .iter()
-            .any(|allowed| value.eq_ignore_ascii_case(allowed))
+            .any(|allowed| media_type.eq_ignore_ascii_case(allowed))
         {
             return Err(ConnectorError::UnsupportedResponseHeaders);
         }
@@ -1005,18 +1025,15 @@ impl RestrictedConnector {
             error,
         };
 
-        // Structural validity (revalidated).
-        if attempt.method.is_empty()
-            || attempt.method.len() > MAX_METHOD_BYTES
-            || attempt.target.is_empty()
-            || attempt.target.len() > MAX_PATH_BYTES
-            || attempt.host.is_empty()
-            || attempt.host.len() > MAX_HOSTNAME_BYTES
-            || attempt.sni.is_empty()
-            || attempt.sni.len() > MAX_HOSTNAME_BYTES
-            || attempt.headers.len() > MAX_HEADERS
-        {
-            return deny(ConnectorError::InvalidAttempt);
+        // Structural validity (revalidated through the same helper).
+        if let Some(error) = attempt_shape_error(
+            &attempt.method,
+            &attempt.target,
+            &attempt.host,
+            &attempt.sni,
+            attempt.headers.len(),
+        ) {
+            return deny(error);
         }
 
         // Scheme: only TLS is admitted.
@@ -1025,7 +1042,7 @@ impl RestrictedConnector {
         }
 
         // CONNECT tunnels are never admitted.
-        if attempt.method == "CONNECT" {
+        if attempt.method.eq_ignore_ascii_case("CONNECT") {
             return deny(ConnectorError::ConnectTunnelRejected);
         }
 
@@ -1111,6 +1128,11 @@ impl RestrictedConnector {
     /// The external effect was already initiated at admission; rejection
     /// records the violation but adds no new effect.
     pub fn complete(&mut self, lease: Lease, response_bytes: &[u8]) -> CompletionOutcome {
+        // The lease is consumed by value: a second completion cannot happen in
+        // safe code. A zero slot would mean an invariant violation — make it
+        // loud (debug) instead of saturating silently. An opaque lease id is
+        // deferred to #048 wiring; leaked leases still fail closed.
+        debug_assert!(self.in_flight > 0, "completion must own an in-flight slot");
         self.in_flight = self.in_flight.saturating_sub(1);
         let now = Instant::now();
 

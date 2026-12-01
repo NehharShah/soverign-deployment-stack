@@ -832,13 +832,11 @@ fn redirect_escape_is_rejected() {
     let lease = admit(&mut connector, &attempt(&spec));
     let response = b"HTTP/1.1 300 Multiple Choices\r\nContent-Length: 0\r\n\r\n";
     let outcome = complete(&mut connector, lease, response);
-    assert!(
-        matches!(
-            outcome,
-            sovereign::connector::CompletionOutcome::Rejected { .. }
-        ),
-        "expected redirect denial, got {outcome:?}"
-    );
+    let (_, error) = match outcome {
+        sovereign::connector::CompletionOutcome::Rejected { error, .. } => ("redirect", error),
+        other => panic!("expected rejection, got {other:?}"),
+    };
+    assert_eq!(error, ConnectorError::RedirectEscape);
     assert!(connector.in_flight() == 0);
 }
 
@@ -1019,6 +1017,69 @@ fn response_missing_content_length_is_rejected() {
         other => panic!("expected rejection, got {other:?}"),
     };
     assert_eq!(error, ConnectorError::InvalidResponse);
+}
+
+#[test]
+fn response_content_type_parameters_are_allowed_as_long_as_media_type_matches() {
+    let spec = default_spec();
+    let mut connector = RestrictedConnector::new(spec.clone());
+    let lease = admit(&mut connector, &attempt(&spec));
+    let body = b"payload-body";
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    let mut resp = response;
+    resp.extend_from_slice(body);
+    let outcome = complete(&mut connector, lease, &resp);
+    assert!(
+        matches!(
+            outcome,
+            sovereign::connector::CompletionOutcome::Completed { .. }
+        ),
+        "expected completion, got {outcome:?}"
+    );
+}
+
+#[test]
+fn response_content_type_unknown_media_type_is_rejected_even_with_parameters() {
+    let spec = default_spec();
+    let mut connector = RestrictedConnector::new(spec.clone());
+    let lease = admit(&mut connector, &attempt(&spec));
+    let body = b"payload-body";
+    let mut response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(body);
+    let outcome = complete(&mut connector, lease, &response);
+    let (_, error) = match outcome {
+        sovereign::connector::CompletionOutcome::Rejected { error, .. } => ("type", error),
+        other => panic!("expected rejection, got {other:?}"),
+    };
+    assert_eq!(error, ConnectorError::UnsupportedResponseHeaders);
+}
+
+#[test]
+fn response_content_type_empty_media_type_is_rejected() {
+    let spec = default_spec();
+    let mut connector = RestrictedConnector::new(spec.clone());
+    let lease = admit(&mut connector, &attempt(&spec));
+    let body = b"payload-body";
+    let mut response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: ; charset=utf-8\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(body);
+    let outcome = complete(&mut connector, lease, &response);
+    let (_, error) = match outcome {
+        sovereign::connector::CompletionOutcome::Rejected { error, .. } => ("type", error),
+        other => panic!("expected rejection, got {other:?}"),
+    };
+    assert_eq!(error, ConnectorError::UnsupportedResponseHeaders);
 }
 
 #[test]

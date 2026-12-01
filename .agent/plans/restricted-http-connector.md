@@ -50,10 +50,11 @@ No KVM prerequisite for the acceptance harness: host-only Rust, mirroring the
 - Response validation (at completion, after the simulated upstream exchange):
   exact status match against the spec-approved status, HTTP/1.1 only, strict
   single content-length that matches actual bytes and fits the bound, no
-  duplicates, single allowlisted content-type, no transfer-encoding/upgrade/
-  connection, no trailing bytes, no Location header or 3xx status (redirect
-  escape class). Response bytes are never trusted; anything that disagrees
-  with the spec contract denies.
+  duplicates, optional single content-type whose media type (token before `;`,
+  trimmed, case-insensitive) is allowlisted — parameters are never
+  interpreted — no transfer-encoding/upgrade/connection, no trailing bytes, no
+  Location header or 3xx status (redirect escape class). Response bytes are
+  never trusted; anything that disagrees with the spec contract denies.
 - Concurrency: an in-flight lease counter on the connector; admission at the
   bound denies. Leases are consumed by completion; a `complete` after the
   deadline rejects with a timeout class (fail closed).
@@ -112,7 +113,7 @@ deny; no persistent state changes.
 
 Implementation done on `issue-26-restricted-http-connector` branch (this
 session): `src/connector.rs` (restricted connector, two-phase admit/complete),
-`tests/issue_026.rs` (31 tests), Cargo.toml/lock (httparse pin),
+`tests/issue_026.rs` (34 tests), Cargo.toml/lock (httparse pin),
 `docs/evidence/026.md` (counts, prerequisites, honest limits), NEXT.md → #26.
 `just check` / `just deps` green locally.
 
