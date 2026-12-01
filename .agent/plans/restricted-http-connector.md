@@ -119,6 +119,14 @@ session): `src/connector.rs` (restricted connector, two-phase admit/complete),
 
 ## Outcome
 
-Pending closure: adversarial self-review done (diff inspected; two findings
-fixed: `Lease: Clone` removed to prevent double-completion, trailing-bytes
-test added). Fresh high/critical-risk review is required before closure.
+Pending closure: PR #115 review findings addressed on this branch (justfile
+test-integration gains `--test issue_026`, verification.md 134/133, content-type
+rule — media type only, parameters never interpreted — shared shape helper
+for constructor/admission, case-insensitive CONNECT refusal, debug-asserted
+in-flight decrement, 300-subcase exact-error assertion, content-type parameter
+tests; 34/34 harness tests green; evidence doc updated). Adversarial self-review
+done (two findings fixed: `Lease: Clone` removed to prevent double-completion,
+trailing-bytes test added). Fresh high/critical-risk review is required before
+closure. CI note: three consecutive runs fail in ~2s on all required jobs with
+no runner assigned (infra; no steps, no logs) — not a test failure; local
+gates are green.
