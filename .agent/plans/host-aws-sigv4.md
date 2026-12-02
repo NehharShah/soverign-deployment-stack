@@ -14,7 +14,7 @@ INV-001/003/005/010/012/013/014; ADR-0001 (composition), ADR-0004.
 Dependencies #28 and #31 closed. The adapter composes the established
 connector patterns: `ConnectorSpec` (approved capability: host/method/path/
 resource), capability-bound `Lease` (the admit-time digest binding from
-#30), host-only outputs (immutable dispatch-ready structures). Guest-supplied
+`#30`), host-only outputs (immutable dispatch-ready structures). Guest-supplied
 attempt dimensions are re-validated against the plan exactly as the #30
 injection gate does. Host-only Rust; no KVM, no network to AWS, no live
 federation.
