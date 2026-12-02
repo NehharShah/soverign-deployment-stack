@@ -23,6 +23,7 @@ pub mod identity;
 pub mod injection;
 pub mod jsonreport;
 pub mod manifest;
+pub mod oci;
 pub mod pgbridge;
 pub mod pgreport;
 pub mod pgrole;
