@@ -41,6 +41,7 @@ test-kvm:
     unshare --net python3 tests/kvm/issue_016.py
     python3 tests/kvm/issue_017.py
     unshare --net python3 tests/kvm/issue_018.py
+    python3 tests/kvm/issue_044.py
 
 prepare-kvm:
     python3 scripts/kvm/prepare.py
@@ -59,6 +60,7 @@ test-kvm-harness:
 
 test-security:
     unshare --net python3 tests/kvm/issue_018.py
+    python3 tests/kvm/issue_044.py
 
 check:
     ./scripts/check.sh
