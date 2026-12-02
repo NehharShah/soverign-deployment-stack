@@ -18,6 +18,7 @@ pub mod grant;
 pub mod graph;
 pub mod identity;
 pub mod injection;
+pub mod jsonreport;
 pub mod manifest;
 pub mod pgbridge;
 pub mod pgreport;
