@@ -6,6 +6,7 @@ const HELP: &str = "Sovereign bootstrap CLI
 
 Usage: sovereign [--help | --version]
        sovereign init <metadata-file>
+       sovereign dev
 
 init detects supported app metadata (package.json) and prints a reviewable
 candidate policy document to stdout. It writes no file: the candidate is
@@ -19,6 +20,7 @@ enum Command {
     Help,
     Version,
     Init { metadata: OsString },
+    Dev,
 }
 
 fn parse(args: &[OsString]) -> Result<Command, &'static str> {
@@ -29,6 +31,7 @@ fn parse(args: &[OsString]) -> Result<Command, &'static str> {
         [verb, metadata] if verb == "init" && !metadata.is_empty() => Ok(Command::Init {
             metadata: metadata.clone(),
         }),
+        [verb] if verb == "dev" => Ok(Command::Dev),
         _ => Err(
             "unsupported command or arguments; this bootstrap provides --help, --version and init <metadata-file>",
         ),
@@ -89,11 +92,36 @@ fn run_init(metadata: &OsString) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Print the DEGRADED dev-isolation record: the explicit local adapter
+/// run record with the concrete production differences. `sovereign dev`
+/// never claims production equivalence, and there is no flag that could
+/// feed it a production failure as a rescue path (the library's
+/// `FallbackDenied` gate is only reachable through the API surface that
+/// future runtime wiring will call — this CLI creates the explicit
+/// request only).
+fn run_dev() -> ExitCode {
+    match sovereign::devprofile::LocalDevIsolation::activate(
+        sovereign::devprofile::DevRequest::explicit(),
+        false,
+        Vec::new(),
+    ) {
+        Ok(profile) => {
+            println!("{}", profile.run_record());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("dev: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     match parse(&env::args_os().skip(1).collect::<Vec<_>>()) {
         Ok(Command::Help) => println!("{HELP}"),
         Ok(Command::Version) => println!("sovereign {}", env!("CARGO_PKG_VERSION")),
         Ok(Command::Init { metadata }) => return run_init(&metadata),
+        Ok(Command::Dev) => return run_dev(),
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::from(2);

@@ -31,7 +31,9 @@ fn version_matches_package_metadata() {
 
 #[test]
 fn product_commands_fail_without_success_output() {
-    for command in ["deploy", "prove", "dev", "build"] {
+    // `dev` was promoted to a real DEGRADED command by issue #56; the
+    // rest remain unimplemented.
+    for command in ["deploy", "prove", "build"] {
         let output = Command::new(env!("CARGO_BIN_EXE_sovereign"))
             .arg(command)
             .output()
