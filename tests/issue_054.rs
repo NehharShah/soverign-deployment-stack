@@ -84,8 +84,8 @@ fn bind_launch_budget_exactly_once() {
     ledger2
         .bind(&registry2, grant_id2, &verified(), &verified(), &scope())
         .expect("binding");
-    let fabricated = VerificationScope::bind([("cosign-policy", "passed-never-ran")])
-        .expect("scope shape");
+    let fabricated =
+        VerificationScope::bind([("cosign-policy", "passed-never-ran")]).expect("scope shape");
     assert_eq!(
         ledger2.launch(&mut registry2, grant_id2, &verified(), &fabricated),
         Err(BindingError::InvalidScope)
