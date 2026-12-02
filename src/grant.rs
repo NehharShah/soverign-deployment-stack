@@ -280,7 +280,6 @@ pub struct OperationToken(String);
 ///     let _ = token;
 /// }
 /// ```
-
 impl OperationToken {
     /// 1..=64 printable-ASCII bytes, never repaired.
     pub fn new(value: impl AsRef<str>) -> Result<Self, GrantError> {
@@ -580,6 +579,7 @@ impl GrantRegistry {
     /// remaining budget (spent + reserved + amount must fit) and fails
     /// closed on exhaustion or on any stale/revoked/foreign-node
     /// presentation (V0 cross-node reuse denies here, as everywhere).
+    #[allow(clippy::too_many_arguments)]
     pub fn reserve(
         &mut self,
         grant_id: u64,
@@ -616,11 +616,14 @@ impl GrantRegistry {
         if amount > headroom {
             return Err(GrantError::BudgetExhausted);
         }
-        leases.insert(token.clone(), Lease {
-            amount,
-            expires: now.saturating_add(lease_ttl),
-            settled: false,
-        });
+        leases.insert(
+            token.clone(),
+            Lease {
+                amount,
+                expires: now.saturating_add(lease_ttl),
+                settled: false,
+            },
+        );
         let grant = self.grants.get_mut(&grant_id).expect("checked above");
         grant.reserved += amount;
         Ok(SpendOutcome::Reserved)
@@ -665,11 +668,9 @@ impl GrantRegistry {
         if now > lease.expires {
             // Release the expired slot here if the sweeper has not yet
             // run; either way the late commit fails closed.
-            if let Some(leases) = self.leases.get_mut(&grant_id) {
-                if leases.remove(token).is_some() {
-                    let grant = self.grants.get_mut(&grant_id).expect("checked above");
-                    grant.reserved = grant.reserved.saturating_sub(lease.amount);
-                }
+            if let Some(removed) = self.leases.get_mut(&grant_id).and_then(|leases| leases.remove(token)) {
+                let grant = self.grants.get_mut(&grant_id).expect("checked above");
+                grant.reserved = grant.reserved.saturating_sub(removed.amount);
             }
             // The late token must never settle; it is remembered as
             // settled-but-refused so a further replay cannot retry into a

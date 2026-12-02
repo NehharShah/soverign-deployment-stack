@@ -5,7 +5,9 @@
 //! counted without double-counting, and stale-epoch / revoked /
 //! cross-node (V0) presentations denied.
 
-use sovereign::grant::{DeploymentGrant, GrantError, GrantRegistry, GrantRequest, OperationToken, SpendOutcome};
+use sovereign::grant::{
+    DeploymentGrant, GrantError, GrantRegistry, GrantRequest, OperationToken, SpendOutcome,
+};
 
 const ARTIFACT: &str = "artifact-sha256";
 const POLICY: &str = "policy-sha256";
@@ -18,7 +20,7 @@ const NODE: &str = "node-1";
 fn request(principal: &str, budget: u64) -> GrantRequest {
     GrantRequest::new(
         principal, ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
-        2,    // replica ceiling
+        2,      // replica ceiling
         budget, // durable budget total
     )
     .expect("valid request")
@@ -72,15 +74,28 @@ fn concurrent_reservations_share_the_budget_and_exhaustion_fails_closed() {
     let epoch = registry.grant(grant_id).unwrap().epoch();
     for index in 0..3 {
         let outcome = registry.reserve(
-            grant_id, epoch, NODE, &token(&format!("op-{index}")), 10, 0, 50);
+            grant_id,
+            epoch,
+            NODE,
+            &token(&format!("op-{index}")),
+            10,
+            0,
+            50,
+        );
         assert_eq!(outcome, Ok(SpendOutcome::Reserved), "for op-{index}");
     }
     // 30 of 30 reserved: the next admission must fail closed.
     let overflow = registry.reserve(grant_id, epoch, NODE, &token("op-overflow"), 1, 0, 50);
     assert_eq!(overflow, Err(GrantError::BudgetExhausted));
     // Committing two keeps the third reserved; nothing is lost.
-    assert_eq!(registry.commit(grant_id, epoch, &token("op-0"), 1), Ok(SpendOutcome::Committed));
-    assert_eq!(registry.commit(grant_id, epoch, &token("op-1"), 1), Ok(SpendOutcome::Committed));
+    assert_eq!(
+        registry.commit(grant_id, epoch, &token("op-0"), 1),
+        Ok(SpendOutcome::Committed)
+    );
+    assert_eq!(
+        registry.commit(grant_id, epoch, &token("op-1"), 1),
+        Ok(SpendOutcome::Committed)
+    );
     let grant = registry.grant(grant_id).unwrap();
     assert_eq!((grant.budget_reserved(), grant.budget_spent()), (10, 20));
 }
@@ -198,9 +213,19 @@ fn replacement_and_restart_never_reset_the_durable_ledger() {
     let (mut registry, grant_id) = registry_with(100);
     let epoch = registry.grant(grant_id).unwrap().epoch();
     // Bind, commit, and replace the instance: accounting carries over.
-    registry.admit_instance(
-        grant_id, "workload-a", ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
-    ).expect("admit");
+    registry
+        .admit_instance(
+            grant_id,
+            "workload-a",
+            ARTIFACT,
+            POLICY,
+            SCHEMA,
+            ADAPTER,
+            ACCOUNT,
+            CREDENTIAL,
+            NODE,
+        )
+        .expect("admit");
     assert_eq!(
         registry.reserve(grant_id, epoch, NODE, &token("spend-1"), 10, 0, 50),
         Ok(SpendOutcome::Reserved)
@@ -209,11 +234,29 @@ fn replacement_and_restart_never_reset_the_durable_ledger() {
         registry.commit(grant_id, epoch, &token("spend-1"), 1),
         Ok(SpendOutcome::Committed)
     );
-    let replaced = registry.replace_binding(
-        grant_id, "workload-a", ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
-    ).expect("replace binding");
-    assert_eq!(replaced.budget_spent(), 10, "replacement never resets counters");
-    assert_eq!(replaced.epoch(), epoch, "replacement never rotates the epoch");
+    let replaced = registry
+        .replace_binding(
+            grant_id,
+            "workload-a",
+            ARTIFACT,
+            POLICY,
+            SCHEMA,
+            ADAPTER,
+            ACCOUNT,
+            CREDENTIAL,
+            NODE,
+        )
+        .expect("replace binding");
+    assert_eq!(
+        replaced.budget_spent(),
+        10,
+        "replacement never resets counters"
+    );
+    assert_eq!(
+        replaced.epoch(),
+        epoch,
+        "replacement never rotates the epoch"
+    );
     // There is no reset path: further spend continues the same ledger.
     assert_eq!(
         registry.commit(grant_id, epoch, &token("spend-1"), 2),
@@ -232,8 +275,11 @@ fn replacement_and_restart_never_reset_the_durable_ledger() {
     // a fresh budget: the durable ledger is the registry's, and presenting
     // anything else than the current epoch fails closed.
     let after_durable_spend = registry.spend(grant_id, epoch, 1).expect("durable spend");
-    assert_eq!(after_durable_spend.budget_spent(), 16,
-        "durable spend continues under the current epoch");
+    assert_eq!(
+        after_durable_spend.budget_spent(),
+        16,
+        "durable spend continues under the current epoch"
+    );
     // Epoch 0 is refused (revoked-or-unissued presentations of the
     // zero marker are stale and never admitted).
     assert_eq!(
