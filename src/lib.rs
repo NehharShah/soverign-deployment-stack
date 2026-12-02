@@ -18,5 +18,6 @@ pub mod graph;
 pub mod identity;
 pub mod injection;
 pub mod manifest;
+pub mod s3;
 pub mod secrets;
 pub mod vault;
