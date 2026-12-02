@@ -525,10 +525,30 @@ impl HttpAttempt {
 
 /// Lease for one admitted attempt. Consumed by `complete` (or leaked, pinning
 /// the in-flight slot — fail closed). The harness cannot reuse it twice:
-/// completion takes ownership.
+/// completion takes ownership. The lease binds the admitted capability's
+/// spec digest so downstream consumers (credential injection) can verify
+/// the authorization actually belongs to their approved capability.
 #[derive(Debug)]
 pub struct Lease {
     deadline: Instant,
+    /// The spec digest of the capability this lease admits; opaque to
+    /// holders, compared byte-for-byte by the injection gate.
+    capability: String,
+}
+
+impl Lease {
+    /// Whether the admitted authorization window has passed. Downstream
+    /// consumers of a granted lease (credential injection) fail closed on an
+    /// expired lease rather than extending the authority.
+    pub fn expired(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+
+    /// The spec digest of the admitted capability. Host-side only; compared
+    /// (never logged) by downstream authorization consumers.
+    pub fn capability(&self) -> &str {
+        &self.capability
+    }
 }
 
 /// Dispatch outcome after the attempt has been validated and queued for send.
@@ -779,7 +799,7 @@ impl std::fmt::Display for ConnectorError {
 
 impl std::error::Error for ConnectorError {}
 
-fn valid_header_value(value: &str) -> bool {
+pub(crate) fn valid_header_value(value: &str) -> bool {
     if value.is_empty() || value.len() > MAX_HEADER_VALUE_BYTES {
         return false;
     }
@@ -793,7 +813,7 @@ fn valid_header_value(value: &str) -> bool {
     true
 }
 
-fn valid_header_name(name: &str) -> bool {
+pub(crate) fn valid_header_name(name: &str) -> bool {
     if name.is_empty() || name.len() > MAX_HEADER_NAME_BYTES {
         return false;
     }
@@ -1110,11 +1130,14 @@ impl RestrictedConnector {
             return deny(ConnectorError::ConcurrencyExceeded);
         }
 
-        // Admit.
+        // Admit. The lease binds exactly this capability's approved
+        // semantics (the spec digest) — an authorization minted for one
+        // capability can never be verified against another.
         self.in_flight += 1;
         self.effects += 1;
         let lease = Lease {
             deadline: Instant::now() + self.spec.timeout,
+            capability: self.spec.digest(),
         };
         let audit = self.audit(
             ConnectorOutcome::Dispatched,
