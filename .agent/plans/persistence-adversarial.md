@@ -59,10 +59,12 @@ fixtures are untouched.
 
 ## Progress
 
-Implemented on `issue-47-persistence-adversarial` (this session):
+Implemented on `issue-47-persistence-adversarial` (this session): fresh-review fixes applied (probe bounds, re-stage ordering, trace-validation set, pre-phase)
 harness + wiring + evidence.
 
 ## Outcome
 
-Harness DECLARED/UNKNOWN pending its KVM-host execution (CI job).
-Fresh critical review required before merge.
+Fresh review complete: four CRITICALs (probe bound, re-stage ordering,
+trace-validation pairing) and all lower findings resolved. Harness
+DECLARED/UNKNOWN pending its KVM-host execution (CI job). Ready for
+merge at the verified head SHA.

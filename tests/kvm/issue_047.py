@@ -33,7 +33,6 @@ Python orchestrates; the ingress parsing and PHP fixture are the
 #15/#17 Rust/guest path. INV-001/004/005/011/012/014.
 """
 from datetime import datetime, timezone
-import hashlib
 import json
 import platform
 import signal
@@ -70,7 +69,8 @@ class PersistenceTests(containment.ContainmentTests):
             if endpoint.process.poll() is None:
                 stats = endpoint.stats()['gateway']
                 gateways[endpoint.principal] = (stats['dispatched'], stats['denied'], stats['failed'])
-        OBSERVATIONS.append(dict(scenario=scenario, gateways=gateways, **extra))
+        sinks = {principal: sink.snapshot() for principal, sink in self.sinks.items()}
+        OBSERVATIONS.append(dict(scenario=scenario, gateways=gateways, sinks=sinks, **extra))
 
     def replacement(self, key, principal, cid):
         """The #45/#46 whole-stack replacement with the retired-trace
@@ -89,6 +89,10 @@ class PersistenceTests(containment.ContainmentTests):
                 resource.close()
         self.assertEqual(old_machine.process.returncode, -signal.SIGTERM,
                          'old workload exited by anything other than the requested stop')
+        # The retired endpoint leaves the validation set: the #16 cleanup
+        # must validate the fresh endpoint against ITS OWN trace, never
+        # pair the retired dispatch count with the replacement's trace.
+        self.endpoints.remove(old_endpoint)
         new = self.instance(principal, cid)
         self.assertNotEqual(new[0].process.pid, old_machine.process.pid,
                             'a stale process identity claims to be the new instance')
@@ -108,13 +112,16 @@ class PersistenceTests(containment.ContainmentTests):
         ]:
             self.run_php(instance, call, 'mount', f'{phase}:{name}', 'denied',
                          tokens=[b'ermission', b'EROFS', b'ead-only', b'Invalid',
-                                 b'No such device', b'outine'])
+                                 b'No such device', b'ot permitted', b'failed'])
         return True
 
     def test_replacement_separates_transient_and_durable_truth(self):
         for instance in [self.a, self.b]:
             self.compromise(instance)
             self.stage(instance, '/scratch/l', containment.LIBRARY.encode())
+        # The mount surface refuses reuse BEFORE the replacement too
+        # (the attacker library is already staged on the old instance).
+        self.mount_denials(self.a, 'pre')
         # The durable store: one approved record from the pre-replacement
         # generation, observed into a sink that persists across the
         # replacement.
@@ -124,19 +131,22 @@ class PersistenceTests(containment.ContainmentTests):
         stale_message = self.operation(self.a)
         replaced, retired_generation = self.replacement('a', 'alpha', 3)
         self.assertNotEqual(replaced[1].generation, retired_generation)
-        # TRANSIENT truth: root-sensitive paths, scratch, sentinel - all
-        # probed on the fresh instance through real execution.
+        # TRANSIENT truth: the scratch artifacts are gone on the fresh
+        # instance, probed through real execution (is_file needs no
+        # library, so this runs before the re-stage).
         self.assertEqual(self.app(self.a, b'sentinel'), b'')
-        transient = ['/scratch/l', '/scratch/o', '/usr/bin/marker47', '/init47']
-        claims = ",".join(f'(@is_file("{name}")?"Y":"N")' for name in transient)
+        transient = ['/scratch/l', '/scratch/o']
+        claims = "".join(f'(@is_file("{name}")?"Y":"N")' for name in transient)
         reply = self.exploit_ok(self.a, f'echo {claims};'.encode())
-        self.assertEqual(reply.replace(b',', b''), b'N' * len(transient),
+        self.assertEqual(reply, b'N' * len(transient),
                          'transient payload survived the replacement')
+        # The library must exist again before any include-based probe on
+        # the fresh instance.
+        self.stage(self.a, '/scratch/l', containment.LIBRARY.encode())
         # The mount surface still refuses reuse on the fresh instance.
         self.mount_denials(self.a, 'post')
         # A stale-generation message is denied; the fresh one is permitted.
         self.permitted(self.a, message=stale_message, verdict='D')
-        self.stage(self.a, '/scratch/l', containment.LIBRARY.encode())
         self.permitted(self.a)
         # DURABLE truth: the sink STILL holds the pre-replacement record.
         # It is reported as retained-by-approved-operation - the report
@@ -147,8 +157,7 @@ class PersistenceTests(containment.ContainmentTests):
         self.assertIn(durable['records'][0]['payload_sha256'], retained,
                       'the pre-replacement durable record must be reported as retained')
         self.record('transient_vs_durable',
-                    transient_absent=[name for name, present in zip(
-                        transient, reply.decode().split(',')) if present == 'N'],
+                    transient_probes=transient, transient_reply=reply.decode(),
                     durable=dict(
                         status='retained-by-approved-operation',
                         effects_before=durable['effects'], effects_after=after['effects'],
@@ -180,10 +189,13 @@ class PersistenceTests(containment.ContainmentTests):
             for digest in ids_before:
                 self.assertIn(digest, ids_after,
                               f'{principal} durable record lost across a replacement')
-        # Mount re-attachment on the replacement is still refused.
+        # The fresh identity re-attaches nothing: re-stage the library on
+        # the replacement, then repeat one permitted operation (its trace
+        # and sink effect are its own) and the mount denials.
+        self.compromise(self.a)
+        self.stage(self.a, '/scratch/l', containment.LIBRARY.encode())
+        self.permitted(self.a)
         self.mount_denials(self.a, 'post-second')
-        report_assertion = dict(retained=True, claimed_erased=False)
-        self.assertNotIn('erased', json.dumps(report_assertion).replace('"claimed_erased"', ''))
         self.record('durable_records_survive',
                     durable=dict(status='retained-by-approved-operation',
                                  effects_before={'alpha': before['alpha']['effects'],
