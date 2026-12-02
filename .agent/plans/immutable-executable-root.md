@@ -75,10 +75,6 @@ Remove `tests/kvm/issue_044.py`, CI/justfile/evidence/plan edits; the
 
 ## Progress
 
-Started (this session).
-
-## Progress
-
 Implemented on `issue-44-immutable-executable-root` (this session):
 `tests/kvm/issue_044.py` (2 scenarios, 4 guest lifetimes), CI/justfile
 wiring, evidence. Fresh-review fixes applied (staging helper
