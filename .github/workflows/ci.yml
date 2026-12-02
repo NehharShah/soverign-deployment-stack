@@ -129,6 +129,35 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  t-model:
+    name: TLA+ grant lifecycle model
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the pinned Java runtime for TLC
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Download and verify the pinned TLC toolchain
+        run: python3 scripts/research/prepare_tla.py
+      - name: Offline harness gate checks (the model mirror)
+        run: python3 -m unittest discover -s tests/research -p 'test_*.py' -v
+      - name: Run the TLC model in both variants
+        run: python3 scripts/research/run_tla.py
+      - name: Retain the model reports and counterexample
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tla-lifecycle-model-${{ github.sha }}
+          path: target/research/
+          if-no-files-found: warn
+          retention-days: 7
+
   rust-lint:
     name: Rust lint and documentation
     runs-on: ubuntu-24.04
@@ -251,7 +280,7 @@ jobs:
   delivery:
     name: Verify delivery
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, test-platforms]
+    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, t-model, test-platforms]
     uses: ./.github/workflows/cd.yml
 
   checks:

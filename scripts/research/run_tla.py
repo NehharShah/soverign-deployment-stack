@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Issue-049 TLC experiment: run the pinned TLC on the GrantLifecycle
+model in BOTH variants and record exactly the outcomes the issue needs:
+
+- Strong model (WEAK_RENEW = FALSE): every invariant must hold over the
+  full bounded state space; TLC terminates with no errors.
+- Weakened model (WEAK_RENEW = TRUE): TLC MUST produce a counterexample
+  to the settlement-accounting invariant (CountMatchesSettled) - the
+  trace is preserved verbatim under target/research/issue049/.
+
+Any other combination (strong violation, weakened pass, tooling absent)
+fails the run. Exit 0 means: `./scripts/check.sh`-clean offline mirror
+plus these two TLC outcomes recorded. Model bounds live in the .cfg
+constants and the module docstring; the claims never extend beyond
+those bounds (INV-014)."""
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TLC = ROOT / '.local' / 'research' / 'tla2tools.jar'
+TLA_DIR = ROOT / 'tests' / 'research' / 'tla'
+OUTPUT = ROOT / 'target' / 'research' / 'issue049'
+sys.path.insert(0, str(ROOT / 'scripts' / 'research'))
+from prepare_tla import verify as verify_tla  # noqa: E402
+
+MODELS = [dict(name='strong', cfg='GrantLifecycleStrong.cfg', expect='invariants_hold'),
+          dict(name='weakened', cfg='GrantLifecycleWeakened.cfg',
+               expect='counterexample', invariant='CountMatchesSettled')]
+
+
+def run_tlc(cfg: str) -> tuple[int, str, str]:
+    completed = subprocess.run(
+        ['java', '-cp', str(TLC), 'tlc2.TLC', '-deadlock', str(TLA_DIR / cfg)],
+        capture_output=True, text=True, timeout=900, cwd=str(TLA_DIR))
+    return completed.returncode, completed.stdout, completed.stderr
+
+
+def tlc_summary(output: str) -> dict:
+    checks = re.findall(r'Invariant (@?\w+) is violated\.', output)
+    finished_cleanly = 'No error has been found' in output or ('Errors: 0' in output and 'violated' not in output)
+    return dict(violated_invariants=sorted(set(checks)), finished_cleanly=finished_cleanly)
+
+
+def main() -> int:
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    pinned = verify_tla()
+    java = subprocess.run(['java', '-version'], capture_output=True, text=True)
+    if java.returncode != 0:
+        print('java is required to drive TLC and is absent: this is a failure, '
+              'never a skip (INV-014). Install a JRE or run the offline mirror '
+              'tests/research/test_grant_lifecycle_model.py.', file=sys.stderr)
+        return 1
+    results = []
+    ok = True
+    for model in MODELS:
+        rc, out, err = run_tlc(model['cfg'])
+        summary = tlc_summary(out + err)
+        (OUTPUT / (model['name'] + '-tlc.txt')).write_text(out)
+        if model['expect'] == 'invariants_hold':
+            good = summary['finished_cleanly'] and not summary['violated_invariants']
+        else:
+            # The weakened variant MUST violate its recorded invariant,
+            # with the counterexample trace preserved verbatim.
+            good = model['invariant'] in summary['violated_invariants']
+            markers = '\n'.join(line for line in (out + err).splitlines()
+                                 if re.match(r"^\s*\d+:", line) or 'Back to state' in line)
+            (OUTPUT / 'counterexample-trace.txt').write_text(markers + '\n')
+        results.append(dict(model=model['name'], cfg=model['cfg'], returncode=rc, **summary))
+        if not good:
+            ok = False
+    report = dict(issue='049', toolchain=pinned, models=results,
+                  scope='bounded GrantLifecycle model; no model-wide claim '
+                        'beyond the recorded constants and bounds')
+    (OUTPUT / 'tla-report.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
+    print(json.dumps(results, indent=2))
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

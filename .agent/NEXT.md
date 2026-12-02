@@ -1,12 +1,12 @@
 # Next issue
 
-- Issue: [#48 - Define and enforce revocation and durable budget semantics](https://github.com/NehharShah/soverign-deployment-stack/issues/48).
-- Blockers #47 and #25 closed.
-- Branch: `issue-48-revocation-durable-budget`. PR: pending creation
+- Issue: [#49 - Evaluate a TLA+ model for lifecycle and revocation](https://github.com/NehharShah/soverign-deployment-stack/issues/49).
+- Blocker #48 closed (#138 merged).
+- Branch: `issue-49-tla-lifecycle-model`. PR: pending creation
   (targeting main).
-- Plan: `.agent/plans/revocation-durable-budget.md`.
-- Host-crate acceptance executed here (7/7); KVM suite
-  (`tests/kvm/issue_048.py`) DECLARED/UNKNOWN until the CI KVM job runs.
+- Plan: `.agent/plans/tla-lifecycle-model.md`.
+- Offline mirror VERIFIED locally; TLC runs DECLARED/UNKNOWN until the
+  CI `t-model` job runs (Java not present on this host).
 - Note: GitHub Actions minutes exhausted (user-confirmed): CI may fail
   unrelated to the diff; merge follows locally verified green gates at
   the exact head SHA.
