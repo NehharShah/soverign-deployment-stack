@@ -8,18 +8,18 @@
 //! authorize the artifact.
 //!
 //! The consumed document is the real in-toto Statement v1 shape that
-//! SLSA provenance wraps (`_type` literal
-//! `https://in-toto.io/Statement/v1`, `subject` entries with named
-//! digests, `predicateType` the SLSA provenance type, `predicate`
-//! carrying `builder.id` and `buildDefinition.externalParameters` /
-//! `internalParameters` / `resolvedDependencies`). The real cosign/
-//! SLSA ecosystems supply the cryptographic boundary; this module is
-//! the policy evaluator over already-collected statements, and two
-//! inputs live outside the document: the digest the artifact was
-//! admitted under (published), and whether the provenance's OWN
-//! subject digests were verified to match it in the layer admission —
-//! the subject match is checked HERE against the policy's expected
-//! digest (fail closed on any mismatch or absence).
+//! SLSA provenance v1.0 wraps (`_type` literal
+//! `https://in-toto.io/Statement/v1`, `subject` ResourceDescriptors
+//! matched by digest, `predicateType` the SLSA provenance type, and
+//! `predicate` carrying `runDetails.builder.id` (the v1.0 location;
+//! the RC2 `predicate.builder.id` read as a legacy fallback),
+//! `buildDefinition.{buildType, externalParameters, internalParameters,
+//! resolvedDependencies}`). ResourceDescriptor extras and the
+//! parameter maps are open-by-spec bounded surfaces; the SLSA/cosign
+//! ecosystems supply the cryptographic boundary; this module is the
+//! policy evaluator over already-collected statements, and the
+//! subject match is checked HERE against the policy's expected digest
+//! (fail closed on any mismatch or absence).
 //!
 //! - **Wrong subject denies** (`WrongSubject`): no subject entry
 //!   carries the policy's expected digest.
@@ -187,6 +187,16 @@ impl ProvenancePolicy {
         }
         if materials.len() > MAX_MATERIALS {
             return Err(ProvenanceError::Underspecified);
+        }
+        // Duplicate material names would let one digest credit another
+        // version of the same dependency (the fresh-review MEDIUM);
+        // a policy names each material exactly once.
+        let mut names: Vec<&str> = Vec::new();
+        for material in &materials {
+            if names.contains(&material.name.as_str()) {
+                return Err(ProvenanceError::Underspecified);
+            }
+            names.push(&material.name);
         }
         Ok(Self {
             builder_id: builder.to_owned(),
@@ -389,45 +399,45 @@ pub fn evaluate(
     if dependencies.len() > MAX_MATERIALS {
         return Err(ProvenanceError::Underspecified);
     }
-    // Every policy material must appear with its exact digest; a
-    // material carrying an unapproved digest anywhere in the statement
-    // refuses.
-    let mut matched_materials: Vec<String> = Vec::new();
-    for dependency in dependencies {
-        let object = dependency
-            .object()
-            .ok_or(ProvenanceError::MalformedStatement)?;
-        for (key, _) in object {
-            if !matches!(key.as_str(), "uri" | "name" | "digest") {
-                return Err(ProvenanceError::UnknownField {
-                    object: "resolvedDependency",
-                });
-            }
-        }
-        let uri = object
-            .iter()
-            .find(|(key, _)| matches!(key.as_str(), "uri" | "name"))
-            .and_then(|(_, value)| value.string())
-            .unwrap_or("");
-        let digest_map = object
-            .iter()
-            .find(|(key, _)| key == "digest")
-            .and_then(|(_, value)| value.object())
-            .ok_or(ProvenanceError::MalformedStatement)?;
-        let digest = digest_of_map(digest_map).ok_or(ProvenanceError::WrongMaterials)?;
-        // Any dependency digest unknown to the policy is a wrong-
-        // materials refusal (the allow-list is closed).
+    // Matching is by exact (name, digest) PAIRS: a dependency carrying
+    // an unapproved digest anywhere refuses, and a policy material is
+    // credited only when a dependency carries its name AND its digest.
+    let pairs: Vec<(&str, Digest)> = dependencies
+        .iter()
+        .map(|dependency| {
+            let object = dependency
+                .object()
+                .ok_or(ProvenanceError::MalformedStatement)?;
+            let uri = object
+                .iter()
+                .find(|(key, _)| matches!(key.as_str(), "uri" | "name"))
+                .and_then(|(_, value)| value.string())
+                .unwrap_or("");
+            let digest_map = object
+                .iter()
+                .find(|(key, _)| key == "digest")
+                .and_then(|(_, value)| value.object())
+                .ok_or(ProvenanceError::MalformedStatement)?;
+            let digest = digest_of_map(digest_map).ok_or(ProvenanceError::WrongMaterials)?;
+            Ok((uri, digest))
+        })
+        .collect::<Result<Vec<_>, ProvenanceError>>()?;
+    for (uri, digest) in &pairs {
         if !policy
             .materials()
             .iter()
-            .any(|material| material.digest() == &digest)
+            .any(|material| material.name() == *uri && material.digest() == digest)
         {
             return Err(ProvenanceError::WrongMaterials);
         }
-        for material in policy.materials() {
-            if material.digest() == &digest && material.name() == uri {
-                matched_materials.push(material.name().to_owned());
-            }
+    }
+    let mut matched_materials: Vec<String> = Vec::new();
+    for material in policy.materials() {
+        if pairs
+            .iter()
+            .any(|(uri, digest)| *uri == material.name() && digest == material.digest())
+        {
+            matched_materials.push(material.name().to_owned());
         }
     }
     for material in policy.materials() {

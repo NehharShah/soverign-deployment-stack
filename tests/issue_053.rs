@@ -248,16 +248,20 @@ fn unknown_fields_refuse_in_every_enforced_scope() {
             object: "buildDefinition"
         })
     );
-    // resolvedDependency scope.
-    let smuggled_dependency = String::from(r#"{"smuggled":1,"#)
-        + &dependency("pkg:acme/toolchain", &material_digest_hex())[1..];
-    let dep_doc = provenance_json(BUILDER, subject_digest, &smuggled_dependency);
-    assert_eq!(
-        evaluate(&dep_doc, &policy()),
-        Err(ProvenanceError::UnknownField {
-            object: "resolvedDependency"
-        })
+    // resolvedDependency entries are ResourceDescriptors: the enforced
+    // fields are uri/name/digest; descriptor extras are open-by-spec
+    // and must parse (bounded by the document budget), not be refused
+    // like closed scopes.
+    let with_extras = provenance_json(
+        BUILDER,
+        subject_digest,
+        &format!(
+            r#"{{"uri":"pkg:acme/toolchain","downloadLocation":"https://acme.example/toolchain","mediaType":"application/octet-stream","annotations":{{"arch":"amd64"}},"digest":{{"sha256":"{}"}}}}"#,
+            material_digest_hex()
+        ),
     );
+    let record = evaluate(&with_extras, &policy()).expect("descriptor extras are open-by-spec");
+    assert_eq!(record.matched_materials(), ["pkg:acme/toolchain"]);
     // Duplicate keys refuse (the shared parser class).
     let duplicated = String::from_utf8(provenance_json(
         BUILDER,
