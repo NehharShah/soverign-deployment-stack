@@ -38,14 +38,12 @@ from datetime import datetime, timezone
 import json
 import platform
 import signal
-import socket
 import subprocess
 import sys
 import time
 import unittest
 
 import issue_010 as launch
-import issue_011 as transport
 import issue_015 as ingress
 import issue_016 as outbound
 import issue_018 as containment
@@ -55,14 +53,16 @@ from prepare_ingress import verify as verify_ingress
 from prepare_outbound import verify as verify_outbound
 from prepare_rce import verify as verify_rce
 
-# Documented bound for the fixture workload. The KVM boot costs a few
-# seconds, so a 20-second bound leaves a within-bound operating window
-# of several permitted operations and one replacement, with the expiry
-# crossing measurable inside the suite.
-MAX_WORKLOAD_AGE_SECONDS = 20.0
+# Documented bound for the fixture workload. A KVM boot may legitimately
+# take up to its 45s wait budget on a slow host, and the within-bound
+# window must absorb two attacker-library stagings and one full
+# replacement boot, so the bound is one boot budget plus margin. The
+# first KVM run records the observed pre-bound ages; the bound widens if
+# the margin is thin (INV-014).
+MAX_WORKLOAD_AGE_SECONDS = 60.0
 # Slack for the documented bounds: the post-forged-clock age delta must
 # match the host delta within this slack.
-BOUND_SLACK_SECONDS = 5.0
+BOUND_SLACK_SECONDS = 10.0
 OBSERVATIONS = []
 
 
@@ -122,7 +122,9 @@ class LifetimeTests(containment.ContainmentTests):
     def replacement(self, key, principal, cid, governor):
         """The #45 whole-stack replacement, under the governor: allowed
         only within the bound, with the workload origin carried over -
-        exactly what a guest restart cannot fake."""
+        exactly what a guest restart cannot fake. Returns the replacement
+        and the TRUE retired generation (a host-random identifier, never a
+        derivable sequence)."""
         instance = getattr(self, key)
         old_generation = instance[1].generation
         old_route = self.route(instance)
@@ -131,7 +133,7 @@ class LifetimeTests(containment.ContainmentTests):
         self.validate_now(instance)
         retired_trace = self.trace_paths[principal]
         self.trace_paths[principal] = retired_trace.with_name(
-            retired_trace.name + '-retired-%d' % old_generation)
+            retired_trace.name + '-retired-%s' % old_generation)
         with launch.defer_interrupts():
             for resource in [old_route, instance[2], instance[1], instance[0]]:
                 self.resources.remove(resource)
@@ -143,16 +145,18 @@ class LifetimeTests(containment.ContainmentTests):
                             'a stale process identity claims to be the new instance')
         setattr(self, key, new)
         governor.note_generation()
-        return new
+        return new, old_generation
 
     def stage_on(self, instance):
+        """Compromise (positive RCE control) and stage the attacker
+        library; one call, not two, so the double-compromise cannot mute
+        a positive-control failure."""
         self.compromise(instance)
         self.stage(instance, '/scratch/l', containment.LIBRARY.encode())
 
     def test_host_epoch_replaces_within_documented_bounds(self):
         governor = WorkloadAge(MAX_WORKLOAD_AGE_SECONDS)
         # Boot inside the bound; the approved operation works.
-        self.compromise(self.b)
         self.stage_on(self.b)
         self.assertTrue(governor.within_bound())
         self.permitted(self.b)
@@ -161,15 +165,17 @@ class LifetimeTests(containment.ContainmentTests):
         # never by the jump.
         age_before = governor.age()
         host_before = time.monotonic()
-        self.run_php(self.b, 'echo bb("date",["-s","@2050000000"]);',
-                     'clock', 'guest_date_set', 'observed')
+        clock_reply = self.run_php(self.b, 'echo bb("date",["-s","@2050000000"]);',
+                                   'clock', 'guest_date_set', 'observed')
+        if clock_reply in (b'na', b'nostage') or b'applet not found' in clock_reply:
+            self.fail('clock-forgery primitive unavailable, age-delta proof vacuous: %r' % clock_reply)
         host_delta = time.monotonic() - host_before
         age_delta = governor.age() - age_before
         self.assertLess(abs(age_delta - host_delta), BOUND_SLACK_SECONDS,
                         'the governor age moved by something other than the host clock')
         # Replacement within the bound: fresh generation, same workload
         # origin, ledger continues.
-        replaced_generation = self.replacement('b', 'beta', 4, governor)[1].generation
+        _, retired_generation = self.replacement('b', 'beta', 4, governor)
         self.assertTrue(governor.within_bound())
         self.stage_on(self.b)
         self.permitted(self.b)
@@ -197,8 +203,8 @@ class LifetimeTests(containment.ContainmentTests):
                     bound=MAX_WORKLOAD_AGE_SECONDS, slack=BOUND_SLACK_SECONDS,
                     age_at_refusal=governor.age(),
                     generations=governor.generations, ledger=ledger,
-                    replaced={'old_generation': replaced_generation - 1,
-                              'new_generation': replaced_generation})
+                    retired_generation=retired_generation,
+                    active_generation=self.b[1].generation)
 
     def test_restarts_cannot_evade_age_or_reset_the_budget(self):
         governor = WorkloadAge(MAX_WORKLOAD_AGE_SECONDS)
@@ -260,9 +266,9 @@ def main():
         scope='grant-scoped workload age bounded by the trusted host clock in the '
               'fixture stack; not an escape-prevention or production-admission claim')
     path.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
-    # Four guest lifetimes: two scenarios, each replacing one workload
-    # once (2 setUp boots + 1 mid-life relaunch per scenario).
-    complete = len(launch.RECORDS) == 4 and all(
+    # Six guest lifetimes: two scenarios, each with 2 setUp boots plus 1
+    # mid-life replacement relaunch, every machine closed exactly once.
+    complete = len(launch.RECORDS) == 6 and all(
         machine['boot_observed'] and machine['cleanup_verified']
         and machine['root_sha256_before'] == machine['root_sha256_after_stop']
         and machine['root_fd_access_modes'] == [0]

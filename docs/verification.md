@@ -13,7 +13,7 @@
 | PROTOCOL | `cargo test --locked -p sovereign-protocol` | 3 schema/version/encoded-bound checks plus 1 Unix EOF check and 1 bounded application-record check; no guest execution |
 | GUEST BRIDGE | `cargo test --locked -p sovereign-guest-bridge` | 5 Unix socket request/response/deadline checks; no guest execution |
 | KVM HARNESS | `just test-kvm-harness` | 44 hardware-independent failure/fixture/trace/pin/containment checks; not guest execution evidence |
-| SECURITY / ATTACK | `just test-security` | The issue-018 post-RCE containment suite (3 scenarios, 7 real guest lifetimes), the issue-044 immutable executable-root lifecycle suite (2 scenarios, 4 real guest lifetimes) the issue-045 atomic workload-replacement suite (3 scenarios, 9 real guest lifetimes) and the issue-046 instance age-bound suite (2 scenarios, 4 real guest lifetimes) in an isolated network namespace; fails without the disposable KVM host |
+| SECURITY / ATTACK | `just test-security` | The issue-018 post-RCE containment suite (3 scenarios, 7 real guest lifetimes), the issue-044 immutable executable-root lifecycle suite (2 scenarios, 4 real guest lifetimes) the issue-045 atomic workload-replacement suite (3 scenarios, 9 real guest lifetimes), and the issue-046 instance age-bound suite (2 scenarios, 6 real guest lifetimes) in an isolated network namespace; fails without the disposable KVM host |
 | SLOW | per-issue future harness | KVM/fuzz/model/benchmark results require named hardware, duration and bounds |
 | DEMO / BENCHMARK | `just demo`, `just benchmark` | Intentionally exit 2 until 062/083 |
 

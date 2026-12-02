@@ -38,7 +38,7 @@ cumulative across generations.
 
 1. `tests/kvm/issue_046.py`: `LifetimeTests(containment.
    ContainmentTests)` with two scenarios (host-epoch replacement within
-   documented bounds; restarts cannot evade), 4 guest lifetimes, report
+   documented bounds; restarts cannot evade), 6 guest lifetimes, report
    `target/kvm/issue046-report.json`, private netns like `#18`/`#45`.
 2. Wire `justfile test-kvm` and `test-security`, CI step,
    verification.md KVM + security rows.
@@ -69,5 +69,9 @@ harness + wiring + evidence.
 
 ## Outcome
 
-Harness DECLARED/UNKNOWN pending its KVM-host execution (CI job).
-Fresh critical review required before merge.
+Fresh review complete: one execution-fatal CRITICAL (%d on a random hex
+generation string), one gate-fatal CRITICAL (RECORDS arithmetic) and one
+fabrication CRITICAL resolved, plus the bound widened to 60s with the
+availability control on the clock-forgery probe. Harness DECLARED/
+UNKNOWN pending its KVM-host execution (CI job). Ready for merge at the
+verified head SHA.
