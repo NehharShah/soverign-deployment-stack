@@ -13,6 +13,7 @@ pub mod candidate;
 pub mod compile;
 pub mod conformance;
 pub mod connector;
+pub mod cosign;
 pub mod decider;
 pub mod enforce;
 pub mod enforcement;
