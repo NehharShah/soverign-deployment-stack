@@ -668,7 +668,11 @@ impl GrantRegistry {
         if now > lease.expires {
             // Release the expired slot here if the sweeper has not yet
             // run; either way the late commit fails closed.
-            if let Some(removed) = self.leases.get_mut(&grant_id).and_then(|leases| leases.remove(token)) {
+            if let Some(removed) = self
+                .leases
+                .get_mut(&grant_id)
+                .and_then(|leases| leases.remove(token))
+            {
                 let grant = self.grants.get_mut(&grant_id).expect("checked above");
                 grant.reserved = grant.reserved.saturating_sub(removed.amount);
             }
