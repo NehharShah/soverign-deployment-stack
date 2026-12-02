@@ -83,11 +83,12 @@ wiring; no core or state changes.
 ## Progress
 
 Implemented on `issue-43-adapter-inflation-conformance` (this session):
-`src/conformance.rs`, `tests/issue_043.rs` (5 tests, real loopback
-fixtures), evidence, justfile/verification wiring (361/360 tests, 41
-doctests).
+`src/conformance.rs`, `tests/issue_043.rs` (7 tests after the
+fresh-review fixes, real loopback instrumentation on both directions),
+evidence, justfile/verification wiring (363/362 tests, 41 doctests).
 
 ## Outcome
 
-Pending closure: harness green (5/5), `just check`/`just deps` green.
-Fresh critical-risk review required before merge.
+Fresh critical-risk review completed (MEDIUM F2 representability and
+the LOW findings resolved; regression pins added; 7/7 harness, gates
+green). Ready for merge at the verified head SHA.

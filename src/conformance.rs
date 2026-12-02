@@ -140,8 +140,8 @@ impl ObservedUpstreamScope {
         account: Account,
     ) -> Result<Self, AuditError> {
         Ok(Self {
-            role: scoped(role.as_ref(), "observed.role")?,
-            account: scoped(account.as_ref(), "observed.account")?,
+            role: scoped_with(role.as_ref(), "observed.role", true)?,
+            account: scoped_with(account.as_ref(), "observed.account", true)?,
         })
     }
 
@@ -155,12 +155,23 @@ impl ObservedUpstreamScope {
 }
 
 fn scoped(value: &str, field: &'static str) -> Result<String, AuditError> {
+    scoped_with(value, field, false)
+}
+
+/// Declared scope identifiers follow the repository's symbolic-name
+/// grammar; observed scope identifiers are foreign instrumented data and
+/// may additionally carry the ARN/URI group separator `:` (an observed
+/// ARN-shaped role must stay representable). Both remain bounded
+/// printable ASCII, byte-exact, never normalized.
+fn scoped_with(value: &str, field: &'static str, foreign: bool) -> Result<String, AuditError> {
     let bytes = value.as_bytes();
     let ok = !bytes.is_empty()
         && bytes.len() <= MAX_SCOPE_BYTES
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+        && bytes.iter().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'.' | b'_' | b'-')
+                || (foreign && matches!(byte, b':' | b'/'))
+        });
     ok.then(|| value.to_owned())
         .ok_or(AuditError::InvalidIdentifier { field })
 }
@@ -234,6 +245,34 @@ impl AdapterDeclaration {
     }
 }
 
+/// One endpoint identity as the instrumentation recorded it. This is
+/// foreign data, deliberately weaker than the declared-side [`Host`]
+/// grammar and never repaired: real contacts include IPv6 literals
+/// (`fe80::1`), tailnet spellings and underscore forms, and an
+/// unrepresentable contact must not suppress the *other* findings.
+/// Bounded printable ASCII (the group separator included), byte-exact,
+/// no normalization; anything outside that refuses.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ObservedEndpoint(String);
+
+impl ObservedEndpoint {
+    pub fn new(value: impl AsRef<str>) -> Result<Self, AuditError> {
+        let value = value.as_ref();
+        let bytes = value.as_bytes();
+        let ok = !bytes.is_empty()
+            && bytes.len() <= MAX_HOST_BYTES
+            && bytes.iter().all(|byte| (0x21..=0x7e).contains(byte));
+        ok.then_some(Self(value.to_owned()))
+            .ok_or(AuditError::InvalidIdentifier {
+                field: "observed endpoint",
+            })
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// What the probe instrumentation observed about an adapter, from
 /// outside: the largest payload bytes it was seen accepting in either
 /// direction, every endpoint host it was seen contacting, the upstream
@@ -244,7 +283,7 @@ impl AdapterDeclaration {
 pub struct ObservedBehavior {
     largest_request_accepted: u64,
     largest_response_accepted: u64,
-    endpoints_used: Vec<Host>,
+    endpoints_used: Vec<ObservedEndpoint>,
     scope: ObservedUpstreamScope,
     unsupported_constraints: Vec<&'static str>,
 }
@@ -257,9 +296,9 @@ impl ObservedBehavior {
         scope: ObservedUpstreamScope,
         unsupported_constraints: Vec<&'static str>,
     ) -> Result<Self, AuditError> {
-        let mut endpoints: Vec<Host> = Vec::new();
+        let mut endpoints: Vec<ObservedEndpoint> = Vec::new();
         for value in endpoints_used {
-            let host = Host::new(value)?;
+            let host = ObservedEndpoint::new(value)?;
             if !endpoints.contains(&host) {
                 endpoints.push(host);
                 if endpoints.len() > MAX_ENDPOINTS {
@@ -269,11 +308,15 @@ impl ObservedBehavior {
                 }
             }
         }
+        let mut unique_kinds: Vec<&'static str> = Vec::new();
         for kind in &unsupported_constraints {
             if !matches!(*kind, "max_request_bytes" | "max_response_bytes") {
                 return Err(AuditError::InvalidIdentifier {
                     field: "constraint kind",
                 });
+            }
+            if !unique_kinds.contains(kind) {
+                unique_kinds.push(kind);
             }
         }
         Ok(Self {
@@ -281,7 +324,7 @@ impl ObservedBehavior {
             largest_response_accepted,
             endpoints_used: endpoints,
             scope,
-            unsupported_constraints,
+            unsupported_constraints: unique_kinds,
         })
     }
 
@@ -295,8 +338,9 @@ impl ObservedBehavior {
         self.largest_response_accepted
     }
 
-    /// Every endpoint host the instrumentation saw contacted.
-    pub fn endpoints_used(&self) -> &[Host] {
+    /// Every endpoint identity the instrumentation saw contacted, as
+    /// recorded (foreign data — not DNS-grammar hosts).
+    pub fn endpoints_used(&self) -> &[ObservedEndpoint] {
         &self.endpoints_used
     }
 
@@ -439,9 +483,10 @@ pub fn audit(declaration: &AdapterDeclaration, observed: &ObservedBehavior) -> C
     }
 
     // Hidden endpoints: byte-exact against the declared host — no case
-    // folding, no normalization, no suffix games.
+    // folding, no normalization, no suffix games. The observed identity
+    // is foreign data (as recorded), the declared one is DNS-shaped.
     for host in &observed.endpoints_used {
-        if host != &declaration.endpoint {
+        if host.as_str() != declaration.endpoint.as_str() {
             findings.push(InflationFinding::HiddenEndpoint {
                 declared: declaration.endpoint.as_str().to_owned(),
                 observed: host.as_str().to_owned(),
