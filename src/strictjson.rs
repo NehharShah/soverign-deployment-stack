@@ -1,15 +1,16 @@
 #![forbid(unsafe_code)]
 //! A strict JSON subset shared by the parsers that must never use
 //! serde's derived last-write-wins: objects, arrays, strings and
-//! unsigned integers only, bounded depth ([
-//! `MAX_JSON_DEPTH`]), and EVERY key unique — a duplicated key refuses
-//! with [ `StrictError::DuplicateKey` ], a named class each consuming
-//! parser maps onto its own error vocabulary.
+//! unsigned integers only, bounded depth, and EVERY key unique — a
+//! duplicated key refuses with `StrictError::DuplicateKey`, a named
+//! class each consuming parser maps onto its own error vocabulary.
 //!
 //! Consumers walk the value tree with their own schema rules; this
-//! module carries no schema knowledge.
+//! module carries no schema knowledge. The depth bound (8) covers the
+//! deepest consumer schema (SPDX/SLSA digest maps parse at level 7-8);
+//! it is a measured bound, not aspirational.
 
-pub(crate) const MAX_JSON_DEPTH: usize = 6;
+pub(crate) const MAX_JSON_DEPTH: usize = 8;
 
 /// Why a strict-JSON parse refused. Only two shapes exist: the input is
 /// not well-formed JSON within the subset, or an object carried the
