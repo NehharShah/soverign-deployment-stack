@@ -39,4 +39,8 @@ Implemented on `issue-52-cosign-verification` (this session).
 
 ## Outcome
 
-Fresh high-risk review required before merge.
+Fresh high-risk review complete: the HIGH shape-fidelity finding
+resolved by consuming the REAL payload.SimpleContainerImage shape with
+explicit trusted-adapter issuer/timestamp inputs; per-document
+multi-statement evaluation fixed; 7/7 tests. Ready for merge at the
+verified head SHA.

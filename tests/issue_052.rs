@@ -1,204 +1,186 @@
 #![forbid(unsafe_code)]
 //! Acceptance tests for issue #52: cosign verification-policy
-//! evaluation — the configured signer, issuer, artifact digest and
-//! freshness policy are all enforced; wrong signer, wrong artifact,
-//! expired evidence and missing signatures deny.
+//! evaluation over the REAL `payload.SimpleContainerImage` shape cosign
+//! emits — `critical.type` literal, `critical.identity.docker-reference`
+//! as the claimed identity, `critical.image.docker-manifest-digest`,
+//! `optional` an open (often `null`) annotation map — with the Fulcio
+//! certificate issuer and the integrated (Rekor) timestamp supplied by
+//! the trusted adapter, never read from the payload.
 
 use sovereign::cosign::{Freshness, MAX_STATEMENTS, TrustPolicy, verify, verify_one};
 use sovereign::oci::Digest;
 
 const ARTIFACT: &str = "sha256:3a1f00c2a5b32249abd43ad2bb2b77a1c9054b1d5d0e2a41b7f8ee7cbbdb0e11";
 const OTHER: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+const IDENTITY: &str = "registry/acme/payments";
+const ISSUER: &str = "https://token.actions.githubusercontent.com";
+const PAYLOAD_TYPE: &str = "cosign container image signature";
+const NOW: u64 = 1_800_000_000;
 
-fn statement(digest: &str, identity: &str, issuer: &str, timestamp: Option<&str>) -> Vec<u8> {
-    let optional = match timestamp {
-        Some(ts) => format!(r#"{{"timestamp":"{ts}"}}"#),
-        None => "{}".to_owned(),
+/// A statement exactly as `cosign verify` emits it (one element of the
+/// returned array): the required `type` literal, claimed identity,
+/// signed digest, and the open optional map — `null` when the signature
+/// carries no annotations.
+fn statement(digest: &str, identity: &str, annotations: Option<&str>) -> Vec<u8> {
+    let optional = match annotations {
+        Some(map) => format!("{{{map}}}"),
+        None => "null".to_owned(),
     };
-    // cosign verify emits an ARRAY of statements; one element here. The
-    // signer identity is the docker-reference claim.
     format!(
-        r#"[{{"critical":{{"identity":{{"docker-reference":"{identity}"}},
-        "issuer":"{issuer}","image":{{"docker-manifest-digest":"{digest}"}}}},
-        "optional":{optional}}}]"#
+        r#"[{{"critical":{{"type":"{PAYLOAD_TYPE}","identity":{{"docker-reference":"{identity}"}},
+        "image":{{"docker-manifest-digest":"{digest}"}}}},"optional":{optional}}}]"#
     )
     .into_bytes()
 }
 
 fn policy_with(freshness: Freshness) -> TrustPolicy {
     TrustPolicy::new(
-        "registry/acme/payments",
-        "https://token.actions.githubusercontent.com",
-        Digest::parse(ARTIFACT).expect("artifact digest"),
+        IDENTITY,
+        ISSUER,
+        Digest::parse(ARTIFACT).expect("digest"),
         freshness,
     )
     .expect("policy")
 }
 
-// ---------------------------------------------------------------------------
-// The acceptance matrix: every named denial fires; the honest path works.
-// ---------------------------------------------------------------------------
+fn good() -> Vec<u8> {
+    statement(ARTIFACT, IDENTITY, None)
+}
 
 #[test]
 fn wrong_signer_wrong_artifact_and_expired_evidence_deny() {
     let policy = policy_with(Freshness::MaxAgeSeconds(600));
-    let now = 1_800_000_000;
     // Wrong artifact: a perfectly signed other image is never usable.
     assert_eq!(
         verify_one(
-            &statement(
-                OTHER,
-                "registry/acme/payments",
-                "https://token.actions.githubusercontent.com",
-                Some("1800000000"),
-            ),
+            &statement(OTHER, IDENTITY, None),
             &policy,
-            now,
+            ISSUER,
+            Some(NOW - 5),
+            NOW
         )
         .err(),
         Some(sovereign::cosign::CosignError::WrongArtifact)
     );
-    // Wrong signer.
+    //Wrong signer: same digest, a different claimed identity.
     assert_eq!(
         verify_one(
-            &statement(
-                ARTIFACT,
-                "registry/evil/payments",
-                "https://token.actions.githubusercontent.com",
-                Some("1800000000")
-            ),
+            &statement(ARTIFACT, "registry/evil/payments", None),
             &policy,
-            now,
+            ISSUER,
+            Some(NOW - 5),
+            NOW
         )
         .err(),
         Some(sovereign::cosign::CosignError::WrongIdentity)
     );
-    // Wrong issuer.
+    // Wrong issuer: the Fulcio certificate issuer the adapter extracted
+    // is not the configured one.
     assert_eq!(
         verify_one(
-            &statement(
-                ARTIFACT,
-                "registry/acme/payments",
-                "https://evil.example/token",
-                Some("1800000000")
-            ),
+            &good(),
             &policy,
-            now,
+            "https://evil.example/token",
+            Some(NOW - 5),
+            NOW
         )
         .err(),
         Some(sovereign::cosign::CosignError::WrongIssuer)
     );
     // Expired evidence: just past the bound.
     assert_eq!(
-        verify_one(
-            &statement(
-                ARTIFACT,
-                "registry/acme/payments",
-                "https://token.actions.githubusercontent.com",
-                Some("1799993999")
-            ),
-            &policy,
-            now,
-        )
-        .err(),
+        verify_one(&good(), &policy, ISSUER, Some(NOW - 601), NOW).err(),
         Some(sovereign::cosign::CosignError::ExpiredEvidence)
     );
     // A timestamp in the future also denies (cannot backdate).
     assert_eq!(
-        verify_one(
-            &statement(
-                ARTIFACT,
-                "registry/acme/payments",
-                "https://token.actions.githubusercontent.com",
-                Some("1800000001")
-            ),
-            &policy,
-            now,
-        )
-        .err(),
+        verify_one(&good(), &policy, ISSUER, Some(NOW + 1), NOW).err(),
         Some(sovereign::cosign::CosignError::ExpiredEvidence)
     );
     // The boundary is inclusive: age exactly the bound passes.
-    let verification = verify_one(
-        &statement(
-            ARTIFACT,
-            "registry/acme/payments",
-            "https://token.actions.githubusercontent.com",
-            Some("1799999400"),
-        ),
-        &policy,
-        now,
-    )
-    .expect("within the freshness bound");
+    let verification =
+        verify_one(&good(), &policy, ISSUER, Some(NOW - 600), NOW).expect("within bound");
     assert_eq!(verification.statements()[0].age_seconds(), Some(600));
     assert!(verification.satisfied());
     assert_eq!(verification.staleness(), "evaluated-under-freshness-bound");
 }
 
 #[test]
-fn missing_signature_and_missing_timestamp_deny() {
-    // Missing signature: no evidence, or a document with zero
-    // statements, denies.
+fn missing_signature_missing_timestamp_and_adapter_inputs_deny() {
     let policy = policy_with(Freshness::Offline);
+    // Missing signature: no evidence, or a zero-statement document.
     assert_eq!(
-        verify(&[], &policy, 0).err(),
+        verify(&[], &policy, ISSUER, None, 0).err(),
         Some(sovereign::cosign::CosignError::MissingSignature)
     );
     assert_eq!(
-        verify_one(b"[]", &policy, 0).err(),
+        verify_one(b"[]", &policy, ISSUER, None, 0).err(),
         Some(sovereign::cosign::CosignError::MissingSignature)
     );
-    // Freshness mode without a parseable timestamp in the statement.
+    // Freshness mode without the integrated timestamp the adapter must
+    // supply (Rekor data is outside this module).
     let freshness = policy_with(Freshness::MaxAgeSeconds(600));
     assert_eq!(
-        verify_one(
-            &statement(
-                ARTIFACT,
-                "registry/acme/payments",
-                "https://token.actions.githubusercontent.com",
-                None
-            ),
-            &freshness,
-            0
-        )
-        .err(),
+        verify_one(&good(), &freshness, ISSUER, None, NOW).err(),
         Some(sovereign::cosign::CosignError::MissingTimestamp)
+    );
+    // A verification call without the certificate issuer denies too.
+    assert_eq!(
+        verify_one(&good(), &freshness, "", Some(NOW), NOW).err(),
+        Some(sovereign::cosign::CosignError::InvalidPolicy)
     );
 }
 
 #[test]
 fn offline_mode_records_unknown_staleness_never_silently_fresh() {
     let policy = policy_with(Freshness::Offline);
-    let verification = verify_one(
-        &statement(
-            ARTIFACT,
-            "registry/acme/payments",
-            "https://token.actions.githubusercontent.com",
-            None,
-        ),
-        &policy,
-        0,
-    )
-    .expect("offline verification");
+    let verification = verify_one(&good(), &policy, ISSUER, None, 0).expect("offline");
     assert!(verification.satisfied());
     assert_eq!(verification.statements()[0].age_seconds(), None);
     assert_eq!(verification.staleness(), "offline-staleness-unknown");
 }
 
-// ---------------------------------------------------------------------------
-// Statement strictness: unknown claims, duplicates, malformed shapes.
-// ---------------------------------------------------------------------------
+#[test]
+fn real_payload_variants_parse_including_null_annotations() {
+    // The exact real-output corner: `optional` marshaled as null (no
+    // annotations), plus a signatures-carrying-annotations variant.
+    let policy = policy_with(Freshness::Offline);
+    for annotations in [None, Some(r#""io.cncf.cosign/signature":"bm90YXJlYWw=""#)] {
+        let verification = verify_one(
+            &statement(ARTIFACT, IDENTITY, annotations),
+            &policy,
+            ISSUER,
+            None,
+            0,
+        )
+        .expect("real-shape statement");
+        assert!(verification.satisfied());
+        assert_eq!(verification.staleness(), "offline-staleness-unknown");
+    }
+}
 
 #[test]
 fn malformed_and_smuggled_statements_refuse() {
     let policy = policy_with(Freshness::Offline);
-    let base = statement(
-        ARTIFACT,
-        "registry/acme/payments",
-        "https://token.actions.githubusercontent.com",
-        None,
-    );
+    let base = good();
     let cases: Vec<(Vec<u8>, String)> = vec![
+        // Missing the required `type` literal (cosign errors on an
+        // unknown payload type; so does the policy evaluator).
+        (
+            String::from_utf8(base.clone())
+                .unwrap()
+                .replace(&format!("\"type\":\"{PAYLOAD_TYPE}\","), "")
+                .into_bytes(),
+            "type-missing".to_owned(),
+        ),
+        // A attacked type literal.
+        (
+            String::from_utf8(base.clone())
+                .unwrap()
+                .replace(PAYLOAD_TYPE, "custom signature")
+                .into_bytes(),
+            "type-wrong".to_owned(),
+        ),
         // Unknown field in the critical block.
         (
             String::from_utf8(base.clone())
@@ -218,17 +200,16 @@ fn malformed_and_smuggled_statements_refuse() {
                 .into_bytes(),
             "identity".to_owned(),
         ),
-        // Unknown field in the optional block (no silent annotation
-        // passthrough).
+        // Unknown field inside the image object.
         (
             String::from_utf8(base.clone())
                 .unwrap()
                 .replace(
-                    "\"optional\":{}",
-                    "\"optional\":{\"custom-claim\":\"anything\"}",
+                    "\"docker-manifest-digest\"",
+                    "\"smuggled\":\"x\",\"docker-manifest-digest\"",
                 )
                 .into_bytes(),
-            "optional".to_owned(),
+            "image".to_owned(),
         ),
         // Duplicate keys refuse.
         (
@@ -239,64 +220,63 @@ fn malformed_and_smuggled_statements_refuse() {
             "duplicate".to_owned(),
         ),
         // Non-digest artifact reference.
+        (statement("latest", IDENTITY, None), "digest".to_owned()),
+        // Annotation values must be strings (open map, typed values).
         (
-            statement(
-                "latest",
-                "registry/acme/payments",
-                "https://token.actions.githubusercontent.com",
-                None,
-            ),
-            "digest".to_owned(),
+            statement(ARTIFACT, IDENTITY, Some("\"count\":7")),
+            "annotations".to_owned(),
         ),
-        // Statement root is not an object-array.
+        // Statement root is not an array.
         (br#"{"critical":{}}"#.to_vec(), "root".to_owned()),
     ];
     for (bytes, label) in cases {
         assert!(
-            verify_one(&bytes, &policy, 0).is_err(),
+            verify_one(&bytes, &policy, ISSUER, None, 0).is_err(),
             "statement ({label}) must refuse"
         );
     }
     // Over the statement-count bound.
     let evidence: Vec<&[u8]> = itertools_free(MAX_STATEMENTS + 1);
-    assert!(verify(&evidence, &policy, 0).is_err());
+    assert!(verify(&evidence, &policy, ISSUER, None, NOW).is_err());
 }
 
 fn itertools_free(count: usize) -> Vec<&'static [u8]> {
     (0..count).map(|_| BASE_STATEMENT).collect()
 }
 
-const BASE_STATEMENT: &[u8] = br#"[{"critical":{"identity":{"docker-reference":"registry/acme/payments"},"issuer":"https://token.actions.githubusercontent.com","image":{"docker-manifest-digest":"sha256:3a1f00c2a5b32249abd43ad2bb2b77a1c9054b1d5d0e2a41b7f8ee7cbbdb0e11"}},"optional":{}}]"#;
-
-// ---------------------------------------------------------------------------
-// Multi-statement evidence: one bad clause denies the whole set.
-// ---------------------------------------------------------------------------
+const BASE_STATEMENT: &[u8] = br#"[{"critical":{"type":"cosign container image signature","identity":{"docker-reference":"registry/acme/payments"},"image":{"docker-manifest-digest":"sha256:3a1f00c2a5b32249abd43ad2bb2b77a1c9054b1d5d0e2a41b7f8ee7cbbdb0e11"}},"optional":null}]"#;
 
 #[test]
 fn one_bad_statement_denies_the_whole_evidence_set() {
     let policy = policy_with(Freshness::Offline);
-    let good = BASE_STATEMENT;
-    let bad = statement(
-        OTHER,
-        "registry/acme/payments",
-        "https://token.actions.githubusercontent.com",
-        None,
-    );
+    let bad = statement(OTHER, IDENTITY, None);
     assert_eq!(
-        verify(&[good, &bad], &policy, 0).err(),
+        verify(&[BASE_STATEMENT, &bad], &policy, ISSUER, None, NOW).err(),
         Some(sovereign::cosign::CosignError::WrongArtifact),
         "a conforming statement elsewhere cannot smuggle a pass past a bad one"
     );
     // Order-independence: bad first also denies.
     assert_eq!(
-        verify(&[&bad, good], &policy, 0).err(),
+        verify(&[&bad, BASE_STATEMENT], &policy, ISSUER, None, NOW).err(),
         Some(sovereign::cosign::CosignError::WrongArtifact)
     );
+    // Multi-statement documents (cosign emits one statement per
+    // signature in one array): EVERY statement must satisfy the policy.
+    let mixed = format!(
+        "[{},{}]",
+        String::from_utf8(BASE_STATEMENT.to_vec())
+            .unwrap()
+            .trim_matches(|c| c == '[' || c == ']'),
+        String::from_utf8(bad.clone())
+            .unwrap()
+            .trim_matches(|c| c == '[' || c == ']'),
+    );
+    assert_eq!(
+        verify_one(mixed.as_bytes(), &policy, ISSUER, None, NOW).err(),
+        Some(sovereign::cosign::CosignError::WrongArtifact),
+        "the second statement of one document is evaluated, never ignored"
+    );
 }
-
-// ---------------------------------------------------------------------------
-// Policy validation.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn invalid_policies_refuse() {
@@ -311,8 +291,6 @@ fn invalid_policies_refuse() {
         TrustPolicy::new("i", "s", digest.clone(), Freshness::MaxAgeSeconds(0)).is_err(),
         "a zero-second freshness bound is malformed"
     );
-    // A policy bound to another digest is a different policy: the
-    // accessor exposes the exact requirement.
     let policy = policy_with(Freshness::Offline);
     assert_eq!(policy.required_digest().digest_string(), ARTIFACT);
 }

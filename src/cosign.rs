@@ -3,35 +3,41 @@
 //! (INV-001/005/007/014).
 //!
 //! A signature from the wrong identity or for another artifact must not
-//! satisfy deployment verification. The real `cosign verify` command is
-//! the existing-tooling boundary (like the `#50` fetch): this module
-//! CONSUMES the JSON statements cosign emits after cryptographic
-//! verification and enforces the configured trust policy over them:
+//! satisfy deployment verification. `cosign verify` — the
+//! existing-tooling boundary — performs the cryptographic checks; this
+//! module is the TRUST-POLICY EVALUATOR over its statements, and two
+//! inputs live outside the payload (the fresh review's shape-fidelity
+//! finding): the Fulcio certificate issuer, and an integrated (Rekor)
+//! timestamp for freshness policies — both are supplied by the trusted
+//! adapter that invoked cosign, never read from the JSON.
 //!
-//! - **Wrong artifact denies.** The statement's
-//!   `critical.image.docker-manifest-digest` must equal the policy's
-//!   required `#50` digest exactly (`WrongArtifact`).
-//! - **Wrong signer denies.** `critical.identity` and `critical.issuer`
-//!   must equal the configured identity and issuer exactly
-//!   (`WrongIdentity` / `WrongIssuer`).
-//! - **Freshness policy.** In `Freshness { max_age }` mode every
-//!   statement must carry a parseable timestamp no older than the bound
-//!   at the host-supplied `now` (`ExpiredEvidence`); in `Offline` mode
-//!   no timestamp is consulted and the record says staleness is UNKNOWN
-//!   — never silently fresh (INV-014).
-//! - **Missing evidence denies.** An empty statement set, or a set
-//!   lacking any conforming statement, denies (`MissingSignature`).
-//!   Verification is never satisfied by absence.
+//! The consumed document is the real `payload.SimpleContainerImage`
+//! shape cosign emits: `critical.type` must be the literal
+//! `"cosign container image signature"`; `critical.identity` carries the
+//! signer's CLAIMED identity (`docker-reference`, upstream
+//! `ClaimedIdentity`); `critical.image.docker-manifest-digest` is the
+//! signed digest; `optional` is an open annotation map (`null` or
+//! bounded string values) carried but never interpreted as policy.
+//!
+//! - **Wrong artifact denies** (`WrongArtifact`): the signed digest must
+//!   equal the policy's required `#50` digest exactly.
+//! - **Wrong claimed identity and wrong issuer deny** (`WrongIdentity` /
+//!   `WrongIssuer`): exact match against the policy.
+//! - **Freshness.** Under `Freshness::MaxAgeSeconds(n)` the adapter-supplied
+//!   integrated timestamp must parse and satisfy the inclusive bound at
+//!   `now` (`MissingTimestamp`/`ExpiredEvidence`); `Freshness::Offline`
+//!   consults no timestamp and the record states staleness is UNKNOWN —
+//!   never silently fresh (INV-014).
+//! - **Missing evidence denies** (`MissingSignature`); EVERY statement
+//!   in every document must satisfy the policy — one bad signature
+//!   denies the whole evidence set, order-independently.
 //! - **Strict statements.** The shared strict-JSON subset (duplicate
-//!   keys, unknown fields and escapes refuse); bounded counts and sizes.
-//! - Deprecated/doctored optional blocks, unknown claim names and
-//!   non-sha256 digests refuse with their own classes (fail closed).
+//!   keys, escapes refuse); bounded counts and sizes; unknown fields in
+//!   `critical` refuse.
 //!
-//! This module never runs a process, contacts a key server (Rekor/Fulcio
-//! stay outside — COSIGNS's own tooling decides cryptographic validity),
-//! reads a file, or holds a key: verification is policy evaluation over
-//! already-verified claims (INV-001/005). INV-015: nothing references
-//! any provider.
+//! This module never runs a process, contacts a key server, reads a
+//! file, or holds a key (INV-001/005). INV-015: nothing references any
+//! provider.
 
 use std::error::Error;
 use std::fmt;
@@ -270,8 +276,23 @@ impl Verification {
     }
 }
 
-/// Parse one cosign statement into its strict claim shape.
-fn parse_statement(value: &StrictValue) -> Result<Claim, CosignError> {
+/// A parsed claim: the claimed identity, the signed digest, and the
+/// optional-annotation count (annotations are carried, never enforced).
+struct ParsedClaim {
+    claimed_identity: String,
+    digest: Digest,
+}
+
+/// The literal `critical.type` value real cosign writes.
+const PAYLOAD_TYPE: &str = "cosign container image signature";
+
+/// Parse one cosign statement (real `payload.SimpleContainerImage`
+/// shape): `critical.type` literal, `critical.identity.docker-reference`
+/// (the signer's CLAIMED identity, upstream `ClaimedIdentity`),
+/// `critical.image.docker-manifest-digest`, and `optional` as an OPEN
+/// annotation map that is either `null` or carries bounded string
+/// values — carried, never interpreted as policy.
+fn parse_statement(value: &StrictValue) -> Result<ParsedClaim, CosignError> {
     let object = value.object().ok_or(CosignError::MalformedStatement)?;
     for (key, _) in object {
         if !matches!(key.as_str(), "critical" | "optional") {
@@ -280,16 +301,26 @@ fn parse_statement(value: &StrictValue) -> Result<Claim, CosignError> {
             });
         }
     }
+    let _ = value
+        .field("optional")
+        .ok_or(CosignError::MalformedStatement)?;
     let critical = value
         .field("critical")
         .and_then(|value| value.object())
         .ok_or(CosignError::MalformedStatement)?;
     for (key, _) in critical {
-        if !matches!(key.as_str(), "identity" | "issuer" | "image") {
+        if !matches!(key.as_str(), "type" | "identity" | "image") {
             return Err(CosignError::UnknownField { object: "critical" });
         }
     }
-
+    let payload_type = critical
+        .iter()
+        .find(|(key, _)| key == "type")
+        .and_then(|(_, value)| value.string())
+        .ok_or(CosignError::MalformedStatement)?;
+    if payload_type != PAYLOAD_TYPE {
+        return Err(CosignError::MalformedStatement);
+    }
     let identity_object = critical
         .iter()
         .find(|(key, _)| key == "identity")
@@ -300,16 +331,12 @@ fn parse_statement(value: &StrictValue) -> Result<Claim, CosignError> {
             return Err(CosignError::UnknownField { object: "identity" });
         }
     }
-    let identity = identity_object
+    let claimed_identity = identity_object
         .iter()
         .find(|(key, _)| key == "docker-reference")
         .and_then(|(_, value)| value.string())
-        .ok_or(CosignError::MissingSignature)?;
-    let issuer = critical
-        .iter()
-        .find(|(key, _)| key == "issuer")
-        .and_then(|(_, value)| value.string())
-        .ok_or(CosignError::MissingSignature)?;
+        .ok_or(CosignError::MissingSignature)?
+        .to_owned();
     let image = critical
         .iter()
         .find(|(key, _)| key == "image")
@@ -326,36 +353,39 @@ fn parse_statement(value: &StrictValue) -> Result<Claim, CosignError> {
         .and_then(|(_, value)| value.string())
         .ok_or(CosignError::MissingSignature)?;
     let digest = Digest::parse(digest_string).map_err(|_| CosignError::MalformedStatement)?;
-    // The optional block is carried verbatim as bounded strings only:
-    // timestamps and annotations are not interpreted here beyond the
-    // freshness timestamp.
-    let mut timestamp: Option<String> = None;
-    if let Some(optional) = value.field("optional") {
-        let entries = optional.object().ok_or(CosignError::MalformedStatement)?;
-        for (key, item) in entries {
-            if key != "timestamp" {
-                return Err(CosignError::UnknownField { object: "optional" });
-            }
-            timestamp = Some(
-                item.string()
-                    .ok_or(CosignError::MalformedStatement)?
-                    .to_owned(),
-            );
+    // `optional` is an open map: real signatures carry `null` (no
+    // annotations) or annotation claims of arbitrary naming. Values are
+    // bounded strings; the map is counted, never interpreted.
+    let mut annotations: usize = 0;
+    match value.field("optional") {
+        Some(optional) if optional.is_null() => {
+            // sigstore marshals the annotation map without omitempty;
+            // `null` is the common no-annotations case.
         }
+        Some(optional) => {
+            for (key, item) in optional.object().ok_or(CosignError::MalformedStatement)? {
+                bounded_annotation(key)?;
+                let _ = item.string().ok_or(CosignError::MalformedStatement)?;
+                annotations += 1;
+            }
+        }
+        None => return Err(CosignError::MalformedStatement),
     }
-    Ok((
-        identity.to_owned(),
-        issuer.to_owned(),
-        digest.digest_string(),
-        timestamp,
-    ))
+    let _ = annotations; // carried surface; never an enforcement input
+    Ok(ParsedClaim {
+        claimed_identity,
+        digest,
+    })
 }
 
-/// One parsed claim tuple: (identity, issuer, digest string, optional
-/// timestamp).
-type Claim = (String, String, String, Option<String>);
+fn bounded_annotation(key: &str) -> Result<(), CosignError> {
+    if key.is_empty() || key.len() > 128 {
+        return Err(CosignError::MalformedStatement);
+    }
+    Ok(())
+}
 
-fn parse_array(input: &[u8]) -> Result<Vec<Claim>, CosignError> {
+fn parse_array(input: &[u8]) -> Result<Vec<ParsedClaim>, CosignError> {
     let root = StrictParser::new(input)
         .parse_document()
         .map_err(|error| match error {
@@ -371,17 +401,23 @@ fn parse_array(input: &[u8]) -> Result<Vec<Claim>, CosignError> {
     array.iter().map(parse_statement).collect()
 }
 
-/// Evaluate cosign-verified statements against the trust policy. Every
-/// denial class of the issue maps onto a named error: wrong artifact,
-/// wrong signer/issuer, expired evidence, missing signature — and any
-/// statement that fails one clause denies the whole evaluation (an
-/// attacker-supplied conforming statement elsewhere in the evidence
-/// cannot smuggle a pass past a bad one).
+/// Evaluate cosign-verified statements against the trust policy.
+/// `certificate_issuer` is the Fulcio certificate issuer the trusted
+/// adapter extracted from the verified certificate (the payload never
+/// carries it); `integrated_timestamp` is the Rekor integrated time the
+/// adapter read (required by freshness policies, never present in the
+/// payload). EVERY statement in EVERY document must satisfy the policy:
+/// one bad signature denies the whole evidence set.
 pub fn verify(
     evidence: &[&[u8]],
     policy: &TrustPolicy,
+    certificate_issuer: &str,
+    integrated_timestamp: Option<u64>,
     now: u64,
 ) -> Result<Verification, CosignError> {
+    if certificate_issuer.is_empty() {
+        return Err(CosignError::InvalidPolicy);
+    }
     if evidence.is_empty() {
         return Err(CosignError::MissingSignature);
     }
@@ -390,6 +426,15 @@ pub fn verify(
             limit: MAX_STATEMENTS,
         });
     }
+    // Freshness requires the integrated timestamp; absence under a
+    // freshness policy is a named denial (INV-014: UNKNOWN staleness
+    // never silently counts as fresh).
+    let issued = match policy.freshness {
+        Freshness::Offline => None,
+        Freshness::MaxAgeSeconds(_) => {
+            Some(integrated_timestamp.ok_or(CosignError::MissingTimestamp)?)
+        }
+    };
     let mut statements: Vec<VerifiedStatement> = Vec::new();
     for statement_bytes in evidence {
         if statement_bytes.len() > MAX_STATEMENT_BYTES {
@@ -397,42 +442,44 @@ pub fn verify(
                 limit: MAX_STATEMENT_BYTES,
             });
         }
-        let (identity, issuer, digest_string, timestamp) = parse_array(statement_bytes)?
-            .into_iter()
-            .next()
-            .ok_or(CosignError::MissingSignature)?;
-        // Wrong artifact denies before everything else: a signature for
-        // another artifact is never usable, whatever its identity says.
-        let digest = Digest::parse(&digest_string).map_err(|_| CosignError::MalformedStatement)?;
-        if digest != *policy.required_digest() {
-            return Err(CosignError::WrongArtifact);
-        }
-        if identity != policy.identity {
-            return Err(CosignError::WrongIdentity);
-        }
-        if issuer != policy.issuer {
-            return Err(CosignError::WrongIssuer);
-        }
-        let age_seconds = match policy.freshness {
-            Freshness::Offline => None,
-            Freshness::MaxAgeSeconds(max_age) => {
-                let timestamp = timestamp.as_ref().ok_or(CosignError::MissingTimestamp)?;
-                let issued = timestamp
-                    .parse::<u64>()
-                    .map_err(|_| CosignError::MalformedStatement)?;
-                if issued > now || now - issued > max_age {
-                    return Err(CosignError::ExpiredEvidence);
-                }
-                Some(now - issued)
+        for claim in parse_array(statement_bytes)? {
+            // Wrong artifact denies before anything else: a signature
+            // for another artifact is never usable, whatever its
+            // claimed identity says.
+            if claim.digest != *policy.required_digest() {
+                return Err(CosignError::WrongArtifact);
             }
-        };
-        statements.push(VerifiedStatement {
-            digest,
-            identity,
-            issuer,
-            age_seconds,
-            timestamp,
-        });
+            if claim.claimed_identity != policy.identity {
+                return Err(CosignError::WrongIdentity);
+            }
+            if certificate_issuer != policy.issuer {
+                return Err(CosignError::WrongIssuer);
+            }
+            let age_seconds = match (policy.freshness.clone(), issued) {
+                (Freshness::Offline, _) => None,
+                (Freshness::MaxAgeSeconds(max_age), Some(issued)) => {
+                    if issued > now || now - issued > max_age {
+                        return Err(CosignError::ExpiredEvidence);
+                    }
+                    Some(now - issued)
+                }
+                (Freshness::MaxAgeSeconds(_), None) => {
+                    return Err(CosignError::MissingTimestamp);
+                }
+            };
+            statements.push(VerifiedStatement {
+                digest: claim.digest,
+                identity: claim.claimed_identity,
+                issuer: certificate_issuer.to_owned(),
+                age_seconds,
+                timestamp: None,
+            });
+        }
+    }
+    if statements.is_empty() {
+        // A zero-statement document is absence of signature: a denial,
+        // never an empty pass.
+        return Err(CosignError::MissingSignature);
     }
     Ok(Verification { statements })
 }
@@ -441,7 +488,15 @@ pub fn verify(
 pub fn verify_one(
     statement_bytes: &[u8],
     policy: &TrustPolicy,
+    certificate_issuer: &str,
+    integrated_timestamp: Option<u64>,
     now: u64,
 ) -> Result<Verification, CosignError> {
-    verify(&[statement_bytes], policy, now)
+    verify(
+        &[statement_bytes],
+        policy,
+        certificate_issuer,
+        integrated_timestamp,
+        now,
+    )
 }

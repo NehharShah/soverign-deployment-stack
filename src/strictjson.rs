@@ -25,11 +25,16 @@ pub(crate) struct StrictValue {
     pub array: Vec<StrictValue>,
     pub string: Option<String>,
     pub number: Option<u64>,
+    pub null: bool,
 }
 
 impl StrictValue {
+    pub(crate) fn is_null(&self) -> bool {
+        self.null
+    }
+
     pub(crate) fn object(&self) -> Option<&[(String, StrictValue)]> {
-        if self.array.is_empty() && self.string.is_none() && self.number.is_none() {
+        if !self.null && self.array.is_empty() && self.string.is_none() && self.number.is_none() {
             Some(&self.object)
         } else {
             None
@@ -37,7 +42,7 @@ impl StrictValue {
     }
 
     pub(crate) fn array(&self) -> Option<&[StrictValue]> {
-        if self.object.is_empty() && self.string.is_none() && self.number.is_none() {
+        if !self.null && self.object.is_empty() && self.string.is_none() && self.number.is_none() {
             Some(&self.array)
         } else {
             None
@@ -147,6 +152,20 @@ impl<'a> StrictParser<'a> {
         }
         self.skip_ws();
         let value = match self.peek() {
+            Some(b'n') => {
+                // The JSON null literal (sigstore's optional map is
+                // marshaled without omitempty).
+                for expected in b"null" {
+                    self.expect(*expected)?;
+                }
+                StrictValue {
+                    object: Vec::new(),
+                    array: Vec::new(),
+                    string: None,
+                    number: None,
+                    null: true,
+                }
+            }
             Some(b'{') => {
                 self.expect(b'{')?;
                 let mut object: Vec<(String, StrictValue)> = Vec::new();
@@ -184,6 +203,7 @@ impl<'a> StrictParser<'a> {
                     array: Vec::new(),
                     string: None,
                     number: None,
+                    null: false,
                 }
             }
             Some(b'[') => {
@@ -215,6 +235,7 @@ impl<'a> StrictParser<'a> {
                     array,
                     string: None,
                     number: None,
+                    null: false,
                 }
             }
             Some(b'"') => {
@@ -224,6 +245,7 @@ impl<'a> StrictParser<'a> {
                     array: Vec::new(),
                     string: Some(string),
                     number: None,
+                    null: false,
                 }
             }
             Some(byte) if byte.is_ascii_digit() => {
@@ -233,6 +255,7 @@ impl<'a> StrictParser<'a> {
                     array: Vec::new(),
                     string: None,
                     number: Some(number),
+                    null: false,
                 }
             }
             _ => {
