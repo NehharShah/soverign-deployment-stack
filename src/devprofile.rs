@@ -31,6 +31,10 @@ use std::fmt;
 
 /// The one status this module can produce.
 pub const DEGRADED_STATUS: &str = "DEGRADED";
+/// Observation-surface bounds: dev-only, but the record must not be
+/// forgeable through them.
+pub const MAX_OBSERVATIONS: usize = 16;
+pub const MAX_OBSERVATION_BYTES: usize = 256;
 
 /// The concrete isolation differences between the local dev adapter
 /// and the production guest pipeline, in display order.
@@ -62,8 +66,9 @@ pub enum DevError {
     /// A dev adapter cannot be entered as a rescue from a production
     /// failure — the failure stays a failure.
     FallbackDenied,
-    /// An observation record carried control characters, padding or an
-    /// unusable length.
+    /// An observation violated the record-surface contract: unbounded
+    /// length/count, control characters, escapes, a record-line prefix
+    /// (status:/difference[/observation[), or equivalence vocabulary.
     InvalidObservation,
     /// The dev request must be explicit.
     ImplicitRequestDenied,
@@ -129,7 +134,32 @@ impl LocalDevIsolation {
         if production_failed {
             return Err(DevError::FallbackDenied);
         }
-        let _ = &request;
+        // Record-surface contract (the fresh-review HIGH-1 fix): the
+        // observations are bounded, printable-ASCII without control
+        // characters, carry no record-line prefixes (a forged
+        // `status:`/`difference[`/`observation[` line cannot ride the
+        // channel), and no equivalence vocabulary — anything else
+        // refuses. The status the record reports stays the module's
+        // constant DEGRADED, whatever a caller wanted it to say.
+        let reserved = ["status:", "difference[", "observation[", "production-equivalent"];
+        if observations.len() > MAX_OBSERVATIONS {
+            return Err(DevError::InvalidObservation);
+        }
+        for (name, value) in &observations {
+            let ok = |value: &str| {
+                !value.is_empty()
+                    && value.len() <= MAX_OBSERVATION_BYTES
+                    && value
+                        .bytes()
+                        .all(|byte| (0x20..=0x7e).contains(&byte))
+                    && !reserved
+                        .iter()
+                        .any(|prefix| value.contains(prefix))
+            };
+            if !ok(name) || !ok(value) {
+                return Err(DevError::InvalidObservation);
+            }
+        }
         let mut observations = observations;
         observations.sort();
         Ok(Self {
