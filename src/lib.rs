@@ -28,6 +28,7 @@ pub mod oci;
 pub mod pgbridge;
 pub mod pgreport;
 pub mod pgrole;
+pub mod provenance;
 pub mod provereport;
 pub mod revisions;
 pub mod s3;
