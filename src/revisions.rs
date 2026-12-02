@@ -16,10 +16,13 @@
 //!   withdrawn constraint is `widening` (absence means "no additional
 //!   payload limits" per the `Capability` contract — wider than any
 //!   finite limit) and a newly added constraint is `tightening`. A
-//!   resource-field change is a `retarget` **`unordered`** delta: the
-//!   upstream mapping is not comparable in the containment lattice
-//!   (INV-011), so it never claims to be a widening or a tightening,
-//!   and never smuggles through as no change (INV-012).
+//!   resource-field change is a `retarget` delta and an operation
+//!   exchange on a retained capability is an `operation-change` delta —
+//!   both **`unordered`**: the upstream mapping and two exact symbolic
+//!   actions are not comparable in the containment lattice (INV-011),
+//!   so they never claim to be a widening or a tightening, and never
+//!   smuggle through as no change (INV-012). An operation swap is the
+//!   stealthiest widening shape, which is why it is first-class.
 //! - **Names are declaration handles, matched byte-exact.** No fuzzy
 //!   rename guessing: a renamed capability reports one `removed` and one
 //!   `added` entry; pairing them is the reviewer's judgment.
@@ -187,6 +190,34 @@ impl DeclaredTuple {
     }
 }
 
+/// One changed operation of a retained capability: both the operation
+/// the revision used to declare and the one it declares now. An
+/// operation exchange is `unordered` — two exact symbolic actions are
+/// never orderable in the containment lattice, and the swap is exactly
+/// the shape a stealthy widening takes, so it is first-class, never an
+/// unexplained entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OperationChange {
+    previous: String,
+    current: String,
+}
+
+impl OperationChange {
+    pub fn previous(&self) -> &str {
+        &self.previous
+    }
+
+    pub fn current(&self) -> &str {
+        &self.current
+    }
+
+    /// The direction of any operation exchange: unordered, by
+    /// construction (retargets share the label — neither is orderable).
+    pub fn direction() -> ChangeDirection {
+        ChangeDirection::Unordered
+    }
+}
+
 /// One capability-level change between the revisions. Every entry is
 /// explicit; no entry type absorbs a widening.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -203,11 +234,13 @@ pub enum AuthorityChange {
         name: String,
         declared: DeclaredTuple,
     },
-    /// A capability with a changed resource mapping, limits, or both.
-    /// The deltas carry their own directions; a retarget-only change is
-    /// unordered even though same-kind limits stay byte-compared.
+    /// A capability with a changed operation, resource mapping, limits,
+    /// or any combination. The deltas carry their own directions; a
+    /// retarget- or operation-only change is unordered even though
+    /// same-kind limits stay byte-compared.
     Modified {
         name: String,
+        operations: Vec<OperationChange>,
         retargets: Vec<Retarget>,
         constraints: Vec<ConstraintChange>,
     },
@@ -289,6 +322,13 @@ impl RevisionDiff {
                         continue;
                     }
                     let mut retargets: Vec<Retarget> = Vec::new();
+                    let mut operations: Vec<OperationChange> = Vec::new();
+                    if previous.operation() != current.operation() {
+                        operations.push(OperationChange {
+                            previous: previous.operation().as_str().to_owned(),
+                            current: current.operation().as_str().to_owned(),
+                        });
+                    }
                     push_retarget(
                         Retarget::NAMESPACE,
                         previous.resource().namespace(),
@@ -310,6 +350,7 @@ impl RevisionDiff {
                     let constraints = constraint_changes(previous, current);
                     changes.push(AuthorityChange::Modified {
                         name,
+                        operations,
                         retargets,
                         constraints,
                     });
@@ -347,11 +388,13 @@ impl RevisionDiff {
                 AuthorityChange::Removed { .. } => counts.removed += 1,
                 AuthorityChange::Unchanged { .. } => counts.unchanged += 1,
                 AuthorityChange::Modified {
+                    operations,
                     retargets,
                     constraints,
                     ..
                 } => {
                     counts.modified += 1;
+                    counts.unordered += operations.len();
                     counts.unordered += retargets.len();
                     for constraint in constraints {
                         match constraint.direction() {
@@ -378,7 +421,7 @@ pub struct RevisionCounts {
     pub widenings: usize,
     /// Tightening constraint deltas (narrowed or newly imposed limits).
     pub tightenings: usize,
-    /// Unordered deltas (provider retargets).
+    /// Unordered deltas (provider retargets, operation exchanges).
     pub unordered: usize,
 }
 

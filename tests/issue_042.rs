@@ -7,7 +7,9 @@
 
 use sovereign::authority::{Capability, Constraint, Operation, Resource, Workload};
 use sovereign::manifest::Manifest;
-use sovereign::revisions::{AuthorityChange, ChangeDirection, Retarget, RevisionDiff};
+use sovereign::revisions::{
+    AuthorityChange, ChangeDirection, OperationChange, Retarget, RevisionDiff,
+};
 
 fn manifest(name: &str, caps: &[(&str, &str, Resource, Vec<Constraint>)]) -> Manifest {
     let entries: Vec<Capability> = caps
@@ -365,6 +367,83 @@ fn provider_retargeting_is_visible_unordered_and_refuses_to_hide() {
     assert_eq!(retargets.len(), 2);
     assert_eq!(constraints.len(), 1);
     assert_eq!(constraints[0].direction(), ChangeDirection::Widening);
+}
+
+// ---------------------------------------------------------------------------
+// Operation exchanges (fresh-review F1): the stealthiest widening shape is
+// first-class — never an unexplained modified entry.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn operation_exchange_on_a_retained_name_is_first_class_and_unordered() {
+    let earlier = manifest(
+        "payments",
+        &[(
+            "create-charges",
+            "charges.create",
+            resource("stripe", "acme", "charges"),
+            vec![Constraint::max_request_bytes(1_000).unwrap()],
+        )],
+    );
+    // Same name, resource and limits; only the operation changes from a
+    // narrow create to a sweeping refund-all shape.
+    let later = manifest(
+        "payments",
+        &[(
+            "create-charges",
+            "charges.admin.refund_all",
+            resource("stripe", "acme", "charges"),
+            vec![Constraint::max_request_bytes(1_000).unwrap()],
+        )],
+    );
+    let diff = RevisionDiff::between(&earlier, &later).expect("same");
+    let counts = diff.counts();
+    assert_eq!(counts.visible_changes(), 1);
+    assert_eq!(counts.unordered, 1);
+    assert_eq!((counts.widenings, counts.tightenings), (0, 0));
+    let AuthorityChange::Modified {
+        operations,
+        retargets,
+        constraints,
+        ..
+    } = &diff.entries()[0]
+    else {
+        panic!("expected modified, got {:?}", diff.entries()[0]);
+    };
+    // Both sides of the exchange are shown verbatim; nothing is guessed
+    // about which is "more powerful".
+    assert_eq!(operations.len(), 1);
+    assert_eq!(operations[0].previous(), "charges.create");
+    assert_eq!(operations[0].current(), "charges.admin.refund_all");
+    assert_eq!(OperationChange::direction(), ChangeDirection::Unordered);
+    assert!(retargets.is_empty());
+    assert!(constraints.is_empty());
+    // A combined exchange keeps every delta independent.
+    let both = manifest(
+        "payments",
+        &[(
+            "create-charges",
+            "charges.admin.refund_all",
+            resource("adyen", "acme", "payment_intents"),
+            vec![Constraint::max_request_bytes(9_999).unwrap()],
+        )],
+    );
+    let diff = RevisionDiff::between(&earlier, &both).expect("same");
+    let AuthorityChange::Modified {
+        operations,
+        retargets,
+        constraints,
+        ..
+    } = &diff.entries()[0]
+    else {
+        panic!("expected modified");
+    };
+    assert_eq!(operations.len(), 1);
+    assert_eq!(retargets.len(), 2);
+    assert_eq!(constraints.len(), 1);
+    let counts = diff.counts();
+    assert_eq!(counts.unordered, 3);
+    assert_eq!(counts.widenings, 1);
 }
 
 // ---------------------------------------------------------------------------

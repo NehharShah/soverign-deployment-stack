@@ -37,8 +37,8 @@ carries its own direction.
 - **Subject identity first.** The two revisions must declare the same
   workload; anything else refuses the whole comparison
   (`WorkloadIdentityMismatch`) rather than cross-comparing subjects.
-- **No green vocabulary in the report** — counts (`change_count()`,
-  per-direction counts) are the only summary; `change_count() == 0`
+- **No green vocabulary in the report** — counts (`visible_changes()`,
+  per-direction counts) are the only summary; `visible_changes() == 0`
   is the exact meaning of "no change visible at this layer", never a
   pass/secure verdict (INV-014).
 - Analysis only, no I/O; the diff grants nothing (INV-001/005, ADR-0004).
@@ -81,11 +81,12 @@ wiring; no core or state changes.
 ## Progress
 
 Implemented on `issue-42-authority-revision-diff` (this session):
-`src/revisions.rs`, `tests/issue_042.rs` (7 tests), evidence, justfile/
-verification wiring (355/354 tests, 40 doctests). NEXT.md updated at PR
-time.
+`src/revisions.rs`, `tests/issue_042.rs` (8 tests after the fresh-review
+fix), evidence, justfile/verification wiring (356/355 tests, 40
+doctests). NEXT.md updated at PR time.
 
 ## Outcome
 
-Pending closure: harness green (7/7), `just check`/`just deps` green.
-Fresh high-risk review required before merge.
+Fresh high-risk review completed (finding F1 HIGH resolved:
+operation-change deltas first-class; 8/8 harness, gates green). Ready
+for merge at the verified head SHA.
