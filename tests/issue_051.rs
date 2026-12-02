@@ -45,7 +45,6 @@ fn parse(bytes: &[u8]) -> Result<sovereign::sbom::SbomDocument, SbomError> {
 // Parsing and association.
 // ---------------------------------------------------------------------------
 
-
 #[test]
 fn sbom_parses_and_associates_with_the_exact_artifact() {
     let document = parse(&valid_sbom()).expect("valid SBOM");
@@ -84,8 +83,8 @@ fn unmatched_digest_refuses_and_matched_associates() {
         "an unmatched digest must not count as inventory"
     );
     // With matched identities the association records the shared digest.
-    let record = ScanRecord::record(&document, &scanned, &scanned, &scanner)
-        .expect("recorded association");
+    let record =
+        ScanRecord::record(&document, &scanned, &scanned, &scanner).expect("recorded association");
     assert_eq!(record.artifact().digest_string(), scanned.digest_string());
     assert_ne!(record.artifact().digest_string(), ARTIFACT);
 }
