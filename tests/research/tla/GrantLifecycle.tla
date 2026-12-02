@@ -17,10 +17,11 @@ MODULE GrantLifecycle
 (*    live grant with a strictly forward, never-seen epoch; all four       *)
 (*    invariants below must hold over every reachable state.              *)
 (*  - WEAK_RENEW = TRUE (GrantLifecycleWeakened.cfg): renewal permitted    *)
-(*    on a revoked grant, rewinding the epoch and zeroing the settlement  *)
-(*    ledger (the #48 fresh-review defect). This weakened model MUST      *)
-(*    produce a counterexample to EpochNew and CountMatchesSettled; the   *)
-(*    preserved trace is part of the evidence.                             *)
+(*    on a revoked grant, resurrecting it on the RETIRED epoch (revoke +  *)
+(*    renew lands back on the pre-revocation number) and zeroing the      *)
+(*    settlement ledger (the #48 fresh-review defect). This weakened      *)
+(*    model MUST produce counterexamples to EpochNew and                  *)
+(*    CountMatchesSettled; the preserved trace is part of the evidence.   *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
@@ -106,7 +107,9 @@ Expire(t, now) ==
 
 \* Revoke the grant: terminal in the strong model. epoch 0 is the marker
 \* no presentation can use; every live lease dies; the settlement ledger
-\* stays counted (mirror of Registry.revoke).
+\* stays counted; and the live epoch is RETIRED into the history, so no
+\* presentation after the revocation can use it again (mirror of
+\* Registry.revoke and the #48 fresh-review fix).
 Revoke ==
   /\ ~rev
   /\ epoch /= 0
@@ -114,7 +117,8 @@ Revoke ==
   /\ epoch' = 0
   /\ reserved' = 0
   /\ leases' = [t \in TOKENS |-> "none"]
-  /\ UNCHANGED <<epochSe, spent, committed, committedTotal, tick>>
+  /\ epochSe' = epochSe \cup {epoch}
+  /\ UNCHANGED <<spent, committed, committedTotal, tick>>
 
 \* Advance time (the scheduler's retried ticks).
 Tick ==
@@ -128,13 +132,23 @@ Tick ==
 \* settlement count and the committed-token set stay as history. In the
 \* weakened model it also accepts a revoked grant, REWINDS the epoch and
 \* zeroes the ledger - the reviewed defect.
+Retired == CHOOSE e \in SomeRetired : TRUE
+SomeRetired == {e \in epochSe : \A o \in epochSe : o <= e}
+
 Renew(now) ==
   /\ now <= MAX_TICK
   /\ (WEAK_RENEW \/ ~rev)
-  /\ Cardinality(epochSe) < MAX_RENEWALS
+  \* The renewal bound gates only the ADVANCING (strong) path; the
+  \* defect path (weak renewal on a revoked grant) re-presents an
+  \* already-retired epoch and appends nothing to the history.
+  /\ (WEAK_RENEW \/ Cardinality(epochSe) < MAX_RENEWALS)
   /\ rev' = FALSE
-  /\ epoch' = IF WEAK_RENEW THEN epoch ELSE epoch + 1
-  /\ epochSe' = IF WEAK_RENEW THEN epochSe ELSE epochSe \cup {epoch}
+  \* The defect: renewal on a revoked grant resurrects it on the last
+  \* RETIRED number (revoke + renew lands back on the pre-revocation
+  \* epoch); the strong renewal advances to a never-seen epoch and
+  \* retires the current one.
+  /\ epoch' = IF (WEAK_RENEW /\ rev) THEN Retired ELSE epoch + 1
+  /\ epochSe' = IF (WEAK_RENEW /\ rev) THEN epochSe ELSE epochSe \cup {epoch}
   /\ spent' = 0
   /\ reserved' = 0
   /\ leases' = [t \in TOKENS |-> "none"]

@@ -9,10 +9,11 @@ model in BOTH variants and record exactly the outcomes the issue needs:
   trace is preserved verbatim under target/research/issue049/.
 
 Any other combination (strong violation, weakened pass, tooling absent)
-fails the run. Exit 0 means: `./scripts/check.sh`-clean offline mirror
-plus these two TLC outcomes recorded. Model bounds live in the .cfg
-constants and the module docstring; the claims never extend beyond
-those bounds (INV-014)."""
+fails the run. Exit 0 means exactly: these two TLC outcomes recorded
+with the pinned toolchain (the offline mirror is a separate gate, run
+by the CI job's unittest step and by ./scripts/check.sh on Linux).
+Model bounds live in the .cfg constants and the module docstring; the
+claims never extend beyond those bounds (INV-014)."""
 
 import json
 import re
@@ -59,9 +60,11 @@ def main() -> int:
     for model in MODELS:
         rc, out, err = run_tlc(model['cfg'])
         summary = tlc_summary(out + err)
-        (OUTPUT / (model['name'] + '-tlc.txt')).write_text(out)
+        # Persist both streams: a crash's message must survive into the
+        # artifacts, not just the parsed summary.
+        (OUTPUT / (model['name'] + '-tlc.txt')).write_text(out + '\n===== stderr =====\n' + err)
         if model['expect'] == 'invariants_hold':
-            good = summary['finished_cleanly'] and not summary['violated_invariants']
+            good = rc == 0 and summary['finished_cleanly'] and not summary['violated_invariants']
         else:
             # The weakened variant MUST violate its recorded invariant,
             # with the counterexample trace preserved verbatim.

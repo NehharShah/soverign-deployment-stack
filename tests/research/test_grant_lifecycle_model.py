@@ -37,7 +37,7 @@ EXPRIES = range(1, MAX_TICK + LEASE_TTL + 1)
 
 def init_state():
     return dict(
-        epoch=1, epoch_history=(), rev=False, spent=0, reserved=0,
+        epoch=1, epoch_history=frozenset(), rev=False, spent=0, reserved=0,
         leases={token: 'none' for token in TOKENS},
         committed=frozenset(), committed_total=0, tick=0)
 
@@ -46,7 +46,7 @@ def clone(state):
     clone = dict(state)
     clone['leases'] = dict(state['leases'])
     clone['committed'] = frozenset(state['committed'])
-    clone['epoch_history'] = tuple(state['epoch_history'])
+    clone['epoch_history'] = frozenset(state['epoch_history'])
     return clone
 
 
@@ -87,21 +87,31 @@ def actions(state, weak_renew=False):
         nxt['epoch'] = 0
         nxt['reserved'] = 0
         nxt['leases'] = {token: 'none' for token in TOKENS}
+        # The live epoch is RETIRED: no presentation after the revocation
+        # can use it again (the #48 fresh-review fix). The history is a
+        # SET: a re-revocation cannot grow it, keeping the bounded space
+        # finite.
+        nxt['epoch_history'] = frozenset(state['epoch_history'] | {state['epoch']})
         label_map.append(('Revoke', nxt))
     # Renew: the only fresh budget. The strong model bounds the number
     # of renewals (MAX_RENEWALS, exactly as in the TLA+ module), which
     # keeps the epoch space finite; the weakened variant needs no such
     # bound (it rewinds instead of advancing).
     if state['tick'] <= MAX_TICK and (weak_renew or not state['rev']):
-        if weak_renew or len(state['epoch_history']) < MAX_RENEWALS:
+        resurrect_renew = weak_renew and state['rev']
+        if resurrect_renew or len(state['epoch_history']) < MAX_RENEWALS:
             nxt = clone(state)
             nxt['rev'] = False
             nxt['spent'] = 0
             nxt['reserved'] = 0
             nxt['leases'] = {token: 'none' for token in TOKENS}
-            if weak_renew:
-                nxt['epoch'] = state['epoch']  # REWIND (the reviewed defect)
-                nxt['committed_total'] = 0     # the ledger erasure
+            if resurrect_renew:
+                # The defect: renewal on a revoked grant resurrects it on
+                # the last RETIRED epoch (revoke + renew lands back on
+                # the pre-revocation number), which history has already
+                # seen: EpochNew breaks right here.
+                nxt['epoch'] = max(state['epoch_history'])
+                nxt['committed_total'] = 0  # the ledger erasure
             else:
                 new_epoch = state['epoch'] + 1
                 if new_epoch in state['epoch_history']:
@@ -109,14 +119,15 @@ def actions(state, weak_renew=False):
                 nxt['epoch'] = new_epoch
                 # Only the RETIRING epoch enters the history; the fresh
                 # one must never have been seen before (the #48 invariant).
-                nxt['epoch_history'] = state['epoch_history'] + (state['epoch'],)
+                nxt['epoch_history'] = frozenset(state['epoch_history'] | {state['epoch']})
             label_map.append(('Renew', nxt))
     return label_map
 
 
-def invariants(state):
-    """The strong model's four invariants; returns the list of violated
-    invariant names (empty when all hold)."""
+def invariants(state, weak_renew=False):
+    """The strong model's four invariants (NoResurrect carries the
+    WEAK_RENEW clause exactly like the TLA+ module); returns the list of
+    violated invariant names (empty when all hold)."""
     violated = []
     if state['spent'] + state['reserved'] > BUDGET_TOTAL:
         violated.append('BudgetBounds')
@@ -124,7 +135,7 @@ def invariants(state):
         violated.append('EpochNew')
     if state['committed_total'] != len(state['committed']):
         violated.append('CountMatchesSettled')
-    if state['rev'] and not (state['epoch'] == 0):
+    if state['rev'] and not (state['epoch'] == 0 or weak_renew):
         violated.append('NoResurrect')
     return violated
 
@@ -134,13 +145,15 @@ def invariants(state):
 # ---------------------------------------------------------------------------
 
 def seen_key(state):
-    """A canonical JSON key for a state (frozenset/sorted for stability)."""
+    """A canonical JSON key for a state (frozenset values sorted for
+    stability)."""
     canonical = dict(state)
     canonical['committed'] = sorted(state['committed'])
+    canonical['epoch_history'] = sorted(state['epoch_history'])
     return json.dumps(canonical, sort_keys=True)
 
 
-def explore(weak_renew, cancel=None):
+def explore(weak_renew):
     """Exhaustively enumerate the reachable bounded states. Returns the
     states, the violated (trace-to-state) pairs and the explored count."""
     start = init_state()
@@ -155,34 +168,32 @@ def explore(weak_renew, cancel=None):
             continue
         seen[key] = state
         count += 1
-        violated = invariants(state)
-        for label, nxt in actions(state, weak_renew)[:0 if cancel is not None and cancel(state) else None]:
-            if violated:
-                continue
-            nxt_violations = invariants(nxt)
-            # Invariant violations are checked on the total state; the
-            # exploration continues so ALL reachable violations surface
-            # (TLC reports the first trace; the mirror records all).
-            if nxt_violations:
-                violations.append((label, nxt, nxt_violations))
+        # No pruning: violating states keep expanding, so the mirror is
+        # exhaustive over the same reachable set the TLA+ module has.
+        for label, nxt in actions(state, weak_renew):
+            for name in invariants(nxt, weak_renew):
+                violations.append((label, nxt, [name]))
             queue.append(nxt)
-        if violated:
-            continue
     return seen, violations, count
 
 
 class TLAGrantLifecycleMirror(unittest.TestCase):
-    def on_failure(self):  # pragma: no cover - reserved for trace retention
-        pass
-
     def test_strong_model_satisfies_all_four_invariants(self):
         states, violations, count = explore(weak_renew=False)
         self.assertEqual(violations, [], 'the strong model must not violate any invariant')
-        # The bounds are real: the exploration actually reached states at
-        # the budget ceiling and past a lease expiry.
+        # The bounds are real and every action class is exercised: the
+        # budget ceiling is reached, renewal retires epochs, expiry and
+        # revocation fire - otherwise the invariants would be vacuous.
         at_ceiling = [key for key, state in states.items()
                       if state['spent'] + state['reserved'] == BUDGET_TOTAL]
         self.assertTrue(at_ceiling, 'the bounds must be exercised, not trivially avoided')
+        self.assertTrue(any(state['epoch_history'] for state in states.values()),
+                        'renewals must be exercised for EpochNew to be non-vacuous')
+        self.assertTrue(any(state['rev'] for state in states.values()),
+                        'revocation must be exercised for NoResurrect to be non-vacuous')
+        self.assertTrue(any(isinstance(lease, int)
+                            for state in states.values() for lease in state['leases'].values()),
+                        'live leases must be exercised for Expire to be non-vacuous')
         self.assertGreater(count, 1)
 
     def test_weakened_model_produces_a_preserved_counterexample(self):
@@ -191,6 +202,8 @@ class TLAGrantLifecycleMirror(unittest.TestCase):
         invariants_broken = {name for _, _, names in violations for name in names}
         self.assertIn('CountMatchesSettled', invariants_broken,
                       'the ledger erasure must violate the settlement invariant')
+        self.assertIn('EpochNew', invariants_broken,
+                      'resurrecting on a retired epoch must violate EpochNew')
         # The minimal counterexample: Init -> Reserve(t1) -> Commit(t1)
         # -> Revoke -> Renew (the settlement ledger is erased with the
         # epoch never moved forward). Reconstruct it deterministically
@@ -202,13 +215,14 @@ class TLAGrantLifecycleMirror(unittest.TestCase):
             self.assertIn(expected, candidates, f'trace step {expected}')
             state = candidates[expected]
             trace.append(expected)
-        self.assertIn('CountMatchesSettled', invariants(state),
+        self.assertIn('CountMatchesSettled', invariants(state, weak_renew=True),
                       'the reconstructed trace must end with the erased ledger')
-        self.assertTrue(invariants(state),
+        self.assertTrue(invariants(state, weak_renew=True),
                         'the reconstructed trace must end in a violated state')
         OUTPUT.mkdir(parents=True, exist_ok=True)
         final = dict(state)
         final['committed'] = sorted(final['committed'])
+        final['epoch_history'] = sorted(final['epoch_history'])
         record = dict(issue='049', model='GrantLifecycle.tla', weakened='WEAK_RENEW = TRUE',
                       trace=trace, final_state=final, violated=sorted(invariants(state)),
                       bounds=dict(BUDGET_TOTAL=BUDGET_TOTAL, TOKENS=list(TOKENS),
@@ -218,7 +232,7 @@ class TLAGrantLifecycleMirror(unittest.TestCase):
         # Deterministic preservation: the same trace regenerates byte-for-byte.
         again = json.loads((OUTPUT / 'counterexample.json').read_text())
         self.assertEqual(again['trace'], trace)
-        self.assertEqual(again['violated'], invariants(state))
+        self.assertEqual(again['violated'], sorted(invariants(state, weak_renew=True)))
 
 
 if __name__ == '__main__':
