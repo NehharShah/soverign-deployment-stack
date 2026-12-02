@@ -1,12 +1,12 @@
 # Next issue
 
-- Issue: [#55 - Generate a reviewable policy candidate with sovereign init](https://github.com/NehharShah/soverign-deployment-stack/issues/55).
-- Blockers #19 and #41 both closed (#54 skipped — still blocked by open
-  #51/#53).
-- Branch: `issue-55-init-policy-candidate`. PR: pending creation
-  (targeting main).
-- Plan: `.agent/plans/init-policy-candidate.md`.
-- Host-only Rust acceptance; no KVM prerequisite for #55 evidence.
+- Issue: [#45 - Replace workloads with fresh scratch and identity generations](https://github.com/NehharShah/soverign-deployment-stack/issues/45).
+- Blocker #44 closed (#134 merged).
+- Branch: `issue-45-workload-replacement-generations`. PR: #135 (targeting
+  main).
+- Plan: `.agent/plans/workload-replacement-generations.md`.
+- KVM-only acceptance (`python3 tests/kvm/issue_045.py`); DECLARED/
+  UNKNOWN on this macOS host until the CI KVM job runs.
 - Note: GitHub Actions minutes exhausted (user-confirmed): CI may fail
   unrelated to the diff; merge follows locally verified green gates at
   the exact head SHA.

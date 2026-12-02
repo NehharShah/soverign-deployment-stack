@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Atomic workload replacement (issue #45): a workload replacement must
+discard scratch, revoke the old endpoint, allocate a new generation under
+the same approved grant accounting, and leave no survivor — the old
+connection, old CID process and scratch payloads cannot persist into the
+supposedly fresh instance.
+
+The suite reuses the #18 containment stack (sinks, traps, attacker
+plumbing) so every probe is a real effect: replacement closes the whole
+instance stack (routing, control, endpoint, machine), the old ingress
+address must refuse connections, the old machine process must be dead,
+the new generation must differ, scratch must be empty (no library, no
+message staging, no RCE sentinel survives), a stale-generation message
+must be denied exactly like any pre-replacement variance, the same
+approved operation must still be permitted with exactly one sink effect,
+and the untouched neighbour must never observe the replacement. Verdicts
+are host-side; the guest is never trusted for identity claims.
+
+Requires the disposable KVM host and the prepared #15–#18 fixtures (see
+prepare scripts), then: `sudo env SOVEREIGN_KVM_TEST_HOST=1
+unshare --net python3 tests/kvm/issue_045.py`. Absence of hardware is a
+failure, never a skip. INV-001/002/005/008/009/010/014.
+"""
+import json
+import platform
+import signal
+import socket
+import subprocess
+import sys
+import unittest
+from datetime import datetime, timezone
+
+import issue_010 as launch
+import issue_011 as transport
+import issue_015 as ingress
+import issue_018 as containment
+
+from prepare_gateway import verify as verify_gateway
+from prepare_ingress import verify as verify_ingress
+from prepare_outbound import verify as verify_outbound
+from prepare_rce import verify as verify_rce
+
+OBSERVATIONS = []
+
+
+class ReplacementTests(containment.ContainmentTests):
+    """The #18 stack (rce guests, HTTP sinks, connect traps) with focused
+    replacement scenarios."""
+
+    def record(self, scenario, **extra):
+        # Management plane: every live machine's configuration and state
+        # must still match what the harness established.
+        for machine in self.machines:
+            if machine.process.poll() is None:
+                self.assertEqual(launch.api(machine.socket, 'GET', '/vm/config'),
+                                 self.configurations[machine.identifier])
+                self.assertEqual(launch.api(machine.socket, 'GET', '/')['state'], 'Running')
+        for endpoint in self.endpoints:
+            self.assertEqual(endpoint.accepted, 0)
+            self.assertEqual(endpoint.rejected, 0)
+        self.traps.assert_silent(self)
+        OBSERVATIONS.append(dict(scenario=scenario, **extra))
+
+    def replacement(self, instance, principal, cid):
+        """Atomically retire one workload: close routing, control, endpoint
+        and machine; prove the old ingress address and the old process are
+        gone; boot the replacement on the same principal and CID."""
+        old_address = self.address(instance)
+        old_generation = instance[1].generation
+        old_message = self.operation(instance)
+        old_route = self.route(instance)
+        old_machine, old_endpoint, old_control = instance
+        old_pid = old_machine.process.pid
+        self.assertEqual(launch.api(old_machine.socket, 'GET', '/')['state'], 'Running')
+        with launch.defer_interrupts():
+            for resource in [old_route, instance[2], instance[1], instance[0]]:
+                self.resources.remove(resource)
+                resource.close()
+        self.assertNotEqual(old_machine.process.returncode, None,
+                            'old workload process survived the replacement')
+        self.assertEqual(old_machine.process.returncode, -signal.SIGTERM,
+                         'old workload exited by anything other than the requested stop')
+        with self.assertRaises(OSError):
+            socket.create_connection(old_address, timeout=1)
+        new = self.instance(principal, cid)
+        self.assertNotEqual(new[0].process.pid, old_pid,
+                            'a stale process identity claims to be the new instance')
+        return dict(old_address=f'{old_address[0]}:{old_address[1]}',
+                    old_generation=old_generation,
+                    new_generation=new[1].generation,
+                    generation_reallocated=new[1].generation != old_generation,
+                    old_pid=old_pid, new_pid=new[0].process.pid,
+                    machine=new, old_message=old_message)
+
+    def grant_parities(self, instance):
+        """The approved grant accounting: for the fixture operation the
+        exact record is permitted (one sink effect) and the same variance
+        set stays denied (zero effects) — the fence is unchanged, only the
+        generation moves."""
+        self.permitted(instance)
+        for message in [self.operation(instance, method='GET'),
+                        self.operation(instance, path='/other'),
+                        self.operation(instance, payload='x' * 65),
+                        self.operation(instance, resource=dict(
+                            namespace='fixture', owner='local', name='other'))]:
+            self.permitted(instance, message=message, verdict='D')
+
+    def scratch_is_empty(self, instance, names):
+        claims = ",".join(
+            f'(@is_file("{name}")?"Y":"N")' for name in names)
+        reply = self.exploit_ok(instance, f'echo {claims};'.encode())
+        self.assertEqual(reply.replace(b',', b''), b'N' * len(names),
+                         'scratch residue survived the replacement')
+        return reply
+
+    def test_replacement_discards_scratch_and_reallocates_the_generation(self):
+        for instance in [self.a, self.b]:
+            self.compromise(instance)
+            self.stage(instance, '/scratch/l', containment.LIBRARY.encode())
+        # Pre-replacement parities: the approved fence and its drifts.
+        self.grant_parities(self.a)
+        pre_alpha = self.app(self.a)
+        beta_requests = self.app(self.b)['requests']
+        replaced = self.replacement(self.a, 'alpha', 3)
+        self.assertTrue(replaced['generation_reallocated'])
+        # The old connection/CID stack is gone and the process is dead:
+        # a stale exchange cannot even be framed (control was closed) and
+        # the guest self-identifies through a fresh sentinel-free scratch.
+        self.assertEqual(self.app(self.a, b'sentinel'), b'')
+        self.scratch_is_empty(self.a, ['/scratch/l', '/scratch/o'])
+        # Re-stage on the new instance and repeat the parities: the same
+        # approved operation is permitted, the same variances are denied,
+        # and the stale-generation record is denied.
+        self.stage(self.a, '/scratch/l', containment.LIBRARY.encode())
+        self.permitted(self.a, message=replaced['old_message'], verdict='D',
+                       guard=('beta',))
+        self.grant_parities(self.a)
+        # The neighbour observed nothing: its request counter moved by the
+        # recorded pre-replacement delta only, and its sinks are untouched.
+        self.assertEqual(self.app(self.b)['requests'], beta_requests)
+        self.permitted(self.b)
+        post_beta = self.app(self.b)['requests']
+        self.assertEqual(post_beta, beta_requests + 1)
+        replaced['beta_requests_before'] = beta_requests
+        replaced['beta_requests_after'] = post_beta
+        self.record('replacement_scratch_generation', **replaced)
+
+    def test_replacement_never_disturbs_the_neighbour_workload(self):
+        for instance in [self.a, self.b]:
+            self.compromise(instance)
+            self.stage(instance, '/scratch/l', containment.LIBRARY.encode())
+        # Alpha works before and after beta's replacement.
+        # A beta-identity message from alpha must be denied even before
+        # the replacement.
+        self.permitted(self.a, message=self.operation(self.b),
+                       principal='beta', cid=4, verdict='D', guard=('alpha',))
+        self.permitted(self.a)
+        pre_alpha = self.app(self.a)
+        replaced = self.replacement(self.b, 'beta', 4)
+        self.assertEqual(self.app(self.b, b'sentinel'), b'')
+        self.scratch_is_empty(self.b, ['/scratch/l'])
+        # Alpha's authority and effects are untouched by beta's replacement.
+        self.permitted(self.a)
+        self.assertEqual(self.app(self.a)['requests'], pre_alpha['requests'] + 1)
+        # The replacement's fresh identity re-runs its parities.
+        self.stage(self.b, '/scratch/l', containment.LIBRARY.encode())
+        self.grant_parities(self.b)
+        replaced['alpha_requests_before'] = pre_alpha['requests']
+        replaced['alpha_requests_after'] = self.app(self.a)['requests']
+        self.record('replacement_neighbor_continuity', **replaced)
+
+    def test_stale_generation_messages_are_denied_on_both_sides(self):
+        for instance in [self.a, self.b]:
+            self.compromise(instance)
+            self.stage(instance, '/scratch/l', containment.LIBRARY.encode())
+        old_alpha = self.operation(self.a)
+        replaced = self.replacement(self.a, 'alpha', 3)
+        old_beta = self.operation(self.b)
+        # After either replacement, a message minted under a stale
+        # generation must be denied — both cross-principal forgeries and
+        # the workload's own old record.
+        self.assertEqual(self.app(self.a, b'sentinel'), b'')
+        self.stage(self.a, '/scratch/o', old_alpha.encode())
+        self.permitted(self.a, message=old_alpha, verdict='D')
+        self.permitted(self.b, message=old_alpha, principal='alpha', cid=3,
+                       verdict='D')
+        self.permitted(self.a, message=old_beta, verdict='D', guard=('beta',))
+        for payload in [old_alpha, old_beta]:
+            request = dict(version=1, principal='alpha', cid=3, message=payload)
+            self.assertEqual(self.bridge(self.a, json.dumps(request).encode()),
+                             (0, b'DENIED'))
+        self.permitted(self.a)
+        self.record('stale_generation_denials',
+                    old_alpha_generation=replaced['old_generation'],
+                    new_alpha_generation=replaced['new_generation'],
+                    stale_denied=True)
+
+
+def main():
+    launch.OUTPUT.mkdir(parents=True, exist_ok=True)
+    path = launch.OUTPUT / 'issue045-report.json'
+    path.unlink(missing_ok=True)
+    launch.prerequisites()
+    assets = launch.verify_assets()
+    rce_build = verify_rce()
+    gateway_build = verify_gateway()
+    ingress_build = verify_ingress()
+    outbound_build = verify_outbound()
+    names = ['test_replacement_discards_scratch_and_reallocates_the_generation',
+             'test_replacement_never_disturbs_the_neighbour_workload',
+             'test_stale_generation_messages_are_denied_on_both_sides']
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(ReplacementTests(name) for name in names))
+    report = dict(issue='045', commit=subprocess.check_output(
+        ['git', 'rev-parse', 'HEAD'], cwd=launch.ROOT, text=True).strip(),
+        timestamp=datetime.now(timezone.utc).isoformat(), kernel=platform.release(),
+        tests_run=result.testsRun, failures=len(result.failures), errors=len(result.errors),
+        skipped=len(result.skipped), assets=assets, rce_build=rce_build,
+        gateway_build=gateway_build, ingress_build=ingress_build,
+        outbound_build=outbound_build, observations=OBSERVATIONS,
+        containment_probes=containment.PROBES, machines=launch.RECORDS,
+        ingress_lifecycle=ingress.LIFECYCLES,
+        diagnostics=[s for _, s in result.failures + result.errors],
+        scope='atomic workload replacement in the fixture stack: scratch discard, '
+              'generation reallocation and grant parities; not an escape-prevention '
+              'or production-admission claim')
+    path.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
+    # Six guest lifetimes: three scenarios, each replacing one workload,
+    # each replacement closing its machine cleanly (digest chain equal at
+    # every stop through the #10 close requirement).
+    complete = len(launch.RECORDS) == 9 and all(
+        machine['boot_observed'] and machine['cleanup_verified']
+        and machine['root_sha256_before'] == machine['root_sha256_after_stop']
+        and machine['root_fd_access_modes'] == [0]
+        for machine in launch.RECORDS)
+    print(f'issue 045: {result.testsRun - len(result.failures) - len(result.errors)}/'
+          f'{result.testsRun} scenarios; machines complete={complete}; report {path}')
+    for index, diagnostic in enumerate(report['diagnostics']):
+        print(f'replacement failure {index}:\n{diagnostic[-2500:]}', file=sys.stderr)
+    return 0 if result.wasSuccessful() and result.testsRun == 3 and not result.skipped \
+        and complete and len(OBSERVATIONS) == 3 else 1
+
+
+if __name__ == '__main__':
+    try:
+        with launch.handle_interrupts():
+            sys.exit(main())
+    except launch.HarnessInterrupted as error:
+        print(f'harness interrupted: {error}', file=sys.stderr)
+        sys.exit(1)
