@@ -293,7 +293,7 @@ impl std::fmt::Display for AwsSigningError {
 impl std::error::Error for AwsSigningError {}
 
 impl AwsSigningError {
-    fn denial_class_string(&self) -> &'static str {
+    pub(crate) fn denial_class_string(&self) -> &'static str {
         match self {
             Self::InvalidPlan { .. } => "InvalidPlan",
             Self::InvalidCredential => "InvalidCredential",
