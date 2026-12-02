@@ -12,7 +12,7 @@ host injection are all refused. INV-001/003/005/010/012/013/014; ADR-0001
 
 ## Context
 
-#26 (`src/connector.rs`) admitted attempts against a `ConnectorSpec` whose
+`#26` (`src/connector.rs`) admitted attempts against a `ConnectorSpec` whose
 `CredentialRef` names the credential the dispatch layer will use; the injection
 location was a fixed constant with no actual injection mechanism. #29 produced
 host-held leases carrying credential bytes. #30 adds the missing seam:
