@@ -10,7 +10,7 @@ broader. INV-001/003/005/010/012/013/014; ADR-0001, ADR-0004.
 
 ## Context
 
-#32 produces the SigV4 `Authorization` set for a capability-bound admitted
+`#32` produces the SigV4 `Authorization` set for a capability-bound admitted
 attempt. #33 narrows which AWS requests the connector family can reach at
 all: the S3 object operation, in one declared bucket, under one declared
 key-prefix, within one declared size budget. Host-only Rust; no KVM, no live
@@ -78,7 +78,7 @@ S3; the signing math is already vector-verified (#32).
 Closes the S3 side of the #32 boundary: the signing adapter can now only be
 pointed at the declared bucket/prefix/operation/budget. Honest status:
 capability enforcement VERIFIED at the fixture level; signing VERIFIED via
-#32's vector pins; live S3 behavior (bucket policy enforcement, region
+`#32`'s vector pins; live S3 behavior (bucket policy enforcement, region
 resolution, access-point semantics at AWS) UNKNOWN.
 
 ## Rollback
