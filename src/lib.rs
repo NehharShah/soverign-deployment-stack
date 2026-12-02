@@ -9,6 +9,7 @@
 pub mod analyzer;
 pub mod authority;
 pub mod aws;
+pub mod candidate;
 pub mod compile;
 pub mod connector;
 pub mod decider;
