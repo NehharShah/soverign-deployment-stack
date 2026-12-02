@@ -19,6 +19,7 @@ pub mod identity;
 pub mod injection;
 pub mod manifest;
 pub mod pgbridge;
+pub mod pgrole;
 pub mod s3;
 pub mod secrets;
 pub mod vault;
