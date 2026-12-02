@@ -23,7 +23,9 @@ ignore = [
 
 [licenses]
 version = 2
-allow = ["Apache-2.0", "MIT"]
+# BSD-3-Clause: `subtle` (dependency of RustCrypto `digest`, pulled by the
+# pinned `hmac`/`sha2` pairing used for host-side AWS SigV4 key derivation).
+allow = ["Apache-2.0", "MIT", "BSD-3-Clause"]
 confidence-threshold = 0.93
 
 # serde's derive macros use Unicode identifier tables under this permissive license.
