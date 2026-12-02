@@ -50,7 +50,7 @@ pub const MAX_MANIFEST_BYTES: usize = 16 * 1024;
 pub const MAX_LAYER_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 64;
 pub const MAX_ENTRY_BYTES: usize = 1024;
-pub const MAX_TOTAL_EXTRACT_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_TOTAL_EXTRACT_BYTES: usize = 1024 * 1024;
 
 const DIGEST_PREFIX: &str = "sha256:";
 const LAYER_MEDIA_TYPE: &str = "application/vnd.oci.image.layer.v1.tar";
@@ -81,6 +81,8 @@ pub enum OciError {
         expected: &'static str,
     },
     Malformed,
+    /// A JSON object carried the same key twice; the ambiguity refuses.
+    DuplicateKey,
     TooManyLayers {
         limit: usize,
     },
@@ -132,6 +134,10 @@ impl fmt::Display for OciError {
                 write!(f, "{field} must be {expected}")
             }
             Self::Malformed => write!(f, "input is not well-formed JSON"),
+            Self::DuplicateKey => write!(
+                f,
+                "a JSON object carries a duplicate key; the ambiguity refuses"
+            ),
             Self::TooManyLayers { limit } => {
                 write!(f, "manifest exceeds the maximum of {limit} layers")
             }
@@ -233,7 +239,11 @@ impl LayerStore {
         Ok(())
     }
 
-    fn lookup(&self, digest: &Digest, recorded_size: u64) -> Result<&[u8], OciError> {
+    fn lookup<'a>(
+        &'a self,
+        digest: &Digest,
+        recorded_size: u64,
+    ) -> Result<VerifiedLayer<'a>, OciError> {
         let bytes = self
             .layers
             .get(&digest.digest_string())
@@ -246,7 +256,10 @@ impl LayerStore {
         if sha256_hex(bytes) != digest.hex {
             return Err(OciError::LayerDigestMismatch);
         }
-        Ok(bytes)
+        Ok(VerifiedLayer {
+            digest: digest.clone(),
+            bytes,
+        })
     }
 }
 
@@ -277,19 +290,228 @@ impl ParsedManifest {
     }
 }
 
-fn string_field(field: &serde_json::Value, name: &'static str) -> Result<String, OciError> {
-    field
-        .as_str()
-        .map(|value| value.to_owned())
-        .ok_or(OciError::WrongType {
-            field: name,
-            expected: "a string",
-        })
+/// A strict JSON subset sufficient for OCI manifests: objects, arrays,
+/// strings, and unsigned integers, at most three levels deep, with every
+/// key unique — `serde`'s derived last-write-wins is never used, so a
+/// duplicated field (a cross-parser ambiguity) refuses here exactly as
+/// it does in the `#19`/`#55` parsers.
+struct StrictValue {
+    object: Vec<(String, StrictValue)>,
+    array: Vec<StrictValue>,
+    string: Option<String>,
+    number: Option<u64>,
+}
+
+const MAX_JSON_DEPTH: usize = 4;
+
+struct StrictParser<'a> {
+    bytes: &'a [u8],
+    position: usize,
+    depth: usize,
+}
+
+impl<'a> StrictParser<'a> {
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.position).copied()
+    }
+
+    fn expect(&mut self, byte: u8) -> Result<(), OciError> {
+        if self.peek() == Some(byte) {
+            self.position += 1;
+            Ok(())
+        } else {
+            Err(OciError::Malformed)
+        }
+    }
+
+    fn skip_ws(&mut self) {
+        while matches!(
+            self.peek(),
+            Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
+        ) {
+            self.position += 1;
+        }
+    }
+
+    fn parse_unsigned(&mut self) -> Result<u64, OciError> {
+        let start = self.position;
+        while matches!(self.peek(), Some(byte) if byte.is_ascii_digit()) {
+            self.position += 1;
+        }
+        std::str::from_utf8(&self.bytes[start..self.position])
+            .map_err(|_| OciError::Malformed)?
+            .parse::<u64>()
+            .map_err(|_| OciError::Malformed)
+    }
+
+    fn parse_string(&mut self) -> Result<String, OciError> {
+        self.expect(b'"')?;
+        let start = self.position;
+        while let Some(byte) = self.peek() {
+            match byte {
+                b'"' => {
+                    let text = std::str::from_utf8(&self.bytes[start..self.position])
+                        .map_err(|_| OciError::Malformed)?
+                        .to_owned();
+                    self.position += 1;
+                    return Ok(text);
+                }
+                0x00..=0x1f | 0x7f => return Err(OciError::Malformed),
+                b'\\' => {
+                    // Only the harmless escape forms appear in practice;
+                    // refuse rather than interpret anything.
+                    return Err(OciError::Malformed);
+                }
+                _ => self.position += 1,
+            }
+        }
+        Err(OciError::Malformed)
+    }
+
+    fn parse_value(&mut self) -> Result<StrictValue, OciError> {
+        self.depth += 1;
+        if self.depth > MAX_JSON_DEPTH {
+            self.depth -= 1;
+            return Err(OciError::Malformed);
+        }
+        self.skip_ws();
+        let value = match self.peek() {
+            Some(b'{') => {
+                self.expect(b'{')?;
+                let mut object: Vec<(String, StrictValue)> = Vec::new();
+                self.skip_ws();
+                if self.peek() == Some(b'}') {
+                    self.position += 1;
+                } else {
+                    loop {
+                        self.skip_ws();
+                        let key = self.parse_string()?;
+                        self.skip_ws();
+                        self.expect(b':')?;
+                        let item = self.parse_value()?;
+                        if object.iter().any(|(name, _)| name == &key) {
+                            self.depth -= 1;
+                            return Err(OciError::DuplicateKey);
+                        }
+                        object.push((key, item));
+                        self.skip_ws();
+                        match self.peek() {
+                            Some(b',') => self.position += 1,
+                            Some(b'}') => {
+                                self.position += 1;
+                                break;
+                            }
+                            _ => {
+                                self.depth -= 1;
+                                return Err(OciError::Malformed);
+                            }
+                        }
+                    }
+                }
+                StrictValue {
+                    object,
+                    array: Vec::new(),
+                    string: None,
+                    number: None,
+                }
+            }
+            Some(b'[') => {
+                self.expect(b'[')?;
+                let mut array = Vec::new();
+                self.skip_ws();
+                if self.peek() == Some(b']') {
+                    self.position += 1;
+                } else {
+                    loop {
+                        self.skip_ws();
+                        array.push(self.parse_value()?);
+                        self.skip_ws();
+                        match self.peek() {
+                            Some(b',') => self.position += 1,
+                            Some(b']') => {
+                                self.position += 1;
+                                break;
+                            }
+                            _ => {
+                                self.depth -= 1;
+                                return Err(OciError::Malformed);
+                            }
+                        }
+                    }
+                }
+                StrictValue {
+                    object: Vec::new(),
+                    array,
+                    string: None,
+                    number: None,
+                }
+            }
+            Some(b'"') => {
+                let string = self.parse_string()?;
+                StrictValue {
+                    object: Vec::new(),
+                    array: Vec::new(),
+                    string: Some(string),
+                    number: None,
+                }
+            }
+            Some(byte) if byte.is_ascii_digit() => {
+                let number = self.parse_unsigned()?;
+                StrictValue {
+                    object: Vec::new(),
+                    array: Vec::new(),
+                    string: None,
+                    number: Some(number),
+                }
+            }
+            _ => {
+                self.depth -= 1;
+                return Err(OciError::Malformed);
+            }
+        };
+        self.depth -= 1;
+        Ok(value)
+    }
+
+    fn parse_document(mut self) -> Result<StrictValue, OciError> {
+        let value = self.parse_value()?;
+        self.skip_ws();
+        if self.position != self.bytes.len() {
+            return Err(OciError::Malformed);
+        }
+        Ok(value)
+    }
+}
+
+impl StrictValue {
+    fn object(&self) -> Option<&[(String, StrictValue)]> {
+        if self.array.is_empty() && self.string.is_none() && self.number.is_none() {
+            Some(&self.object)
+        } else {
+            None
+        }
+    }
+
+    fn array(&self) -> Option<&[StrictValue]> {
+        if self.object.is_empty() && self.string.is_none() && self.number.is_none() {
+            Some(&self.array)
+        } else {
+            None
+        }
+    }
+
+    fn string(&self) -> Option<&str> {
+        self.string.as_deref()
+    }
+
+    fn unsigned(&self) -> Option<u64> {
+        self.number
+    }
 }
 
 /// Parse one OCI image manifest document within bounds and against the
 /// strict subset (schema version 2, OCI media types, known fields
-/// only, at most 8 uncompressed layers).
+/// only, at most 8 uncompressed layers, every key unique).
 pub fn parse_manifest(input: &[u8]) -> Result<ParsedManifest, OciError> {
     if input.len() > MAX_MANIFEST_BYTES {
         return Err(OciError::ManifestTooLarge {
@@ -297,12 +519,17 @@ pub fn parse_manifest(input: &[u8]) -> Result<ParsedManifest, OciError> {
         });
     }
     let text = std::str::from_utf8(input).map_err(|_| OciError::Malformed)?;
-    let value: serde_json::Value = serde_json::from_str(text).map_err(|_| OciError::Malformed)?;
-    let root = value.as_object().ok_or(OciError::WrongType {
+    let parser = StrictParser {
+        bytes: text.as_bytes(),
+        position: 0,
+        depth: 0,
+    };
+    let root = parser.parse_document()?;
+    let root_object = root.object().ok_or(OciError::WrongType {
         field: "manifest",
         expected: "an object",
     })?;
-    for key in root.keys() {
+    for (key, _) in root_object {
         if !matches!(
             key.as_str(),
             "schemaVersion" | "mediaType" | "config" | "layers"
@@ -310,120 +537,150 @@ pub fn parse_manifest(input: &[u8]) -> Result<ParsedManifest, OciError> {
             return Err(OciError::UnknownField { object: "manifest" });
         }
     }
-    match root.get("schemaVersion") {
-        Some(serde_json::Value::Number(number)) if number.as_u64() == Some(2) => {}
-        Some(serde_json::Value::Number(_)) => return Err(OciError::UnsupportedManifestVersion),
-        Some(_) => {
+    fn field<'v>(object: &'v [(String, StrictValue)], name: &str) -> Option<&'v StrictValue> {
+        object
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value)
+    }
+    let version = field(root_object, "schemaVersion").ok_or(OciError::MissingField {
+        object: "manifest",
+        field: "schemaVersion",
+    })?;
+    match version.unsigned() {
+        Some(2) => {}
+        Some(_) => return Err(OciError::UnsupportedManifestVersion),
+        None => {
             return Err(OciError::WrongType {
                 field: "manifest.schemaVersion",
                 expected: "an integer",
             });
         }
-        None => {
-            return Err(OciError::MissingField {
-                object: "manifest",
-                field: "schemaVersion",
-            });
-        }
     }
-    match root.get("mediaType") {
-        Some(media) if media.as_str() == Some(MANIFEST_MEDIA_TYPE) => {}
-        Some(_) => return Err(OciError::UnsupportedManifestMediaType),
-        None => {
-            return Err(OciError::MissingField {
-                object: "manifest",
-                field: "mediaType",
-            });
-        }
+    let media = field(root_object, "mediaType").ok_or(OciError::MissingField {
+        object: "manifest",
+        field: "mediaType",
+    })?;
+    if media.string() != Some(MANIFEST_MEDIA_TYPE) {
+        return Err(OciError::UnsupportedManifestMediaType);
     }
-    let config_value = root.get("config").ok_or(OciError::MissingField {
+    let config = field(root_object, "config").ok_or(OciError::MissingField {
         object: "manifest",
         field: "config",
     })?;
-    let config_object = config_value.as_object().ok_or(OciError::WrongType {
+    let config_object = config.object().ok_or(OciError::WrongType {
         field: "manifest.config",
         expected: "an object",
     })?;
-    for key in config_object.keys() {
+    for (key, _) in config_object {
         if !matches!(key.as_str(), "mediaType" | "digest" | "size") {
             return Err(OciError::UnknownField { object: "config" });
         }
     }
-    let config_digest = Digest::parse(string_field(
-        config_object.get("digest").ok_or(OciError::MissingField {
-            object: "config",
-            field: "digest",
-        })?,
-        "config.digest",
-    )?)?;
-    let layers_value = root.get("layers").ok_or(OciError::MissingField {
+    let config_digest = Digest::parse(
+        field(config_object, "digest")
+            .and_then(|value| value.string())
+            .ok_or(OciError::MissingField {
+                object: "config",
+                field: "digest",
+            })?,
+    )?;
+    let layers = field(root_object, "layers").ok_or(OciError::MissingField {
         object: "manifest",
         field: "layers",
     })?;
-    let layers_array = layers_value.as_array().ok_or(OciError::WrongType {
+    let layers_array = layers.array().ok_or(OciError::WrongType {
         field: "manifest.layers",
         expected: "an array",
     })?;
     if layers_array.len() > 8 {
         return Err(OciError::TooManyLayers { limit: 8 });
     }
-    let mut layers: Vec<(Digest, u64)> = Vec::new();
+    let mut parsed_layers: Vec<(Digest, u64)> = Vec::new();
     for layer in layers_array {
-        let layer_object = layer.as_object().ok_or(OciError::WrongType {
+        let layer_object = layer.object().ok_or(OciError::WrongType {
             field: "layer",
             expected: "an object",
         })?;
-        for key in layer_object.keys() {
+        for (key, _) in layer_object {
             if !matches!(key.as_str(), "mediaType" | "digest" | "size") {
                 return Err(OciError::UnknownField { object: "layer" });
             }
         }
-        match layer_object.get("mediaType") {
-            Some(media) if media.as_str() == Some(LAYER_MEDIA_TYPE) => {}
-            Some(_) => return Err(OciError::UnsupportedLayerMediaType),
-            None => {
-                return Err(OciError::MissingField {
-                    object: "layer",
-                    field: "mediaType",
-                });
-            }
+        let media = field(layer_object, "mediaType").ok_or(OciError::MissingField {
+            object: "layer",
+            field: "mediaType",
+        })?;
+        if media.string() != Some(LAYER_MEDIA_TYPE) {
+            return Err(OciError::UnsupportedLayerMediaType);
         }
-        let digest = Digest::parse(string_field(
-            layer_object.get("digest").ok_or(OciError::MissingField {
-                object: "layer",
-                field: "digest",
-            })?,
-            "layer.digest",
-        )?)?;
-        let size = layer_object
-            .get("size")
+        let digest = Digest::parse(
+            field(layer_object, "digest")
+                .and_then(|value| value.string())
+                .ok_or(OciError::MissingField {
+                    object: "layer",
+                    field: "digest",
+                })?,
+        )?;
+        let size = field(layer_object, "size")
+            .and_then(|value| value.unsigned())
             .ok_or(OciError::MissingField {
                 object: "layer",
                 field: "size",
-            })?
-            .as_u64()
-            .ok_or(OciError::WrongType {
-                field: "layer.size",
-                expected: "an unsigned integer",
             })?;
-        layers.push((digest, size));
+        parsed_layers.push((digest, size));
     }
     Ok(ParsedManifest {
         config: config_digest,
-        layers,
+        layers: parsed_layers,
     })
+}
+
+/// A layer whose bytes this module verified against their digest and
+/// recorded size. There is no public constructor: the only path in is
+/// `LayerStore` verification, so `extract` can never see unverified
+/// bytes.
+pub struct VerifiedLayer<'a> {
+    digest: Digest,
+    bytes: &'a [u8],
+}
+
+impl VerifiedLayer<'_> {
+    pub fn digest(&self) -> &Digest {
+        &self.digest
+    }
+}
+
+/// The verified ingestion result: the strict manifest plus every
+/// layer's verified bytes handed out as non-forgeable handles.
+pub struct Ingested<'a> {
+    manifest: ParsedManifest,
+    verified: Vec<VerifiedLayer<'a>>,
+}
+
+impl Ingested<'_> {
+    /// The verified manifest declarations.
+    pub fn manifest(&self) -> &ParsedManifest {
+        &self.manifest
+    }
+
+    /// The verified layer handles, in manifest order.
+    pub fn layers(&self) -> &[VerifiedLayer<'_>] {
+        &self.verified
+    }
 }
 
 /// Ingest an artifact: strict manifest parse plus full verification of
 /// every referenced layer against the fetched store (digest and size,
-/// both directions). Returns the verified declarations only; the layer
-/// contents stay in the store.
-pub fn ingest(manifest_bytes: &[u8], store: &LayerStore) -> Result<ParsedManifest, OciError> {
+/// both directions). The verified bytes travel as non-forgeable
+/// handles only.
+pub fn ingest<'a>(manifest_bytes: &[u8], store: &'a LayerStore) -> Result<Ingested<'a>, OciError> {
     let manifest = parse_manifest(manifest_bytes)?;
+    let mut verified: Vec<VerifiedLayer<'a>> = Vec::new();
     for (digest, recorded_size) in manifest.layers() {
-        store.lookup(digest, *recorded_size)?;
+        verified.push(store.lookup(digest, *recorded_size)?);
     }
-    Ok(manifest)
+    Ok(Ingested { manifest, verified })
 }
 
 /// One extracted filesystem object: a clean relative path and its byte
@@ -486,9 +743,19 @@ fn contained_path(raw: &str) -> Result<String, OciError> {
 }
 
 /// Extract a verified layer's tar stream into declarative entries.
-/// The walker refuses to yield anything the moment a budget would be
-/// exceeded - partial extractions never surface.
-pub fn extract(layer: &[u8]) -> Result<Vec<ExtractedEntry>, OciError> {
+/// The handle exists only after digest and size verification, and the
+/// digest is re-checked here too. The walker refuses to yield anything
+/// the moment a budget would be exceeded - partial extractions never
+/// surface.
+pub fn extract(layer: &VerifiedLayer<'_>) -> Result<Vec<ExtractedEntry>, OciError> {
+    // Re-verify: the handle's binding is checked at every consumption.
+    if sha256_hex(layer.bytes) != layer.digest.hex {
+        return Err(OciError::LayerDigestMismatch);
+    }
+    checked_entries(layer.bytes)
+}
+
+fn checked_entries(layer: &[u8]) -> Result<Vec<ExtractedEntry>, OciError> {
     if !layer.len().is_multiple_of(512) {
         return Err(OciError::TarMalformed);
     }

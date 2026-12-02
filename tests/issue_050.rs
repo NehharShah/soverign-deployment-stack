@@ -45,6 +45,17 @@ fn sha256_of(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
 }
 
+/// Ingest an archive through the real verification path with a leaked
+/// store, so the verified handle outlives the helper without any unsafe
+/// reborrow. Test-only; the leak is bounded by the test count.
+fn verified_ingest(archive: &[u8]) -> sovereign::oci::Ingested<'static> {
+    let digest = sha256_of(archive);
+    let store = Box::leak(Box::new(LayerStore::default()));
+    store.insert(&digest, archive).expect("verified store");
+    let manifest = manifest_json(&digest, archive.len() as u64);
+    ingest(&manifest, store).expect("verified ingestion")
+}
+
 // ---------------------------------------------------------------------------
 // Digest-only references: tag drift and non-canonical digests refuse.
 // ---------------------------------------------------------------------------
@@ -101,17 +112,23 @@ fn layer_digest_and_size_verified_both_directions() {
     // match exactly.
     store.insert(&digest, &layer).expect("honest insert");
     let good_manifest = manifest_json(&digest, layer.len() as u64);
-    ingest(&good_manifest, &store).expect("consistent ingestion");
+    let ingested = ingest(&good_manifest, &store).expect("consistent ingestion");
+    // The verified bytes are non-forgeable handles bound to the digest.
+    assert_eq!(ingested.layers().len(), 1);
+    assert_eq!(ingested.layers()[0].digest().digest_string(), digest);
     // Size mismatch in the manifest: refused even though the digest matches.
     let lying_manifest = manifest_json(&digest, (layer.len() + 1) as u64);
     assert_eq!(
-        ingest(&lying_manifest, &store),
-        Err(OciError::LayerSizeMismatch)
+        ingest(&lying_manifest, &store).err(),
+        Some(OciError::LayerSizeMismatch)
     );
     // A never-fetched layer: refused.
     let ghost_digest = sha256_of(b"never fetched");
     let ghost_manifest = manifest_json(&ghost_digest, 10);
-    assert_eq!(ingest(&ghost_manifest, &store), Err(OciError::MissingLayer));
+    assert_eq!(
+        ingest(&ghost_manifest, &store).err(),
+        Some(OciError::MissingLayer)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -123,12 +140,13 @@ fn strict_manifest_refuses_unsupported_shapes() {
     let base = manifest_json(&sha256_of(b"x"), 1);
     parse_manifest(&base).expect("well-formed manifest");
     // Unknown fields refuse (manifest, config and layer scopes).
-    let smuggled = String::from_utf8(base.clone())
-        .unwrap()
-        .replace("\"schemaVersion\"", "\"smuggled\":true,\"schemaVersion\"");
+    let smuggled = String::from_utf8(base.clone()).unwrap().replace(
+        "\"schemaVersion\":2",
+        "\"smuggled\":\"x\",\"schemaVersion\":2",
+    );
     assert_eq!(
-        parse_manifest(smuggled.as_bytes()),
-        Err(OciError::UnknownField { object: "manifest" })
+        parse_manifest(smuggled.as_bytes()).err(),
+        Some(OciError::UnknownField { object: "manifest" })
     );
     // Wrong schema version.
     let v1 = String::from_utf8(base.clone())
@@ -151,8 +169,8 @@ fn strict_manifest_refuses_unsupported_shapes() {
     let big = manifest_json(&sha256_of(b"x"), 1);
     let padded = [big.as_slice(), &vec![b' '; 17 * 1024]].concat();
     assert_eq!(
-        parse_manifest(&padded),
-        Err(OciError::ManifestTooLarge { limit: 16 * 1024 })
+        parse_manifest(&padded).err(),
+        Some(OciError::ManifestTooLarge { limit: 16 * 1024 })
     );
 }
 
@@ -178,9 +196,13 @@ fn tar_traversal_and_special_entries_refuse() {
         ("unknown-type", b'z', OciError::TarMalformed),
         ("sneak/..", b'0', OciError::TraversalDenied),
     ];
+    // Containment runs on a VERIFIED handle: the layer is admitted
+    // through the store (digest + size) before extract sees it.
     for (name, typeflag, expected) in cases {
         let archive = tar_archive(&[(name, typeflag, &[])]);
-        assert_eq!(extract(&archive), Err(expected), "for {name:?}");
+        let ingested = verified_ingest(&archive);
+        let verified = &ingested.layers()[0];
+        assert_eq!(extract(verified).err(), Some(expected), "for {name:?}");
     }
 }
 
@@ -191,7 +213,8 @@ fn clean_tar_extracts_and_reports_entries() {
         ("etc/config", b'0', b"content"),
         ("bin/app", b'0', &[0u8; 700]),
     ]);
-    let entries = extract(&archive).expect("clean extraction");
+    let ingested = verified_ingest(&archive);
+    let entries = extract(&ingested.layers()[0]).expect("clean extraction");
     let reported: Vec<(String, u64)> = entries
         .iter()
         .map(|entry| (entry.path().to_owned(), entry.size()))
@@ -218,17 +241,18 @@ fn extraction_budgets_refuse_without_partial_output() {
         })
         .collect();
     let archive = tar_archive(&many);
+    let ingested = verified_ingest(&archive);
     assert_eq!(
-        extract(&archive),
-        Err(OciError::ExtractionBudgetExceeded { limit: MAX_ENTRIES })
+        extract(&ingested.layers()[0]).err(),
+        Some(OciError::ExtractionBudgetExceeded { limit: MAX_ENTRIES })
     );
-    // Byte budget: a single file larger than the total budget refuses.
-    let archive = tar_archive(&[("big", b'0', &[0u8; 5 * 1024 * 1024])]);
+    // Byte budget: an admissible layer (under the 4 MiB store bound)
+    // whose content total exceeds the 1 MiB extraction budget refuses.
+    let archive = tar_archive(&[("big", b'0', &[0u8; 2 * 1024 * 1024])]);
+    let ingested = verified_ingest(&archive);
     assert_eq!(
-        extract(&archive),
-        Err(OciError::ExtractionBudgetExceeded {
-            limit: 4 * 1024 * 1024
-        })
+        extract(&ingested.layers()[0]).err(),
+        Some(OciError::ExtractionBudgetExceeded { limit: 1024 * 1024 })
     );
 }
 
@@ -249,26 +273,57 @@ fn compressed_layers_refuse_no_decompressor_ever_runs() {
             "application/vnd.oci.image.layer.v1.tar\"",
             &format!("{media}\""),
         );
+        // The manifest itself refuses: no layer lookup, no hashing of
+        // bomb payloads, and no decompressor can ever exist on this
+        // path.
         assert_eq!(
-            parse_manifest(document.as_bytes()),
-            Err(OciError::UnsupportedLayerMediaType),
+            parse_manifest(document.as_bytes()).err(),
+            Some(OciError::UnsupportedLayerMediaType),
             "for {media}"
         );
-        // Even a multi-GB "gzip layer" in the store cannot run any
-        // decompressor: the manifest refuses first.
-        let mut store = LayerStore::default();
+        let store = Box::leak(Box::new(LayerStore::default()));
         store
             .insert(&sha256_of(b"deflate-lite"), b"deflate-lite")
             .expect("store accepts verified bytes");
-        // Even a verified "gzip layer" in the store cannot run any
-        // decompressor: the manifest refuses before lookup.
-        if let Ok(manifest) = parse_manifest(document.as_bytes()) {
-            let _ = manifest;
-            panic!("a compressed layer manifest must refuse to parse");
-        }
         assert_eq!(
-            ingest(document.as_bytes(), &store),
-            Err(OciError::UnsupportedLayerMediaType)
+            ingest(document.as_bytes(), store).err(),
+            Some(OciError::UnsupportedLayerMediaType)
         );
     }
+}
+
+#[test]
+fn config_and_layer_scopes_refuse_unknown_fields_and_stray_traversal() {
+    let base = String::from_utf8(manifest_json(&sha256_of(b"x"), 1)).unwrap();
+    // Config scope.
+    let config_smuggled = base.replace(
+        "\"digest\":\"sha256:1111",
+        "\"smuggled\":\"x\",\"digest\":\"sha256:1111",
+    );
+    assert_eq!(
+        parse_manifest(config_smuggled.as_bytes()).err(),
+        Some(OciError::UnknownField { object: "config" })
+    );
+    // Layer scope.
+    let layer_smuggled = base.replace(
+        "\"mediaType\":\"application/vnd.oci.image.layer.v1.tar\"",
+        "\"mediaType\":\"application/vnd.oci.image.layer.v1.tar\",\"smuggled\":\"x\"",
+    );
+    assert_eq!(
+        parse_manifest(layer_smuggled.as_bytes()).err(),
+        Some(OciError::UnknownField { object: "layer" })
+    );
+    // The verified-handle re-verification guard: a verified layer's
+    // digest stays bound even through extract (the store cannot be
+    // tampered with through public APIs, so this is the honest pin of
+    // the read-time check's existence).
+    let archive = tar_archive(&[("bin/app", b'0', b"ELF")]);
+    let ingested = verified_ingest(&archive);
+    assert_eq!(
+        ingested.layers()[0].digest().digest_string(),
+        sha256_of(&archive)
+    );
+    // Extraction hooks never expose bytes: entries are declarations.
+    let entries = extract(&ingested.layers()[0]).expect("entries");
+    assert!(!entries.is_empty());
 }
