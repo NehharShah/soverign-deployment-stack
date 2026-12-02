@@ -196,6 +196,21 @@ fn validate_identifier(name: &str) -> Result<(), PgRoleError> {
     Ok(())
 }
 
+/// The server-side role facts the authority report consumes — derived
+/// exclusively from the subset-verified inventory, never from the role
+/// name.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PgRoleFacts {
+    pub role: String,
+    pub database: String,
+    pub can_drop: bool,
+    pub can_create_extension: bool,
+    pub can_role_switch: bool,
+    pub can_set_session: bool,
+    pub readable: Vec<String>,
+    pub writable: Vec<String>,
+}
+
 /// The privileges the upstream service reports the role *actually* holds.
 /// In production the host collects this from `pg_roles`, `pg_tables`,
 /// `pg_proc` and `relrowsecurity` catalog probes; here it is recorded
@@ -371,6 +386,9 @@ pub enum StatementShape {
 #[derive(Debug)]
 pub struct PgRoleGate {
     envelope: PgRoleEnvelope,
+    /// The effective inventory the gate verified (retained so downstream
+    /// reports derive facts from what the upstream actually holds).
+    gate_effective: EffectivePrivileges,
 }
 
 impl PgRoleGate {
@@ -452,7 +470,10 @@ impl PgRoleGate {
                 });
             }
         }
-        Ok(Self { envelope })
+        Ok(Self {
+            envelope,
+            gate_effective: effective.clone(),
+        })
     }
 
     pub fn envelope(&self) -> &PgRoleEnvelope {
@@ -776,6 +797,43 @@ impl PgRoleGate {
             return Err(PgRoleError::OutsideDeclaredEnvelope);
         }
         Ok(StatementShape::Write { relation })
+    }
+
+    /// The verified role facts the authority report consumes: derived
+    /// exclusively from the **effective** inventory (what the upstream
+    /// actually reports the role holds — fresh-review finding 1), never
+    /// from the declared envelope and never from the role name. The
+    /// gate's subset check guarantees effective ⊆ declared, so these
+    /// conclusions also hold for the declaration, but the declarations
+    /// that the effective inventory does not corroborate (ownership the
+    /// upstream denied, memberships the role does not hold) cannot
+    /// inflate a report verdict.
+    pub fn facts(&self) -> PgRoleFacts {
+        // The gate constructor already refused: superuser, bypass-rls,
+        // create-role/db, replication, undeclared memberships. What
+        // remains is what the ROLE EFFECTIVELY holds upstream.
+        let ownership_held = self.gate_effective.owns_any_object;
+        let membership_held = !self.gate_effective.memberships.is_empty();
+        PgRoleFacts {
+            role: self.envelope.role.clone(),
+            database: self.envelope.database.clone(),
+            // DROP/TRUNCATE/ALTER need object ownership or a privileged
+            // membership that the effective inventory actually reports.
+            can_drop: ownership_held || membership_held,
+            // CREATE EXTENSION requires superuser (PG13+: db-owner +
+            // trusted extension only); the #36 gate already refused a
+            // superuser inventory, so this is false here — trusted-
+            // extension ownership is unmodeled (recorded in evidence).
+            can_create_extension: membership_held,
+            // SET ROLE to a non-member fails server-side; the gate
+            // verified no undeclared memberships. With a declared
+            // membership the role can switch to it server-side.
+            can_role_switch: membership_held,
+            // Own-session settings are always server-permitted.
+            can_set_session: true,
+            readable: self.gate_effective.readable.clone(),
+            writable: self.gate_effective.writable.clone(),
+        }
     }
 
     fn readable_declared(&self, name: &str) -> bool {
