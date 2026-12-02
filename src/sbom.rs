@@ -43,6 +43,8 @@ pub enum SbomError {
         object: &'static str,
     },
     Malformed,
+    /// A JSON object carried the same key twice; the ambiguity refuses.
+    DuplicateKey,
     TooLarge {
         limit: usize,
     },
@@ -81,6 +83,10 @@ impl fmt::Display for SbomError {
                 "{object} contains an unknown field; unsupported features are rejected, not ignored"
             ),
             Self::Malformed => write!(f, "input is not well-formed JSON"),
+            Self::DuplicateKey => write!(
+                f,
+                "a JSON object carries a duplicate key; the ambiguity refuses"
+            ),
             Self::TooLarge { limit } => {
                 write!(f, "SBOM exceeds the maximum accepted size of {limit} bytes")
             }
@@ -224,9 +230,13 @@ pub fn parse_sbom(input: &[u8]) -> Result<SbomDocument, SbomError> {
         });
     }
     let text = std::str::from_utf8(input).map_err(|_| SbomError::Malformed)?;
+    let parse = |error: crate::strictjson::StrictError| match error {
+        crate::strictjson::StrictError::Malformed => SbomError::Malformed,
+        crate::strictjson::StrictError::DuplicateKey => SbomError::DuplicateKey,
+    };
     let root = StrictParser::new(text.as_bytes())
         .parse_document()
-        .map_err(|_| SbomError::Malformed)?;
+        .map_err(parse)?;
     let root = root.object().ok_or(SbomError::Malformed)?;
     for (key, _) in root {
         if !matches!(
@@ -298,10 +308,13 @@ pub fn parse_sbom(input: &[u8]) -> Result<SbomDocument, SbomError> {
             field: "creators",
         })?
         .iter()
-        .filter_map(|value| value.string())
         .map(|value| {
-            bounded(value, 128)?;
-            Ok(value.to_owned())
+            let creator = value.string().ok_or(SbomError::WrongType {
+                field: "creationInfo.creators",
+                expected: "an array of strings",
+            })?;
+            bounded(creator, 128)?;
+            Ok(creator.to_owned())
         })
         .collect::<Result<Vec<_>, SbomError>>()?;
     if creators.is_empty() {
@@ -349,6 +362,16 @@ pub fn parse_sbom(input: &[u8]) -> Result<SbomDocument, SbomError> {
                 field: "SPDXID",
             })?;
         spdx_ref(spdx_id)?;
+        // Bounds-only read: the location is carried by the document,
+        // never followed, and bounded so it cannot become a hidden
+        // channel inside the size budget.
+        if let Some(location) = object
+            .iter()
+            .find(|(key, _)| key == "downloadLocation")
+            .and_then(|(_, value)| value.string())
+        {
+            bounded(location, 256)?;
+        }
         let version = object
             .iter()
             .find(|(key, _)| key == "versionInfo")
@@ -368,6 +391,16 @@ pub fn parse_sbom(input: &[u8]) -> Result<SbomDocument, SbomError> {
             .and_then(|(_, value)| value.array())
         {
             for entry in checksums {
+                if entry.object().is_none() {
+                    return Err(SbomError::BadChecksum);
+                }
+                if let Some(keys) = entry.object() {
+                    for (key, _) in keys {
+                        if !matches!(key.as_str(), "algorithm" | "checksumValue") {
+                            return Err(SbomError::UnknownField { object: "checksum" });
+                        }
+                    }
+                }
                 let algorithm = entry
                     .field("algorithm")
                     .and_then(|value| value.string())
@@ -477,7 +510,8 @@ impl ScanRecord {
     /// a complete inventory (INV-014).
     pub fn record(
         sbom: &SbomDocument,
-        artifact: &Digest,
+        scanned: &Digest,
+        published: &Digest,
         scanner: &Scanner,
     ) -> Result<Self, SbomError> {
         if sbom.packages().is_empty() {
@@ -486,8 +520,15 @@ impl ScanRecord {
         if sbom.creators().is_empty() || sbom.created().is_empty() {
             return Err(SbomError::IncompleteScan);
         }
+        // The unmatched-digest gate: the digest the scan actually ran
+        // against and the digest the record is published under must be
+        // the exact same content identity - any mismatch refuses, so an
+        // unmatched digest can NEVER count as inventory.
+        if scanned != published {
+            return Err(SbomError::DigestMismatch);
+        }
         Ok(Self {
-            artifact: artifact.clone(),
+            artifact: published.clone(),
             scanner: scanner.clone(),
             package_count: sbom.packages().len(),
         })

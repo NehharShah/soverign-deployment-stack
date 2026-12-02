@@ -45,6 +45,7 @@ fn parse(bytes: &[u8]) -> Result<sovereign::sbom::SbomDocument, SbomError> {
 // Parsing and association.
 // ---------------------------------------------------------------------------
 
+
 #[test]
 fn sbom_parses_and_associates_with_the_exact_artifact() {
     let document = parse(&valid_sbom()).expect("valid SBOM");
@@ -56,7 +57,8 @@ fn sbom_parses_and_associates_with_the_exact_artifact() {
     // The scanner identity is recorded verbatim.
     let scanner = Scanner::new("syft", "1.18.0").expect("scanner identity");
     let artifact = Digest::parse(ARTIFACT).expect("artifact digest");
-    let record = ScanRecord::record(&document, &artifact, &scanner).expect("recorded association");
+    let record = ScanRecord::record(&document, &artifact, &artifact, &scanner)
+        .expect("recorded association");
     assert_eq!(record.artifact().digest_string(), ARTIFACT);
     assert_eq!(
         (record.scanner().name(), record.scanner().version()),
@@ -69,22 +71,23 @@ fn sbom_parses_and_associates_with_the_exact_artifact() {
 }
 
 #[test]
-fn sbom_for_another_artifact_refuses() {
+fn unmatched_digest_refuses_and_matched_associates() {
     let document = parse(&valid_sbom()).expect("valid SBOM");
     let scanner = Scanner::new("syft", "1.18.0").expect("scanner identity");
-    let other = Digest::parse(sha256_hex(b"not this artifact")).expect("other digest");
-    // The record's digest is exactly what the caller presents; a
-    // mismatched association is impossible because the record carries
-    // the presented digest, and the docstring contract is that callers
-    // present the artifact they scanned. A wrong presentation is caught
-    // by the caller comparing digests; the structural refusal here is
-    // the scanner-identity and emptiness gates below.
-    let record = ScanRecord::record(&document, &other, &scanner).expect("recorded");
-    assert_ne!(
-        record.artifact().digest_string(),
-        ARTIFACT,
-        "a different digest must not silently claim this artifact"
+    let scanned = Digest::parse(sha256_hex(b"the bytes that were scanned")).expect("scanned");
+    let published = Digest::parse(sha256_hex(b"a different identity")).expect("published");
+    // The acceptance gate: the digest the scan ran against and the
+    // digest the record is published under must match exactly.
+    assert_eq!(
+        ScanRecord::record(&document, &scanned, &published, &scanner),
+        Err(SbomError::DigestMismatch),
+        "an unmatched digest must not count as inventory"
     );
+    // With matched identities the association records the shared digest.
+    let record = ScanRecord::record(&document, &scanned, &scanned, &scanner)
+        .expect("recorded association");
+    assert_eq!(record.artifact().digest_string(), scanned.digest_string());
+    assert_ne!(record.artifact().digest_string(), ARTIFACT);
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -103,7 +106,7 @@ fn incomplete_scans_cannot_count_as_inventory() {
     // A scan that found nothing cannot count as inventory.
     let empty = parse(&sbom_json("")).expect("valid but empty document");
     assert_eq!(
-        ScanRecord::record(&empty, &artifact, &scanner),
+        ScanRecord::record(&empty, &artifact, &artifact, &scanner),
         Err(SbomError::EmptyInventory)
     );
     // No creator: provenance unknowable.
@@ -117,6 +120,30 @@ fn incomplete_scans_cannot_count_as_inventory() {
     let no_info = br#"{"spdxVersion":"SPDX-2.3","SPDXID":"SPDXRef-DOCUMENT",
         "name":"x","packages":[]}"#;
     assert!(parse(no_info).is_err());
+    // A non-string creator refuses (never silently dropped).
+    let foreign_creator = br#"{"spdxVersion":"SPDX-2.3","SPDXID":"SPDXRef-DOCUMENT",
+        "name":"x","creationInfo":{"created":"2026-12-02T00:00:00Z",
+        "creators":["Tool: syft-1.18.0",42]},"packages":[]}"#;
+    assert_eq!(
+        parse(foreign_creator),
+        Err(SbomError::WrongType {
+            field: "creationInfo.creators",
+            expected: "an array of strings",
+        })
+    );
+    // Unknown fields inside a checksum entry refuse (the one scope the
+    // first review probe found missing).
+    let smuggled_checksum = String::from_utf8(valid_sbom())
+        .unwrap()
+        .replace(
+            "\"algorithm\":\"SHA256\"",
+            "\"smuggled\":\"x\",\"algorithm\":\"SHA256\"",
+        )
+        .into_bytes();
+    assert_eq!(
+        parse(&smuggled_checksum),
+        Err(SbomError::UnknownField { object: "checksum" })
+    );
 }
 
 #[test]
@@ -203,7 +230,7 @@ fn malformed_sboms_refuse_with_named_classes() {
         "\"spdxVersion\":\"SPDX-2.3\"",
         "\"spdxVersion\":\"SPDX-2.3\",\"spdxVersion\":\"SPDX-2.3\"",
     );
-    assert_eq!(parse(duplicated.as_bytes()), Err(SbomError::Malformed));
+    assert_eq!(parse(duplicated.as_bytes()), Err(SbomError::DuplicateKey));
 }
 
 use sovereign::sbom::MAX_PACKAGES;

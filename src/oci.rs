@@ -302,9 +302,13 @@ pub fn parse_manifest(input: &[u8]) -> Result<ParsedManifest, OciError> {
         });
     }
     let text = std::str::from_utf8(input).map_err(|_| OciError::Malformed)?;
+    let parse = |error: crate::strictjson::StrictError| match error {
+        crate::strictjson::StrictError::Malformed => OciError::Malformed,
+        crate::strictjson::StrictError::DuplicateKey => OciError::DuplicateKey,
+    };
     let root = StrictParser::new(text.as_bytes())
         .parse_document()
-        .map_err(|_| OciError::Malformed)?;
+        .map_err(parse)?;
     let root_object = root.object().ok_or(OciError::WrongType {
         field: "manifest",
         expected: "an object",
