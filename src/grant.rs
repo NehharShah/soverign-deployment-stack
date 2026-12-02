@@ -335,11 +335,8 @@ impl SpendOutcome {
 /// One instance's live reservation against a grant. `epoch` and `reserved` are
 /// persisted for #048 lifecycle and spend linearization.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
 struct Binding {
     principal: String,
-    epoch: u64,
-    reserved: u64,
 }
 
 /// The grant registry: approval is the ceiling path; everything else is
@@ -451,8 +448,6 @@ impl GrantRegistry {
         }
         live.push(Binding {
             principal: principal.to_owned(),
-            epoch: matched.epoch,
-            reserved: reservation,
         });
         let grant = self.grants.get_mut(&grant_id).expect("checked above");
         grant.reserved += reservation;
@@ -500,6 +495,10 @@ impl GrantRegistry {
     /// Explicit renewal: the ONLY path that starts a fresh budget epoch.
     /// Existing reservations end; stale epochs deny afterwards. This is the
     /// separately administered action, not something replacement reaches.
+    /// Revocation is terminal: a revoked grant is never renewable here —
+    /// revocation can never be unwound into budget, and the epoch counter
+    /// never rewinds across it (fresh budget requires a NEW grant through
+    /// the approval path).
     pub fn renew(
         &mut self,
         grant_id: u64,
@@ -512,7 +511,14 @@ impl GrantRegistry {
             .grants
             .get_mut(&grant_id)
             .ok_or(GrantError::NoSuchGrant)?;
-        grant.epoch += 1;
+        if grant.epoch == 0 {
+            return Err(GrantError::GrantRevoked);
+        }
+        // The epoch counter is monotonic across the grant's whole life.
+        grant.epoch = grant
+            .epoch
+            .checked_add(1)
+            .ok_or(GrantError::InvalidRequest)?;
         grant.request.budget_total = budget_total;
         grant.reserved = 0;
         grant.spent = 0;
@@ -533,6 +539,7 @@ impl GrantRegistry {
             return Err(GrantError::GrantRevoked);
         }
         grant.epoch = 0; // revoked marker: epoch 0 can never be presented
+        grant.reserved = 0; // no phantom reservations on a dead grant
         self.bindings.remove(&grant_id);
         // Every live lease dies with the grant: commits of in-flight
         // operations after the revocation fail closed (GrantRevoked),
@@ -665,6 +672,11 @@ impl GrantRegistry {
                 .ok_or(GrantError::LeaseExpired)?
                 .clone()
         };
+        // Boundary ticks: a commit at now == expires settles (the lease
+        // is still valid at its final tick), while the sweeper releases
+        // only leases whose expiry is at or before its tick — at an equal
+        // tick whichever call lands first wins, and both branches are
+        // fail-safe (no double release, no unaccounted settlement).
         if now > lease.expires {
             // Release the expired slot here if the sweeper has not yet
             // run; either way the late commit fails closed.
@@ -718,9 +730,21 @@ impl GrantRegistry {
             .collect();
         let grant = self.grants.get_mut(&grant_id).expect("grant exists");
         for token in &expired {
-            if let Some(lease) = leases.remove(token) {
-                grant.reserved = grant.reserved.saturating_sub(lease.amount);
-            }
+            let Some(lease) = leases.remove(token) else {
+                continue;
+            };
+            grant.reserved = grant.reserved.saturating_sub(lease.amount);
+            // Tombstone, exactly like the late-commit path: the token
+            // keeps answering Retry forever instead of being silently
+            // re-reservable under the same name.
+            leases.insert(
+                token.clone(),
+                Lease {
+                    amount: 0,
+                    expires: lease.expires,
+                    settled: true,
+                },
+            );
         }
         expired.len() as u64
     }

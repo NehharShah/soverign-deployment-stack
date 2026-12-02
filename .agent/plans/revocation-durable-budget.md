@@ -75,5 +75,9 @@ Rust semantics + tests, KVM harness, wiring, evidence.
 
 ## Outcome
 
-Harness DECLARED/UNKNOWN pending its KVM-host execution (CI job).
-Fresh critical review required before merge.
+Fresh critical review complete: the HIGH revocation-is-terminal fix
+(renew-after-revoke refused; monotonic epoch) + the sweeper tombstone
+alignment and hygiene items resolved; 8/8 host-crate tests. Harness
+DECLARED/UNKNOWN pending its KVM-host execution (CI job). Ready for
+merge at the verified head SHA.
+

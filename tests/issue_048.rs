@@ -44,8 +44,6 @@ fn token(value: &str) -> OperationToken {
 fn reservation_and_idempotent_retry_count_once() {
     let (mut registry, grant_id) = registry_with(100);
     let grant_epoch = registry.grant(grant_id).unwrap().epoch();
-    // NOTE: 'workload-a' is the workload whose binding must exist for
-    // reservations to be honest; the grant was approved for it.
     let first = registry.reserve(grant_id, grant_epoch, NODE, &token("op-1"), 10, 0, 50);
     assert!(matches!(first, Ok(SpendOutcome::Reserved)), "for {first:?}");
     // Concurrent submission of the SAME token: the first decision stands;
@@ -117,11 +115,17 @@ fn lease_expiry_releases_headroom_and_late_commits_fail_closed() {
     let grant = registry.grant(grant_id).unwrap();
     assert_eq!(grant.budget_reserved(), 0);
     assert_eq!(registry.live_leases(grant_id), 0);
-    // A late commit of the released token fails closed: no slot re-borrow,
-    // no settlement, no unaccounted effect.
+    // A late commit of the released token cannot settle: the tombstone
+    // answers Retry (the refusal stands; both expiry paths agree), the
+    // slot is never re-borrowed, and no unaccounted effect remains.
     let late = registry.commit(grant_id, epoch, &token("op-a"), 52);
-    assert_eq!(late, Err(GrantError::LeaseExpired));
+    assert_eq!(late, Ok(SpendOutcome::Retry));
     assert_eq!(registry.grant(grant_id).unwrap().budget_spent(), 0);
+    assert_eq!(
+        registry.commit(grant_id, epoch, &token("op-a"), 53),
+        Ok(SpendOutcome::Retry),
+        "the same expired token never settles on any later attempt"
+    );
     // The released headroom is honestly usable again.
     assert_eq!(
         registry.reserve(grant_id, epoch, NODE, &token("op-b"), 20, 52, 50),
@@ -287,12 +291,51 @@ fn replacement_and_restart_never_reset_the_durable_ledger() {
         Err(GrantError::StaleEpoch),
         "a counterless replica presenting epoch 0 fails closed"
     );
-    // Epoch 0 is refused (revoked-or-unissued presentations of the
-    // zero marker are stale and never admitted).
+}
+
+#[test]
+fn revocation_is_terminal_and_the_epoch_never_rewinds() {
+    // Fresh-review HIGH fix: revoke + renew must never resurrect budget
+    // or re-admit dead identities - revocation is terminal, and a fresh
+    // budget requires a NEW grant through the approval path.
+    let (mut registry, grant_id) = registry_with(50);
+    let epoch = registry.grant(grant_id).unwrap().epoch();
     assert_eq!(
-        registry.spend(grant_id, 0, 1),
-        Err(GrantError::StaleEpoch),
-        "a counterless replica presenting epoch 0 fails closed"
+        registry.reserve(grant_id, epoch, NODE, &token("settled"), 10, 0, 50),
+        Ok(SpendOutcome::Reserved)
+    );
+    assert_eq!(
+        registry.commit(grant_id, epoch, &token("settled"), 1),
+        Ok(SpendOutcome::Committed)
+    );
+    registry.revoke(grant_id).expect("revoke");
+    // Renewal on the revoked marker refuses: no budget reset, no epoch
+    // rewind, and the settled pre-revocation ledger is never erased.
+    assert_eq!(
+        registry.renew(grant_id, 100),
+        Err(GrantError::GrantRevoked),
+        "a revoked grant is terminal; renewal cannot resurrect it"
+    );
+    let grant = registry.grant(grant_id).unwrap();
+    assert_eq!(grant.epoch(), 0, "the epoch counter never rewinds");
+    assert_eq!(
+        grant.budget_spent(),
+        10,
+        "the pre-revocation ledger stays counted"
+    );
+    assert_eq!(
+        grant.budget_reserved(),
+        0,
+        "no phantom reservation on a dead grant"
+    );
+    // A presentation of the never-again-valid epoch-1 is refused.
+    assert_eq!(
+        registry.reserve(grant_id, epoch, NODE, &token("post-revoke"), 1, 2, 50),
+        Err(GrantError::GrantRevoked)
+    );
+    assert_eq!(
+        registry.commit(grant_id, epoch, &token("settled"), 2),
+        Err(GrantError::GrantRevoked)
     );
 }
 
