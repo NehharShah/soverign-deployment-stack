@@ -7,6 +7,7 @@
 //! verification and runtime enforcement are separate work.
 
 pub mod authority;
+pub mod aws;
 pub mod compile;
 pub mod connector;
 pub mod decider;
