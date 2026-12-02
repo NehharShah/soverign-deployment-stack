@@ -76,6 +76,32 @@ fn bind_launch_budget_exactly_once() {
         Err(BindingError::BindingAlreadyConsumed)
     );
     assert_eq!(ledger.consumed_count(), 1, "the replay never re-charges");
+    // A launch whose scope differs from the recorded verification
+    // scope refuses (the fresh-review evidence-substitution finding):
+    // the governing scope is the one recorded at bind time.
+    let (mut registry2, grant_id2) = harness();
+    let mut ledger2 = BindingLedger::new();
+    ledger2
+        .bind(&registry2, grant_id2, &verified(), &verified(), &scope())
+        .expect("binding");
+    let fabricated = VerificationScope::bind([("cosign-policy", "passed-never-ran")])
+        .expect("scope shape");
+    assert_eq!(
+        ledger2.launch(&mut registry2, grant_id2, &verified(), &fabricated),
+        Err(BindingError::InvalidScope)
+    );
+    ledger2
+        .launch(&mut registry2, grant_id2, &verified(), &scope())
+        .expect("the recorded scope governs");
+    // Re-bind after consumption refuses (the fresh-review pin).
+    assert_eq!(
+        ledger2.bind(&registry2, grant_id2, &verified(), &verified(), &scope()),
+        Err(BindingError::BindingAlreadyConsumed)
+    );
+    assert_eq!(
+        ledger2.launch(&mut registry2, grant_id2, &verified(), &scope()),
+        Err(BindingError::BindingAlreadyConsumed)
+    );
 }
 
 #[test]

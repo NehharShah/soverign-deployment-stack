@@ -264,6 +264,14 @@ impl BindingLedger {
         let Some(binding) = self.bindings.get(&key) else {
             return Err(self.absence_class(&key));
         };
+        // The governing scope is the one RECORDED AT VERIFICATION TIME
+        // (bind); a launch-time scope that differs from it is the
+        // evidence-substitution shape — refuse, and carry only the
+        // recorded one on the decision.
+        let recorded_scope = &self.scopes[&key];
+        if recorded_scope != scope {
+            return Err(BindingError::InvalidScope);
+        }
         let grant = registry
             .grant(grant_id)
             .map_err(|_| BindingError::GrantMismatch)?;
