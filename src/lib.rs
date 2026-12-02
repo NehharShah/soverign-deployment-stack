@@ -26,6 +26,7 @@ pub mod pgbridge;
 pub mod pgreport;
 pub mod pgrole;
 pub mod provereport;
+pub mod revisions;
 pub mod s3;
 pub mod secrets;
 pub mod vault;
