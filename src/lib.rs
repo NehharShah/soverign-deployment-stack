@@ -15,6 +15,7 @@ pub mod evidence;
 pub mod grant;
 pub mod graph;
 pub mod identity;
+pub mod injection;
 pub mod manifest;
 pub mod secrets;
 pub mod vault;
