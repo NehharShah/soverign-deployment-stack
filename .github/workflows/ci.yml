@@ -82,6 +82,11 @@ jobs:
           command -v strace
           command -v ip
           sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_046.py
+      - name: Test persistence adversarial replacement semantics
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_047.py
       - name: Retain experiment evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
