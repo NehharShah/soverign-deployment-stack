@@ -29,7 +29,7 @@ test-unit:
     cargo test --locked --bin sovereign
 
 test-integration:
-    cargo test --locked --test cli --test issue_008 --test issue_009 --test issue_019 --test issue_020 --test issue_022 --test issue_023 --test issue_024 --test issue_025 --test issue_026 --test issue_027 --test issue_028 --test issue_029 --test issue_030 --test issue_031 --test issue_032 --test issue_033 --test issue_034 --test issue_035 --test issue_036 --test issue_037 --test issue_038 --test issue_039 --test issue_040 --test issue_041 --test issue_042 --test issue_043 --test issue_055
+    cargo test --locked --test cli --test issue_008 --test issue_009 --test issue_019 --test issue_020 --test issue_022 --test issue_023 --test issue_024 --test issue_025 --test issue_026 --test issue_027 --test issue_028 --test issue_029 --test issue_030 --test issue_031 --test issue_032 --test issue_033 --test issue_034 --test issue_035 --test issue_036 --test issue_037 --test issue_038 --test issue_039 --test issue_040 --test issue_041 --test issue_042 --test issue_043 --test issue_048 --test issue_055
 
 test-kvm:
     python3 tests/kvm/issue_010.py
@@ -45,6 +45,7 @@ test-kvm:
     unshare --net python3 tests/kvm/issue_045.py
     unshare --net python3 tests/kvm/issue_046.py
     unshare --net python3 tests/kvm/issue_047.py
+    unshare --net python3 tests/kvm/issue_048.py
 
 prepare-kvm:
     python3 scripts/kvm/prepare.py
@@ -67,6 +68,7 @@ test-security:
     unshare --net python3 tests/kvm/issue_045.py
     unshare --net python3 tests/kvm/issue_046.py
     unshare --net python3 tests/kvm/issue_047.py
+    unshare --net python3 tests/kvm/issue_048.py
 
 check:
     ./scripts/check.sh

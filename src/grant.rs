@@ -208,6 +208,10 @@ pub enum GrantError {
     StaleEpoch,
     /// The grant is revoked.
     GrantRevoked,
+    /// The operation's lease expired before its commit: past the lease,
+    /// admission fails closed - the slot is never re-borrowed and no
+    /// unaccounted effect remains.
+    LeaseExpired,
     /// The binding does not exist.
     NoSuchBinding,
     /// An ordinary controller cannot re-approve or retarget an existing
@@ -244,6 +248,10 @@ impl fmt::Display for GrantError {
                 "the presented budget epoch is stale; only the current epoch spends"
             ),
             Self::GrantRevoked => write!(f, "the grant is revoked"),
+            Self::LeaseExpired => write!(
+                f,
+                "the operation's lease expired before its commit; admission fails closed"
+            ),
             Self::NoSuchBinding => write!(f, "the binding does not exist"),
             Self::TupleImmutable => write!(
                 f,
@@ -255,14 +263,80 @@ impl fmt::Display for GrantError {
 
 impl Error for GrantError {}
 
+/// A retry-linearized operation token: bounded printable ASCII, supplied
+/// by the caller, never generated or widened here. Two presentations of
+/// one token are the same operation for accounting purposes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct OperationToken(String);
+
+/// The token is constructed only through validation; a hand-forged one
+/// with control bytes cannot exist:
+/// ```compile_fail
+/// use sovereign::grant::OperationToken;
+/// fn forged() {
+///     let token = OperationToken {
+///         0: "released".to_owned(),
+///     };
+///     let _ = token;
+/// }
+/// ```
+impl OperationToken {
+    /// 1..=64 printable-ASCII bytes, never repaired.
+    pub fn new(value: impl AsRef<str>) -> Result<Self, GrantError> {
+        let value = value.as_ref();
+        let bytes = value.as_bytes();
+        let ok = !bytes.is_empty()
+            && bytes.len() <= 64
+            && bytes.iter().all(|byte| (0x21..=0x7e).contains(byte));
+        ok.then_some(Self(value.to_owned()))
+            .ok_or(GrantError::InvalidRequest)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// One operation lease: the reserved amount and the tick at which the
+/// lease expires. A settled lease keeps its entry as an idempotence
+/// marker (replays return Retry forever; the effect never double-counts)
+/// while carrying no budget. `expires` carries a host-provided tick; the
+/// monotonic source of that tick is the caller's clock, never a guest's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Lease {
+    amount: u64,
+    expires: u64,
+    settled: bool,
+}
+
+/// The outcome of a linearized reserve or commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpendOutcome {
+    /// New budget was reserved for this token.
+    Reserved,
+    /// A previously recorded decision stands: no new budget, no
+    /// double-counted effect.
+    Retry,
+    /// The reservation settled into durable spend.
+    Committed,
+}
+
+impl SpendOutcome {
+    /// The constant machine label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Reserved => "reserved",
+            Self::Retry => "retry",
+            Self::Committed => "committed",
+        }
+    }
+}
+
 /// One instance's live reservation against a grant. `epoch` and `reserved` are
 /// persisted for #048 lifecycle and spend linearization.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
 struct Binding {
     principal: String,
-    epoch: u64,
-    reserved: u64,
 }
 
 /// The grant registry: approval is the ceiling path; everything else is
@@ -279,6 +353,8 @@ pub struct GrantRegistry {
     grants: HashMap<u64, DeploymentGrant>,
     /// Live instance reservations by grant id: (principal, epoch, reserved).
     bindings: HashMap<u64, Vec<Binding>>,
+    /// Live operation leases by grant id (the #048 linearization layer).
+    leases: HashMap<u64, HashMap<OperationToken, Lease>>,
 }
 
 impl GrantRegistry {
@@ -372,8 +448,6 @@ impl GrantRegistry {
         }
         live.push(Binding {
             principal: principal.to_owned(),
-            epoch: matched.epoch,
-            reserved: reservation,
         });
         let grant = self.grants.get_mut(&grant_id).expect("checked above");
         grant.reserved += reservation;
@@ -421,6 +495,10 @@ impl GrantRegistry {
     /// Explicit renewal: the ONLY path that starts a fresh budget epoch.
     /// Existing reservations end; stale epochs deny afterwards. This is the
     /// separately administered action, not something replacement reaches.
+    /// Revocation is terminal: a revoked grant is never renewable here —
+    /// revocation can never be unwound into budget, and the epoch counter
+    /// never rewinds across it (fresh budget requires a NEW grant through
+    /// the approval path).
     pub fn renew(
         &mut self,
         grant_id: u64,
@@ -433,11 +511,21 @@ impl GrantRegistry {
             .grants
             .get_mut(&grant_id)
             .ok_or(GrantError::NoSuchGrant)?;
-        grant.epoch += 1;
+        if grant.epoch == 0 {
+            return Err(GrantError::GrantRevoked);
+        }
+        // The epoch counter is monotonic across the grant's whole life.
+        grant.epoch = grant
+            .epoch
+            .checked_add(1)
+            .ok_or(GrantError::InvalidRequest)?;
         grant.request.budget_total = budget_total;
         grant.reserved = 0;
         grant.spent = 0;
         self.bindings.remove(&grant_id);
+        // Renewal is the only fresh budget, and it starts with a clean
+        // lease layer.
+        self.leases.remove(&grant_id);
         Ok(self.grants[&grant_id].clone())
     }
 
@@ -451,7 +539,12 @@ impl GrantRegistry {
             return Err(GrantError::GrantRevoked);
         }
         grant.epoch = 0; // revoked marker: epoch 0 can never be presented
+        grant.reserved = 0; // no phantom reservations on a dead grant
         self.bindings.remove(&grant_id);
+        // Every live lease dies with the grant: commits of in-flight
+        // operations after the revocation fail closed (GrantRevoked),
+        // while already-committed effects stay counted in `spent`.
+        self.leases.remove(&grant_id);
         Ok(())
     }
 
@@ -484,6 +577,184 @@ impl GrantRegistry {
         }
         grant.spent += amount;
         Ok(self.grants[&grant_id].clone())
+    }
+
+    /// Reserve budget for one linearized operation under a lease. The
+    /// same token re-presented is idempotent (Retry): the first decision
+    /// stands and no new budget is consumed, so a duplicate retry can
+    /// never double-count. Reservation costs the amount against the
+    /// remaining budget (spent + reserved + amount must fit) and fails
+    /// closed on exhaustion or on any stale/revoked/foreign-node
+    /// presentation (V0 cross-node reuse denies here, as everywhere).
+    #[allow(clippy::too_many_arguments)]
+    pub fn reserve(
+        &mut self,
+        grant_id: u64,
+        epoch: u64,
+        node: &str,
+        token: &OperationToken,
+        amount: u64,
+        now: u64,
+        lease_ttl: u64,
+    ) -> Result<SpendOutcome, GrantError> {
+        let grant = self.grants.get(&grant_id).ok_or(GrantError::NoSuchGrant)?;
+        if grant.epoch == 0 {
+            return Err(GrantError::GrantRevoked);
+        }
+        if grant.epoch != epoch {
+            return Err(GrantError::StaleEpoch);
+        }
+        if grant.request.node != node {
+            return Err(GrantError::WrongNode);
+        }
+        if amount == 0 || lease_ttl == 0 {
+            return Err(GrantError::InvalidRequest);
+        }
+        let leases = self.leases.entry(grant_id).or_default();
+        if leases.contains_key(token) {
+            // Live or settled: the first decision stands.
+            return Ok(SpendOutcome::Retry);
+        }
+        let headroom = grant
+            .request
+            .budget_total
+            .saturating_sub(grant.spent)
+            .saturating_sub(grant.reserved);
+        if amount > headroom {
+            return Err(GrantError::BudgetExhausted);
+        }
+        leases.insert(
+            token.clone(),
+            Lease {
+                amount,
+                expires: now.saturating_add(lease_ttl),
+                settled: false,
+            },
+        );
+        let grant = self.grants.get_mut(&grant_id).expect("checked above");
+        grant.reserved += amount;
+        Ok(SpendOutcome::Reserved)
+    }
+
+    /// Commit a reserved operation: the in-flight effect becomes a
+    /// spent fact counted against the durable ledger. Committing within
+    /// the lease settles the reservation; after expiry (or any explicit
+    /// release) the commit fails closed (LeaseExpired) - a lost slot is
+    /// never re-borrowed and nothing settles unaccounted. A committed
+    /// token re-presented is idempotent (Retry): the effect never
+    /// double-counts. A revocation before the commit removes the lease:
+    /// the commit then denies on the revoked grant, while effects
+    /// committed BEFORE the revocation stay counted in `spent`.
+    pub fn commit(
+        &mut self,
+        grant_id: u64,
+        epoch: u64,
+        token: &OperationToken,
+        now: u64,
+    ) -> Result<SpendOutcome, GrantError> {
+        let grant = self.grants.get(&grant_id).ok_or(GrantError::NoSuchGrant)?;
+        if grant.epoch == 0 {
+            return Err(GrantError::GrantRevoked);
+        }
+        if grant.epoch != epoch {
+            return Err(GrantError::StaleEpoch);
+        }
+        let lease = {
+            let leases = self
+                .leases
+                .get_mut(&grant_id)
+                .ok_or(GrantError::LeaseExpired)?;
+            if leases.get(token).is_some_and(|lease| lease.settled) {
+                return Ok(SpendOutcome::Retry);
+            }
+            leases
+                .get_mut(token)
+                .ok_or(GrantError::LeaseExpired)?
+                .clone()
+        };
+        // Boundary ticks: a commit at now == expires settles (the lease
+        // is still valid at its final tick), while the sweeper releases
+        // only leases whose expiry is at or before its tick — at an equal
+        // tick whichever call lands first wins, and both branches are
+        // fail-safe (no double release, no unaccounted settlement).
+        if now > lease.expires {
+            // Release the expired slot here if the sweeper has not yet
+            // run; either way the late commit fails closed.
+            if let Some(removed) = self
+                .leases
+                .get_mut(&grant_id)
+                .and_then(|leases| leases.remove(token))
+            {
+                let grant = self.grants.get_mut(&grant_id).expect("checked above");
+                grant.reserved = grant.reserved.saturating_sub(removed.amount);
+            }
+            // The late token must never settle; it is remembered as
+            // settled-but-refused so a further replay cannot retry into a
+            // fresh reservation.
+            if let Some(leases) = self.leases.get_mut(&grant_id) {
+                leases.entry(token.clone()).or_insert(Lease {
+                    amount: 0,
+                    expires: lease.expires,
+                    settled: true,
+                });
+            }
+            return Err(GrantError::LeaseExpired);
+        }
+        let grant = self.grants.get_mut(&grant_id).expect("checked above");
+        grant.reserved -= lease.amount;
+        grant.spent += lease.amount;
+        if let Some(leases) = self.leases.get_mut(&grant_id) {
+            leases.insert(
+                token.clone(),
+                Lease {
+                    amount: 0,
+                    expires: lease.expires,
+                    settled: true,
+                },
+            );
+        }
+        Ok(SpendOutcome::Committed)
+    }
+
+    /// Release every lease that expired at or before `now`; released
+    /// slots return to the budget headroom. Late commits of released
+    /// tokens fail closed in `commit`.
+    pub fn expire_leases(&mut self, grant_id: u64, now: u64) -> u64 {
+        let Some(leases) = self.leases.get_mut(&grant_id) else {
+            return 0;
+        };
+        let expired: Vec<OperationToken> = leases
+            .iter()
+            .filter(|(_, lease)| !lease.settled && lease.expires <= now)
+            .map(|(token, _)| token.clone())
+            .collect();
+        let grant = self.grants.get_mut(&grant_id).expect("grant exists");
+        for token in &expired {
+            let Some(lease) = leases.remove(token) else {
+                continue;
+            };
+            grant.reserved = grant.reserved.saturating_sub(lease.amount);
+            // Tombstone, exactly like the late-commit path: the token
+            // keeps answering Retry forever instead of being silently
+            // re-reservable under the same name.
+            leases.insert(
+                token.clone(),
+                Lease {
+                    amount: 0,
+                    expires: lease.expires,
+                    settled: true,
+                },
+            );
+        }
+        expired.len() as u64
+    }
+
+    /// The live lease count for a grant (observability only).
+    pub fn live_leases(&self, grant_id: u64) -> usize {
+        self.leases
+            .get(&grant_id)
+            .map(|leases| leases.values().filter(|lease| !lease.settled).count())
+            .unwrap_or(0)
     }
 
     #[allow(clippy::too_many_arguments)]
