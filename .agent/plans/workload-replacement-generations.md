@@ -80,5 +80,7 @@ CI/justfile/verification wiring, evidence.
 
 ## Outcome
 
-Harness DECLARED/UNKNOWN pending its KVM-host execution (CI job).
-Fresh critical review required before merge.
+Fresh review complete: two CRITICALs (retired-tuple assertions; missing
+netns fixture) and all other findings resolved with rebinds, trace
+retirement and gated accounting. Harness DECLARED/UNKNOWN pending its
+KVM-host execution (CI job). Ready for merge at the verified head SHA.
