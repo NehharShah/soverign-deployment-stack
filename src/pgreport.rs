@@ -146,6 +146,21 @@ pub enum OrderClassification {
     },
 }
 
+impl OrderClassification {
+    /// The provenance this classification carries (an honest renderer
+    /// attributes denials without re-matching the variant).
+    pub fn provenance(&self) -> Provenance {
+        match self {
+            Self::Permitted { provenance } => *provenance,
+            Self::UpstreamEnforced { provenance } => *provenance,
+            Self::ConnectorRefused { provenance, .. } => *provenance,
+            // No provenance exists for an unknown verdict; the declared
+            // approval set is the closest attribution and is unused.
+            Self::Unknown { .. } => Provenance::DeclaredApproval,
+        }
+    }
+}
+
 /// Constant residual SQL effects (never invented: each states what the
 /// verified inventory implies about the upstream role independent of the
 /// connector).
