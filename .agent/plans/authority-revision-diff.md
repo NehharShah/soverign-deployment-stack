@@ -80,8 +80,12 @@ wiring; no core or state changes.
 
 ## Progress
 
-Started (this session).
+Implemented on `issue-42-authority-revision-diff` (this session):
+`src/revisions.rs`, `tests/issue_042.rs` (7 tests), evidence, justfile/
+verification wiring (355/354 tests, 40 doctests). NEXT.md updated at PR
+time.
 
 ## Outcome
 
-Pending.
+Pending closure: harness green (7/7), `just check`/`just deps` green.
+Fresh high-risk review required before merge.
