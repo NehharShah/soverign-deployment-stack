@@ -77,6 +77,15 @@ Remove `tests/kvm/issue_044.py`, CI/justfile/evidence/plan edits; the
 
 Started (this session).
 
+## Progress
+
+Implemented on `issue-44-immutable-executable-root` (this session):
+`tests/kvm/issue_044.py` (2 scenarios, 4 guest lifetimes), CI/justfile
+wiring, evidence. Fresh-review fixes applied (staging helper
+duplication, noexec-gate removal, primitive pins, predicate and
+wording corrections).
+
 ## Outcome
 
-Pending.
+Harness DECLARED/UNKNOWN pending its KVM-host execution (CI job);
+fresh review complete. Ready for merge at the verified head SHA.

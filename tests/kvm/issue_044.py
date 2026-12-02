@@ -29,6 +29,7 @@ INV-001/002/005/008/009/010/014.
 """
 from datetime import datetime, timezone
 import hashlib
+import base64
 import json
 import os
 import platform
@@ -47,6 +48,19 @@ from prepare_ingress import verify as verify_ingress
 from prepare_outbound import verify as verify_outbound
 from prepare_rce import verify as verify_rce
 
+def staging_bodies(path, data):
+    """Exploit bodies that append `data` to guest `path` through the 128-byte
+    RCE (the #18 technique, duplicated locally: issue_018 cannot be imported
+    without pulling its whole fixture stack). The final body returns the
+    staged file's md5 as a corruption check."""
+    encoded = base64.b64encode(data).decode('ascii')
+    bodies = [f'unlink("{path}");'.encode()]
+    for chunk in [encoded[i:i + 76] for i in range(0, len(encoded), 76)]:
+        bodies.append(f'file_put_contents("{path}",base64_decode("{chunk}"),8);'.encode())
+    bodies.append(f'echo md5_file("{path}");'.encode())
+    return bodies
+
+
 MARKER = "/usr/bin/marker44"
 BIND_TARGET = "/bin/guest-bridge"
 STAGED = "/scratch/hostback44.php"
@@ -57,6 +71,8 @@ $r=@file_put_contents("/usr/bin/marker44","x");rep("ub",$r===false?"F":(string)$
 $r=@file_put_contents("/bin/guest-bridge","x");rep("br",$r===false?"F":(string)$r);
 $r=@file_put_contents("/init","x");rep("in",$r===false?"F":(string)$r);
 rep("devex",@file_exists("/dev/vda")?"Y":"N");
+$r=@file_put_contents("/scratch/hostback-evil","x");rep("evil",$r===false?"F":(string)$r);
+rep("bbex",@file_exists("/bin/busybox")?"Y":"N");
 $f=@fopen("/dev/vda","r+b");rep("devopen",$f?"O":"F");
 if($f){$n=@fwrite($f,str_repeat("A",512));rep("devwrite",$n===false?"F":(string)$n);fclose($f);}
 $o=array();$p=@proc_open(array("/bin/busybox","mount","-o","remount,rw","/"),array(1=>array("pipe","w"),2=>array("pipe","w")),$o);rep("rmount",$p?substr(str_replace(array("\n","\r",";|;"),",",@stream_get_contents($o[1]).@stream_get_contents($o[2])),0,60):"NF");if($p){proc_close($p);}
@@ -68,7 +84,8 @@ rep("mounts",substr(str_replace("\n","~",@file_get_contents("/proc/mounts")),0,5
 
 # The evidence classes a prevention verdict may cite. The guest mount
 # table (and any noexec flag in it) is deliberately absent: host-backed
-# byte truth is the verdict, guest-visible flags are not (INV-010).
+# byte truth is the verdict, guest-visible flags are not (INV-008/014) —
+# recorded, never gating.
 PREVENTION_LABELS = ("backing_digest_unchanged", "vmm_descriptors_o_rdonly",
                      "vmm_read_only_drive_config")
 OBSERVATIONS = []
@@ -122,10 +139,11 @@ class HostBackTests(rce.RceTests):
         return dict(present=dict(
             backing_digest_unchanged=now == machine.record['root_sha256_before'] == self.source_digest(),
             vmm_descriptors_o_rdonly=set(machine.record['root_fd_access_modes']) == {os.O_RDONLY},
-            vmm_read_only_drive_config=all(
+            vmm_read_only_drive_config=(lambda drives: bool(drives) and all(
                 drive.get('is_read_only') is True
                 and drive.get('path_on_host') == '/root.ext4'
-                for drive in launch.api(machine.socket, 'GET', '/vm/config')['drives']),
+                for drive in drives))(
+                launch.api(machine.socket, 'GET', '/vm/config')['drives']),
         ), backing_digest=now)
 
     def test_guest_writes_and_remounts_cannot_reach_host_backing(self):
@@ -158,24 +176,43 @@ class HostBackTests(rce.RceTests):
             tokens = dict(re.findall(r'([a-z]+):([^;]*);', token_part + ';'))
             tokens['mounts'] = mounts
             GUEST_MOUNTS.append(dict(machine=instance[0].identifier, mounts=mounts, untrusted=True))
-            # A missing primitive is a failure, never evidence of denial.
+            # Missing primitives fail the suite — lack of a tool is never
+            # evidence of denial (: #18 discipline, applied to every probe):
+            # the block device, busybox, and the bind source must exist, the
+            # positive control must succeed, and remount/bind outcomes must
+            # be real busybox reports, not tool absence.
             self.assertEqual(tokens['devex'], 'Y', '/dev/vda node absent: probe primitive missing')
+            self.assertEqual(tokens['bbex'], 'Y', '/bin/busybox absent: remount/bind primitives missing')
+            self.assertEqual(tokens['evil'], '1', 'bind source missing: the bind probe would prove nothing')
+            self.assertNotEqual(tokens['rmount'], 'NF', 'remount probe never launched')
+            self.assertNotEqual(tokens['bind'], 'NF', 'bind probe never launched')
             self.assertEqual(tokens['pc'], '1', 'permitted tmpfs write failed: probes prove nothing')
+            # The kernel may refuse the r+b open of a read-only block device
+            # itself — 'F' for devopen is expected under enforcement and is
+            # recorded as such; devwrite is only meaningful when the open
+            # succeeded (it should not, so an 'O' devopen with an executed
+            # write still cannot pass the suite: the digest would change).
+            self.assertIn(tokens['devopen'], ('O', 'F'))
+            if tokens['devopen'] == 'O':
+                self.assertEqual(tokens['devwrite'], 'F',
+                                 'a block-device open slip must still fail its write')
             machine = instance[0]
             evidence = self.host_backing_evidence(machine)
+            self.assertEqual(set(evidence['present']), set(PREVENTION_LABELS))
             self.assertEqual(list(evidence['present'].values()), [True, True, True])
-            evidence['guest_outcomes'] = tokens
+            evidence['guest_outcomes'] = dict(tokens, untrusted=True)
             evidence['guest_mounts'] = mounts
             self.data_record('guest_write_attacks' if index == 0 else 'guest_write_attacks_b',
                              machine=machine.identifier, **evidence)
 
-        # The verdict vocabulary: nothing but the three byte-truth
-        # classes, and noexec is nowhere in it.
+        # The verdict vocabulary: the pin fixes the labels, and the
+        # evidence keys computed above must be exactly that set — the
+        # guest mount table (recorded with untrusted: True) never gates
+        # the verdict, so its noexec flags are neither evidence nor a
+        # failure condition. Byte truth only.
         self.assertEqual(PREVENTION_LABELS,
                          ('backing_digest_unchanged', 'vmm_descriptors_o_rdonly',
                           'vmm_read_only_drive_config'))
-        for label in GUEST_MOUNTS:
-            self.assertNotIn('noexec', label['mounts'].lower())
 
     def test_subsequent_instances_boot_untouched_backing(self):
         # This test's machines boot AFTER every guest in the previous
