@@ -41,6 +41,8 @@
 //! `(path, size)` facts; nothing is written to the filesystem here.
 
 use std::collections::BTreeMap;
+
+use crate::strictjson::{StrictParser, StrictValue};
 use std::error::Error;
 use std::fmt;
 
@@ -290,225 +292,6 @@ impl ParsedManifest {
     }
 }
 
-/// A strict JSON subset sufficient for OCI manifests: objects, arrays,
-/// strings, and unsigned integers, at most three levels deep, with every
-/// key unique — `serde`'s derived last-write-wins is never used, so a
-/// duplicated field (a cross-parser ambiguity) refuses here exactly as
-/// it does in the `#19`/`#55` parsers.
-struct StrictValue {
-    object: Vec<(String, StrictValue)>,
-    array: Vec<StrictValue>,
-    string: Option<String>,
-    number: Option<u64>,
-}
-
-const MAX_JSON_DEPTH: usize = 4;
-
-struct StrictParser<'a> {
-    bytes: &'a [u8],
-    position: usize,
-    depth: usize,
-}
-
-impl<'a> StrictParser<'a> {
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.position).copied()
-    }
-
-    fn expect(&mut self, byte: u8) -> Result<(), OciError> {
-        if self.peek() == Some(byte) {
-            self.position += 1;
-            Ok(())
-        } else {
-            Err(OciError::Malformed)
-        }
-    }
-
-    fn skip_ws(&mut self) {
-        while matches!(
-            self.peek(),
-            Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
-        ) {
-            self.position += 1;
-        }
-    }
-
-    fn parse_unsigned(&mut self) -> Result<u64, OciError> {
-        let start = self.position;
-        while matches!(self.peek(), Some(byte) if byte.is_ascii_digit()) {
-            self.position += 1;
-        }
-        std::str::from_utf8(&self.bytes[start..self.position])
-            .map_err(|_| OciError::Malformed)?
-            .parse::<u64>()
-            .map_err(|_| OciError::Malformed)
-    }
-
-    fn parse_string(&mut self) -> Result<String, OciError> {
-        self.expect(b'"')?;
-        let start = self.position;
-        while let Some(byte) = self.peek() {
-            match byte {
-                b'"' => {
-                    let text = std::str::from_utf8(&self.bytes[start..self.position])
-                        .map_err(|_| OciError::Malformed)?
-                        .to_owned();
-                    self.position += 1;
-                    return Ok(text);
-                }
-                0x00..=0x1f | 0x7f => return Err(OciError::Malformed),
-                b'\\' => {
-                    // Only the harmless escape forms appear in practice;
-                    // refuse rather than interpret anything.
-                    return Err(OciError::Malformed);
-                }
-                _ => self.position += 1,
-            }
-        }
-        Err(OciError::Malformed)
-    }
-
-    fn parse_value(&mut self) -> Result<StrictValue, OciError> {
-        self.depth += 1;
-        if self.depth > MAX_JSON_DEPTH {
-            self.depth -= 1;
-            return Err(OciError::Malformed);
-        }
-        self.skip_ws();
-        let value = match self.peek() {
-            Some(b'{') => {
-                self.expect(b'{')?;
-                let mut object: Vec<(String, StrictValue)> = Vec::new();
-                self.skip_ws();
-                if self.peek() == Some(b'}') {
-                    self.position += 1;
-                } else {
-                    loop {
-                        self.skip_ws();
-                        let key = self.parse_string()?;
-                        self.skip_ws();
-                        self.expect(b':')?;
-                        let item = self.parse_value()?;
-                        if object.iter().any(|(name, _)| name == &key) {
-                            self.depth -= 1;
-                            return Err(OciError::DuplicateKey);
-                        }
-                        object.push((key, item));
-                        self.skip_ws();
-                        match self.peek() {
-                            Some(b',') => self.position += 1,
-                            Some(b'}') => {
-                                self.position += 1;
-                                break;
-                            }
-                            _ => {
-                                self.depth -= 1;
-                                return Err(OciError::Malformed);
-                            }
-                        }
-                    }
-                }
-                StrictValue {
-                    object,
-                    array: Vec::new(),
-                    string: None,
-                    number: None,
-                }
-            }
-            Some(b'[') => {
-                self.expect(b'[')?;
-                let mut array = Vec::new();
-                self.skip_ws();
-                if self.peek() == Some(b']') {
-                    self.position += 1;
-                } else {
-                    loop {
-                        self.skip_ws();
-                        array.push(self.parse_value()?);
-                        self.skip_ws();
-                        match self.peek() {
-                            Some(b',') => self.position += 1,
-                            Some(b']') => {
-                                self.position += 1;
-                                break;
-                            }
-                            _ => {
-                                self.depth -= 1;
-                                return Err(OciError::Malformed);
-                            }
-                        }
-                    }
-                }
-                StrictValue {
-                    object: Vec::new(),
-                    array,
-                    string: None,
-                    number: None,
-                }
-            }
-            Some(b'"') => {
-                let string = self.parse_string()?;
-                StrictValue {
-                    object: Vec::new(),
-                    array: Vec::new(),
-                    string: Some(string),
-                    number: None,
-                }
-            }
-            Some(byte) if byte.is_ascii_digit() => {
-                let number = self.parse_unsigned()?;
-                StrictValue {
-                    object: Vec::new(),
-                    array: Vec::new(),
-                    string: None,
-                    number: Some(number),
-                }
-            }
-            _ => {
-                self.depth -= 1;
-                return Err(OciError::Malformed);
-            }
-        };
-        self.depth -= 1;
-        Ok(value)
-    }
-
-    fn parse_document(mut self) -> Result<StrictValue, OciError> {
-        let value = self.parse_value()?;
-        self.skip_ws();
-        if self.position != self.bytes.len() {
-            return Err(OciError::Malformed);
-        }
-        Ok(value)
-    }
-}
-
-impl StrictValue {
-    fn object(&self) -> Option<&[(String, StrictValue)]> {
-        if self.array.is_empty() && self.string.is_none() && self.number.is_none() {
-            Some(&self.object)
-        } else {
-            None
-        }
-    }
-
-    fn array(&self) -> Option<&[StrictValue]> {
-        if self.object.is_empty() && self.string.is_none() && self.number.is_none() {
-            Some(&self.array)
-        } else {
-            None
-        }
-    }
-
-    fn string(&self) -> Option<&str> {
-        self.string.as_deref()
-    }
-
-    fn unsigned(&self) -> Option<u64> {
-        self.number
-    }
-}
-
 /// Parse one OCI image manifest document within bounds and against the
 /// strict subset (schema version 2, OCI media types, known fields
 /// only, at most 8 uncompressed layers, every key unique).
@@ -519,12 +302,9 @@ pub fn parse_manifest(input: &[u8]) -> Result<ParsedManifest, OciError> {
         });
     }
     let text = std::str::from_utf8(input).map_err(|_| OciError::Malformed)?;
-    let parser = StrictParser {
-        bytes: text.as_bytes(),
-        position: 0,
-        depth: 0,
-    };
-    let root = parser.parse_document()?;
+    let root = StrictParser::new(text.as_bytes())
+        .parse_document()
+        .map_err(|_| OciError::Malformed)?;
     let root_object = root.object().ok_or(OciError::WrongType {
         field: "manifest",
         expected: "an object",
