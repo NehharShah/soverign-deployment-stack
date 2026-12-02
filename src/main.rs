@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::{env, ffi::OsString, path::Path, process::ExitCode};
+use std::{env, ffi::OsString, io::Read, path::Path, process::ExitCode};
 
 const HELP: &str = "Sovereign bootstrap CLI
 
@@ -39,13 +39,30 @@ fn parse(args: &[OsString]) -> Result<Command, &'static str> {
 /// user policy cannot be overwritten by construction. Error messages name
 /// the refusal class only — user values are never echoed.
 fn run_init(metadata: &OsString) -> ExitCode {
-    let bytes = match std::fs::read(metadata) {
-        Ok(bytes) => bytes,
+    // Read at most one byte past the accepted bound: an oversized (or
+    // endless) input is refused without ever being fully absorbed.
+    let limit = u64::try_from(sovereign::candidate::MAX_METADATA_BYTES)
+        .map(|max| max + 1)
+        .unwrap_or(u64::MAX);
+    let file = match std::fs::File::open(metadata) {
+        Ok(file) => file,
         Err(_) => {
             eprintln!("init: cannot read the metadata file");
             return ExitCode::from(2);
         }
     };
+    let mut bytes = Vec::new();
+    if file.take(limit).read_to_end(&mut bytes).is_err() {
+        eprintln!("init: cannot read the metadata file");
+        return ExitCode::from(2);
+    }
+    if bytes.len() > sovereign::candidate::MAX_METADATA_BYTES {
+        eprintln!(
+            "init: metadata exceeds the maximum accepted size of {} bytes",
+            sovereign::candidate::MAX_METADATA_BYTES
+        );
+        return ExitCode::from(2);
+    }
     // Exact file-name detection; a non-UTF-8 file name can never equal
     // "package.json", so it is unsupported without echoing anything.
     let kind = Path::new(metadata)

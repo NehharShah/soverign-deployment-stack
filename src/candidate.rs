@@ -30,7 +30,7 @@
 //!   overwriting a user policy is impossible by construction
 //!   (INV-001/005). INV-015: nothing here references any provider.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
@@ -48,6 +48,10 @@ pub const MAX_DEPENDENCIES: usize = 1024;
 const MAX_DEPENDENCY_NAME_BYTES: usize = 256;
 /// Maximum accepted bytes in an app name.
 const MAX_APP_NAME_BYTES: usize = 256;
+/// Maximum accepted size of a candidate document read back by
+/// [`Candidate::from_json`]; the generated shape is far smaller, so the
+/// bound only exists to keep a reader from absorbing unbounded input.
+pub const MAX_CANDIDATE_BYTES: usize = 512 * 1024;
 
 /// The only candidate state this module can produce or accept.
 const UNREVIEWED_STATE: &str = "unreviewed-candidate";
@@ -119,11 +123,11 @@ impl fmt::Display for CandidateError {
             ),
             Self::AppNameCharacters => write!(
                 f,
-                "metadata name contains control characters or whitespace padding"
+                "metadata name must be bounded printable ASCII without padding"
             ),
             Self::DependencyNameCharacters => write!(
                 f,
-                "a dependency name carries control characters or padding; such names are refused"
+                "a dependency name must be bounded printable ASCII without padding; such names are refused"
             ),
             Self::NotUnreviewedCandidate => write!(
                 f,
@@ -170,8 +174,10 @@ impl MetadataKind {
 }
 
 /// One detected dependency: foreign data carried verbatim, bounded, and
-/// never authority-bearing. Names with control characters, padding or
-/// over the byte bound are refused, never repaired.
+/// never authority-bearing. Names outside bounded printable ASCII —
+/// control characters, format/bidi characters, padding, over the byte
+/// bound — are refused, never repaired: what lands in the reviewable
+/// document must render exactly as it was declared.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Dependency {
     name: String,
@@ -179,12 +185,10 @@ pub struct Dependency {
 
 impl Dependency {
     fn new(value: &str) -> Result<Self, CandidateError> {
-        let bytes = value.as_bytes();
-        if bytes.is_empty()
-            || bytes.len() > MAX_DEPENDENCY_NAME_BYTES
-            || bytes.iter().any(u8::is_ascii_control)
-            || bytes.first() == Some(&b' ')
-            || bytes.last() == Some(&b' ')
+        if !printable_ascii(value)
+            || value.len() > MAX_DEPENDENCY_NAME_BYTES
+            || value.starts_with(' ')
+            || value.ends_with(' ')
         {
             return Err(CandidateError::DependencyNameCharacters);
         }
@@ -252,7 +256,14 @@ impl DetectedApp {
         // The app name becomes a workload hint only when it already meets
         // the #19 identifier grammar; nothing is coerced or derived.
         let workload_hint = Workload::new(&name).ok();
-        let mut names: BTreeMap<String, String> = BTreeMap::new();
+        // Note (strictness asymmetry, recorded deliberately): serde_json's
+        // object map collapses duplicate JSON keys last-wins (as every
+        // JSON reference implementation does), so `{"name":"a",
+        // "name":"b"}` carries "b" without a diagnostic here, unlike the
+        // `#19` manifest parser's DuplicateKey refusal. Every unique
+        // dependency still lands in the explicit unknown list; nothing is
+        // dropped or invented.
+        let mut names: BTreeSet<String> = BTreeSet::new();
         for field in ["dependencies", "devDependencies"] {
             let section = match root.get(field) {
                 Some(serde_json::Value::Object(section)) => section,
@@ -265,8 +276,8 @@ impl DetectedApp {
                 None => continue,
             };
             for (key, value) in section {
-                // Version strings are read (and kept only for duplicate
-                // detection, so bounds are counted honestly) but never
+                // Version strings are read (and required to be present as
+                // strings, so the shape matches the metadata) but never
                 // carried: they are not authority-bearing.
                 if !matches!(value, serde_json::Value::String(_)) {
                     return Err(CandidateError::WrongType {
@@ -274,9 +285,7 @@ impl DetectedApp {
                         expected: "strings",
                     });
                 }
-                if names.insert(key.clone(), String::new()).is_none()
-                    && names.len() > MAX_DEPENDENCIES
-                {
+                if names.insert(key.clone()) && names.len() > MAX_DEPENDENCIES {
                     return Err(CandidateError::TooManyDependencies {
                         limit: MAX_DEPENDENCIES,
                     });
@@ -284,7 +293,7 @@ impl DetectedApp {
             }
         }
         let dependencies = names
-            .keys()
+            .iter()
             .map(|name| Dependency::new(name))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
@@ -311,10 +320,17 @@ impl DetectedApp {
     }
 }
 
+/// Names rendered into the reviewable document accept only printable
+/// ASCII, so no control, format (Cf/bidi — e.g. U+202E) or invisible
+/// padding character can scramble what the human reviewer sees.
+fn printable_ascii(value: &str) -> bool {
+    value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+}
+
 fn bounded_name(value: &str) -> Result<String, CandidateError> {
     if value.is_empty()
         || value.len() > MAX_APP_NAME_BYTES
-        || value.chars().any(char::is_control)
+        || !printable_ascii(value)
         || value.starts_with(' ')
         || value.ends_with(' ')
     {
@@ -407,8 +423,15 @@ impl Candidate {
     /// Read a candidate document back. Only the shape this module
     /// produces is acceptable: schema version 1, the exact unreviewed
     /// state, mandatory human review, a `package-json` detection record,
-    /// and an empty approved set — any deviation refuses.
+    /// the empty approved set, and an unknown-dependency list within the
+    /// generation bounds (sorted, deduplicated, printable-ASCII) — any
+    /// deviation refuses.
     pub fn from_json(input: &str) -> Result<Self, CandidateError> {
+        if input.len() > MAX_CANDIDATE_BYTES {
+            return Err(CandidateError::TooLarge {
+                limit: MAX_CANDIDATE_BYTES,
+            });
+        }
         let document: CandidateDocument =
             serde_json::from_str(input).map_err(|_| CandidateError::Malformed)?;
         if document.schema_version != SUPPORTED_SCHEMA_VERSION {
@@ -429,6 +452,18 @@ impl Candidate {
         };
         if !document.approved_capabilities.is_empty() {
             return Err(CandidateError::ApprovedSetNonEmpty);
+        }
+        if document.unknown_dependencies.len() > MAX_DEPENDENCIES {
+            return Err(CandidateError::TooManyDependencies {
+                limit: MAX_DEPENDENCIES,
+            });
+        }
+        // The list must be exactly what generation emits: sorted,
+        // deduplicated, printable-ASCII verbatim.
+        for pair in document.unknown_dependencies.windows(2) {
+            if pair[0] >= pair[1] {
+                return Err(CandidateError::NotUnreviewedCandidate);
+            }
         }
         let unknown_dependencies = document
             .unknown_dependencies

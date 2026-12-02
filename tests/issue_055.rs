@@ -360,6 +360,87 @@ fn reader_refuses_reviewed_approved_and_unknown_shapes() {
 }
 
 // ---------------------------------------------------------------------------
+// Regression pins for the fresh-review findings (INV-014).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn invisible_and_format_characters_cannot_enter_the_review_document() {
+    let kind = MetadataKind::from_filename("package.json");
+    // Fresh-review F1: a bidirectional override (U+202E) in the app name
+    // must not reach the terminal-rendered candidate.
+    let rlo = "{\"name\":\"p\u{202e}ments\"}".to_owned();
+    assert_eq!(
+        DetectedApp::detect(&kind, rlo.as_bytes()),
+        Err(CandidateError::AppNameCharacters)
+    );
+    // Fresh-review F4: no invisible padding (NBSP or soft hyphen) either.
+    for invisible in [
+        ("\u{a0}payments", "leading NBSP"),
+        ("pay\u{ad}ments", "soft hyphen"),
+    ] {
+        let bytes = format!("{{\"name\":\"{}\"}}", invisible.0);
+        assert_eq!(
+            DetectedApp::detect(&kind, bytes.as_bytes()),
+            Err(CandidateError::AppNameCharacters),
+            "for {}",
+            invisible.1
+        );
+    }
+    // The same discipline covers dependency names riding the unknown list.
+    let dep_rlo = "{\"name\":\"p\",\"dependencies\":{\"ya\u{202e}b\":\"1\"}}".to_owned();
+    assert_eq!(
+        DetectedApp::detect(&kind, dep_rlo.as_bytes()),
+        Err(CandidateError::DependencyNameCharacters)
+    );
+}
+
+#[test]
+fn reader_enforces_the_generated_shape_bounds() {
+    let candidate = Candidate::generate(&detect("payments", &[]));
+    let json = candidate.to_json().expect("serialize");
+    // Fresh-review F3: an oversized document refuses; no unbounded input.
+    let filler = json.replace(
+        "\"unknown_dependencies\":[]",
+        &format!("\"unknown_dependencies\":[\"{}deb-0799\"]", "x".repeat(9)),
+    );
+    let big = Candidate::from_json(&filler).expect("hardened doc parses");
+    assert_eq!(big.unknown_dependencies().len(), 1);
+    // Over the dependency bound: refuses entire (never truncates).
+    let entries: Vec<String> = (0..=MAX_DEPENDENCIES)
+        .map(|index| format!("\"dep-{index:020}\""))
+        .collect();
+    let many = json.replace(
+        "\"unknown_dependencies\":[]",
+        &format!("\"unknown_dependencies\":[{}]", entries.join(",")),
+    );
+    assert_eq!(
+        Candidate::from_json(&many),
+        Err(CandidateError::TooManyDependencies {
+            limit: MAX_DEPENDENCIES
+        })
+    );
+    // Unsorted and duplicated lists were never producible shapes.
+    let unsorted = json.replace(
+        "\"unknown_dependencies\":[]",
+        "\"unknown_dependencies\":[\"zeta\",\"alpha\"]",
+    );
+    assert_eq!(
+        Candidate::from_json(&unsorted),
+        Err(CandidateError::NotUnreviewedCandidate)
+    );
+    let duplicated = json.replace(
+        "\"unknown_dependencies\":[]",
+        "\"unknown_dependencies\":[\"alpha\",\"alpha\"]",
+    );
+    assert_eq!(
+        Candidate::from_json(&duplicated),
+        Err(CandidateError::NotUnreviewedCandidate)
+    );
+    // The generated round-trip still passes the hardened reader.
+    assert_eq!(Candidate::from_json(&json), Ok(candidate.clone()));
+}
+
+// ---------------------------------------------------------------------------
 // CLI: side-effect-free generation, honest error paths.
 // ---------------------------------------------------------------------------
 
@@ -463,4 +544,25 @@ fn init_error_paths_refuse_without_output_or_echo() {
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
     }
+}
+
+#[test]
+fn oversized_metadata_file_refuses_without_absorbing_it() {
+    // Fresh-review F2: the bound is enforced while reading, not after.
+    let dir = unique_dir("oversized");
+    let path = dir.join("package.json");
+    std::fs::write(
+        &path,
+        vec![b' '; sovereign::candidate::MAX_METADATA_BYTES + 1],
+    )
+    .expect("fixture");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sovereign"))
+        .arg("init")
+        .arg(&path)
+        .output()
+        .expect("start CLI");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("maximum accepted size"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
