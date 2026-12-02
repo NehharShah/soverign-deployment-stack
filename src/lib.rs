@@ -16,6 +16,7 @@ pub mod conformance;
 pub mod connector;
 pub mod cosign;
 pub mod decider;
+pub mod devprofile;
 pub mod enforce;
 pub mod enforcement;
 pub mod evidence;
