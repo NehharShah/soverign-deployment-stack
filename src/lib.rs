@@ -30,5 +30,7 @@ pub mod pgrole;
 pub mod provereport;
 pub mod revisions;
 pub mod s3;
+pub mod sbom;
 pub mod secrets;
+pub(crate) mod strictjson;
 pub mod vault;
