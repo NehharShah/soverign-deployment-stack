@@ -41,6 +41,7 @@ pub mod revisions;
 pub mod s3;
 pub mod sbom;
 pub mod secrets;
+pub mod spiffe;
 pub(crate) mod strictjson;
 pub mod tailscale;
 pub mod vault;
