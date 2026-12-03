@@ -212,9 +212,54 @@ fn credential_literals_refuse_at_spec_time() {
     assert!(!published.link_lines()[0].contains("vault://"));
     assert!(!published.link_lines()[1].contains("vault://"));
     // The un-published record's free text stays bounded too: the
-    // run record never contains the script text.
+    // run record never contains the script text or any reference.
     let record_line = linked_record().run_record();
     assert!(!record_line.contains("make image"));
+    assert!(!record_line.contains("vault://"));
+    // Every published accessor is probed as well: the SBOM and
+    // provenance links expose summaries only.
+    let claimed = format!(
+        "{}{}{}{}{:?}",
+        published.sbom().scanner().name(),
+        published.sbom().package_count(),
+        published.provenance().builder_id(),
+        published.provenance().coverage(),
+        published.link_lines()
+    );
+    assert!(!claimed.contains("vault://"));
+}
+
+#[test]
+fn the_script_digest_moves_on_every_spec_surface() {
+    // Secrets-and-base-image changes move the digest too, not just the
+    // input set (the fresh-review LOW): canonicality over the whole
+    // serialization.
+    let reference = BuildScript::script(
+        digest(BASE),
+        "make image",
+        vec![("toolchain".to_owned(), digest(MATERIAL_DIGEST))],
+        &["vault://secrets/payments".to_owned()],
+    )
+    .expect("reference script");
+    let other_secret = BuildScript::script(
+        digest(BASE),
+        "make image",
+        vec![("toolchain".to_owned(), digest(MATERIAL_DIGEST))],
+        &["vault://secrets/other".to_owned()],
+    )
+    .expect("other secret");
+    let other_base = BuildScript::script(
+        digest(OTHER),
+        "make image",
+        vec![("toolchain".to_owned(), digest(MATERIAL_DIGEST))],
+        &["vault://secrets/payments".to_owned()],
+    )
+    .expect("other base");
+    let other_command =
+        BuildScript::script(digest(BASE), "make test", vec![], &[]).expect("other command");
+    assert_ne!(reference.script_digest(), other_secret.script_digest());
+    assert_ne!(reference.script_digest(), other_base.script_digest());
+    assert_ne!(reference.script_digest(), other_command.script_digest());
 }
 
 // ---------------------------------------------------------------------------
@@ -223,7 +268,17 @@ fn credential_literals_refuse_at_spec_time() {
 
 #[test]
 fn authority_schemes_refuse_everywhere_in_the_spec() {
-    for authority_shape in ["grant://workload-a/full", "token://abc123"] {
+    // The scheme scan is case-insensitive (RFC 3986 schemes are
+    // case-insensitive) and refuses leading-whitespace evasion:
+    // the fresh-review MEDIUM.
+    for authority_shape in [
+        "grant://workload-a/full",
+        "token://abc123",
+        "GRANT://workload-a/full",
+        "Grant://workload-a/full",
+        " grant://workload-a",
+        "\ttoken://abc123",
+    ] {
         // As an input name.
         assert_eq!(
             BuildScript::script(
@@ -245,10 +300,65 @@ fn authority_schemes_refuse_everywhere_in_the_spec() {
             Err(BuildError::UnsupportedAuthority),
         );
     }
-    // As the leading command shape.
+    // As the leading command shape (including evasive forms).
+    for command in [
+        "token://abc123 run",
+        "TOKEN://abc123 run",
+        " token://abc123 run",
+        "GRANT://workload-a/full make",
+    ] {
+        assert_eq!(
+            BuildScript::script(digest(BASE), command, Vec::new(), &[]),
+            Err(BuildError::UnsupportedAuthority),
+            "command {command:?} must refuse"
+        );
+    }
+}
+
+#[test]
+fn secret_references_are_bounded_and_the_spec_is_bounded_at_the_edges() {
+    use sovereign::buildorch::{MAX_INPUTS, MAX_SECRET_REF_BYTES, MAX_SECRET_REFS};
+    // One reference over its byte cap refuses (digest-input inflation
+    // is not a legitimate surface).
+    let overlong = format!("vault://secrets/{}", "a".repeat(MAX_SECRET_REF_BYTES));
     assert_eq!(
-        BuildScript::script(digest(BASE), "token://abc123 run", Vec::new(), &[]),
-        Err(BuildError::UnsupportedAuthority),
+        BuildScript::script(digest(BASE), "make image", Vec::new(), &[overlong]),
+        Err(BuildError::Underspecified),
+    );
+    // The boundary itself is accepted.
+    let at_boundary = format!(
+        "vault://secrets/{}",
+        "a".repeat(MAX_SECRET_REF_BYTES - "vault://secrets/".len())
+    );
+    assert!(BuildScript::script(digest(BASE), "make image", Vec::new(), &[at_boundary]).is_ok(),);
+    // The other spec surfaces carry explicit bounds too.
+    assert!(
+        BuildScript::script(digest(BASE), "x".repeat(1025).as_str(), Vec::new(), &[]).is_err(),
+        "command over MAX_COMMAND_BYTES must refuse"
+    );
+    assert!(
+        BuildScript::script(
+            digest(BASE),
+            "make image",
+            vec![("n".repeat(257), digest(BASE))],
+            &[]
+        )
+        .is_err(),
+        "input name over MAX_NAME_BYTES must refuse"
+    );
+    let many_inputs: Vec<(String, Digest)> = (0..=MAX_INPUTS)
+        .map(|index| (format!("in-{index:03}"), digest(BASE)))
+        .collect();
+    assert!(
+        BuildScript::script(digest(BASE), "make image", many_inputs, &[]).is_err(),
+        "input count over MAX_INPUTS must refuse"
+    );
+    let many_refs: Vec<String> = (0..=MAX_SECRET_REFS)
+        .map(|index| format!("vault://secrets/{index:02}"))
+        .collect();
+    assert!(
+        BuildScript::script(digest(BASE), "make image", Vec::new(), &many_refs).is_err(),
+        "reference count over MAX_SECRET_REFS must refuse"
     );
 }
 

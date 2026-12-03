@@ -29,9 +29,9 @@ INV-001/005/014. Blockers #54/#55 closed.
 - `BuildRecord` is evidence, never authority: no surface produces a
   grant, token or lease; the record cannot carry the builder
   credential (it was refused at spec time, not redacted after).
-- CLI `sovereign build <metadata>` prints the honest record
-  (status: DECLARED, coverage label states what was retained and what
-  it does NOT claim).
+- CLI unchanged this issue: BuildKit execution is external tooling;
+  the CLI does not fabricate a run it cannot execute. The library
+  surface is the deliverable.
 
 ## Verification
 

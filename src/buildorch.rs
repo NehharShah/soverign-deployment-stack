@@ -48,6 +48,9 @@ pub const MAX_COMMAND_BYTES: usize = 1024;
 pub const MAX_NAME_BYTES: usize = 256;
 pub const MAX_INPUTS: usize = 64;
 pub const MAX_SECRET_REFS: usize = 8;
+/// A single reference is bounded too: a megabyte-long reference is
+/// just digest-input inflation.
+pub const MAX_SECRET_REF_BYTES: usize = 256;
 /// The one status a published build record can carry.
 pub const DECLARED_STATUS: &str = "DECLARED";
 
@@ -154,10 +157,14 @@ fn is_reference(value: &str) -> bool {
 /// Authority schemes a build script may never name.
 const AUTHORITY_SCHEMES: [&str; 2] = ["grant:", "token:"];
 
+/// The scheme check normalizes case and leading whitespace before the
+/// prefix test: URI schemes are case-insensitive (RFC 3986), and a
+/// whitespace-prefixed authority shape must not ride past the scan.
 fn carries_authority_scheme(value: &str) -> bool {
+    let normalized = value.trim_start().to_ascii_lowercase();
     AUTHORITY_SCHEMES
         .iter()
-        .any(|scheme| value.starts_with(scheme))
+        .any(|scheme| normalized.starts_with(scheme))
 }
 
 /// The validated build spec. Private fields; no malformed script can
@@ -222,11 +229,17 @@ impl BuildScript {
             return Err(BuildError::Underspecified);
         }
         for reference in secret_refs {
+            // The authority scan runs FIRST: an uppercase-scheme
+            // authority shape would otherwise surface as the weaker
+            // credential-literal class.
+            if carries_authority_scheme(reference) {
+                return Err(BuildError::UnsupportedAuthority);
+            }
             if !is_reference(reference) {
                 return Err(BuildError::CredentialLiteral);
             }
-            if carries_authority_scheme(reference) {
-                return Err(BuildError::UnsupportedAuthority);
+            if reference.len() > MAX_SECRET_REF_BYTES {
+                return Err(BuildError::Underspecified);
             }
         }
         let mut inputs = inputs;
