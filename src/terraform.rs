@@ -12,7 +12,12 @@
 //!   apply requires the change's content digest to be recorded by
 //!   `approve` FIRST (`ChangeNotApprovedDenied`); any tuple change is
 //!   a new digest and needs a fresh approval — reviews are not
-//!   amendable (the #61 rule).
+//!   amendable (the #61 rule). V0 TRUST MODEL, stated plainly:
+//!   independence is out-of-process convention — the gate in this
+//!   type is exact-digest set membership, approvals are not consumed
+//!   (an approval funds re-apply of the same content, with
+//!   caller-supplied canonical ordinals), and the approver is outside
+//!   this crate.
 //! - **No silent broadening.** The change digest covers the replica
 //!   ceiling and provider mapping: a plan presenting content beyond
 //!   what an approval bound is a DIFFERENT plan and refuses; nothing
@@ -21,11 +26,13 @@
 //!   the change digest, the admission ordinal and the bound
 //!   digests — there is no credential field to leak (compile-fail
 //!   gate).
-//! - **Drift is named, never converged silently.** `refresh` compares
-//!   the recorded digest against the current canonical digest; a
-//!   mismatch is a `DriftDetected` report the record classifies
-//!   FAILED-DRIFT, and the cure is a NEW plan plus approval, never an
-//!   auto-converge.
+//! - **Drift is named and PERSISTED, never converged silently.**
+//!   `refresh` compares the recorded digest against the current
+//!   canonical digest and MARKS the affected records FAILED-DRIFT
+//!   (the record status is the classification, INV-014); drift is
+//!   reported, not enforced as an apply gate — the cure is a
+//!   conforming re-apply under the existing digest approval, and no
+//!   auto-converge surface exists.
 //! - **Destroy is scoped**: only an approved DESTROY digest destroys
 //!   the recorded change.
 //! - **Honest records** (INV-014).
@@ -47,8 +54,6 @@ pub enum TerraformError {
     ChangeNotApprovedDenied,
     /// The destroy was never approved.
     DestroyNotApprovedDenied,
-    /// The change is not the recorded canonical state (drift).
-    DriftDetected,
     /// A plan/state surface was malformed.
     MalformedSurface,
 }
@@ -64,12 +69,6 @@ impl std::fmt::Display for TerraformError {
             }
             Self::DestroyNotApprovedDenied => {
                 write!(f, "no independent approval covers this destroy")
-            }
-            Self::DriftDetected => {
-                write!(
-                    f,
-                    "the recorded state differs from the canonical API; the cure is a new plan plus approval"
-                )
             }
             Self::MalformedSurface => write!(f, "the provider surface carries unusable content"),
         }
@@ -239,6 +238,7 @@ impl ApprovalDigest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppliedState {
     change_digest: String,
+    target: String,
     ordinal: u64,
     artifact_digest: String,
     policy_digest: String,
@@ -249,6 +249,12 @@ impl AppliedState {
     /// The change digest this record applied.
     pub fn change_digest(&self) -> &str {
         &self.change_digest
+    }
+
+    /// The target the record was applied against (refresh comparisons
+    /// NAME the target they were compared for).
+    pub fn target(&self) -> &str {
+        &self.target
     }
 
     /// The canonical-API admission ordinal recorded at apply time.
@@ -266,7 +272,8 @@ impl AppliedState {
         &self.policy_digest
     }
 
-    /// The honest status line (APPLIED or FAILED-DRIFT; INV-014).
+    /// The durable status line (APPLIED, or FAILED-DRIFT after a drifted
+    /// refresh marked it; INV-014).
     pub fn status(&self) -> &str {
         &self.status
     }
@@ -314,6 +321,7 @@ impl TerraformSurface {
         }
         let record = AppliedState {
             change_digest: plan.change_digest().to_owned(),
+            target: plan.target().to_owned(),
             ordinal: canonical_ordinal,
             artifact_digest: plan.artifact_digest().to_owned(),
             policy_digest: plan.policy_digest().to_owned(),
@@ -327,19 +335,46 @@ impl TerraformSurface {
     /// canonical digest. `Some(canonical)` means the canonical API
     /// currently reports that content for this target; a mismatch (or
     /// an absent record) is DRIFT — named, never silently converged.
-    pub fn refresh(&self, recorded: &AppliedState, current_canonical: Option<&str>) -> DriftReport {
+    /// Refresh: compare the recorded digest against the current
+    /// canonical digest OF THE RECORDED TARGET (the comparison is this
+    /// surface's own record; a foreign record is a malformed use), and
+    /// MARK the affected records FAILED-DRIFT in place — the durable
+    /// status carries the classification, not just the return value.
+    pub fn refresh(
+        &mut self,
+        recorded: &AppliedState,
+        current_canonical: Option<&str>,
+    ) -> Result<DriftReport, TerraformError> {
+        let known = self.applied.iter().any(|record| {
+            record.change_digest == recorded.change_digest() && record.target == recorded.target()
+        });
+        if !known {
+            return Err(TerraformError::MalformedSurface);
+        }
         let drifted = match current_canonical {
             Some(canonical) => canonical != recorded.change_digest(),
             None => true,
         };
-        DriftReport {
-            recorded_digest: recorded.change_digest.to_owned(),
-            drifted,
+        if drifted {
+            for record in &mut self.applied {
+                if record.change_digest == recorded.change_digest()
+                    && record.target == recorded.target()
+                {
+                    record.status = "FAILED-DRIFT".to_owned();
+                }
+            }
         }
+        Ok(DriftReport {
+            recorded_digest: recorded.change_digest.to_owned(),
+            target: recorded.target.to_owned(),
+            drifted,
+        })
     }
 
-    /// Destroy an applied record: ONLY an approved DESTROY of exactly
-    /// that change digest.
+    /// Destroy the applied records of a change digest: ONLY under an
+    /// approved DESTROY of exactly that digest (a digest's records all
+    /// carry the same content, so the removal is batch-by-digest, not
+    /// per-ordinal).
     pub fn destroy(
         &mut self,
         recorded: &AppliedState,
@@ -365,6 +400,7 @@ impl TerraformSurface {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DriftReport {
     recorded_digest: String,
+    target: String,
     drifted: bool,
 }
 
@@ -377,6 +413,11 @@ impl DriftReport {
     /// The recorded digest compared.
     pub fn recorded_digest(&self) -> &str {
         &self.recorded_digest
+    }
+
+    /// The target the comparison was made for.
+    pub fn target(&self) -> &str {
+        &self.target
     }
 
     /// The honest health line (INV-014).

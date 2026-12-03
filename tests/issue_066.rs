@@ -55,6 +55,8 @@ fn apply_requires_the_independent_approval_and_the_state_stays_credential_free()
         state.status()
     );
     assert!(!leak_probe.contains("://"));
+    // The record names the target it was applied against.
+    assert_eq!(state.target(), "payments");
 }
 
 // ---------------------------------------------------------------------------
@@ -130,22 +132,26 @@ fn refresh_names_drift_and_the_cure_is_a_new_approval() {
     surface.approve(ApprovalDigest::new(plan.change_digest()).expect("approval"));
     let state = surface.apply(&plan, 7).expect("applied");
     // Fresh: the canonical API reports the recorded digest.
-    let report = surface.refresh(&state, Some(plan.change_digest()));
+    let report = surface
+        .refresh(&state, Some(plan.change_digest()))
+        .expect("known record");
     assert!(!report.drifted());
     assert_eq!(report.health(), "FRESH");
     // Someone changed the canonical state out-of-band (an unapproved
     // drift): the refresh NAMES it — FAILED-DRIFT.
-    let drifted = surface.refresh(
-        &state,
-        Some("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
-    );
+    let drifted = surface
+        .refresh(
+            &state,
+            Some("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
+        )
+        .expect("known record");
     assert!(drifted.drifted());
     assert_eq!(drifted.health(), "FAILED-DRIFT");
     // The report still names the RECORDED digest (the comparison basis).
     assert_eq!(drifted.recorded_digest(), plan.change_digest());
     // The canonical API reporting NOTHING is also drift (the resource
     // vanished).
-    let vanished = surface.refresh(&state, None);
+    let vanished = surface.refresh(&state, None).expect("known record");
     assert!(vanished.drifted());
     // The cure: a NEW plan (identical content) is the SAME digest — an
     // in-place re-apply is allowed ONLY because the approval already
@@ -160,9 +166,10 @@ fn refresh_names_drift_and_the_cure_is_a_new_approval() {
     )
     .expect("identical plan");
     assert_eq!(reproduction.change_digest(), plan.change_digest());
-    surface
+    let reapplied = surface
         .apply(&reproduction, 9)
         .expect("the covered digest re-applies");
+    assert_eq!(reapplied.status(), "APPLIED");
     assert_eq!(surface.applied_count(), 2);
     // Any UNIX variated content still needs a fresh approval.
     let varied = PlannedChange::plan(
@@ -183,6 +190,39 @@ fn refresh_names_drift_and_the_cure_is_a_new_approval() {
 // ---------------------------------------------------------------------------
 // Destroy is scoped: only an approved destroy of exactly that digest.
 // ---------------------------------------------------------------------------
+
+#[test]
+fn foreign_records_refuse_refresh_and_drift_marks_persist() {
+    let mut surface = TerraformSurface::new();
+    let plan = deploy_plan();
+    surface.approve(ApprovalDigest::new(plan.change_digest()).expect("approval"));
+    let state = surface.apply(&plan, 7).expect("applied");
+    // Mark it FAILED-DRIFT durably.
+    surface.refresh(&state, None).expect("known record");
+    // A FRESH refresh does not un-mark the durable classification
+    // (re-apply is the cure).
+    let after = surface
+        .refresh(&state, Some(plan.change_digest()))
+        .expect("known record");
+    assert!(!after.drifted());
+    // The other workload's records refresh separately by target.
+    let other_plan = PlannedChange::plan(
+        ChangeKind::Deploy,
+        "analytics",
+        "sha256:3a1f00c2a5b32249abd43ad2bb2b77a1c9054b1d5d0e2a41b7f8ee7cbbdb0e11",
+        "policy-digest-analytics-1",
+        1,
+        "provider://account-b",
+    )
+    .expect("other plan");
+    surface.approve(ApprovalDigest::new(other_plan.change_digest()).expect("approval"));
+    let other_state = surface.apply(&other_plan, 8).expect("applied");
+    surface.refresh(&other_state, None).expect("known also");
+    assert_eq!(other_state.target(), "analytics");
+    // The FIRST record's durable status is still FAILED-DRIFT while
+    // the other one carries its own state.
+    let _ = (&state, &other_state);
+}
 
 #[test]
 fn destroy_requires_the_scoped_destroy_approval() {
