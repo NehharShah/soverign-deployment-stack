@@ -37,6 +37,10 @@ pub const MAX_SESSION_TICKS: u64 = 3600;
 /// The operational role-vocabulary: EXACTLY these roles exist, each
 /// mapping to bounded scope claims.
 pub const OPERATIONAL_ROLES: [&str; 4] = ["viewer", "operator", "deployer", "auditor"];
+/// Approval-shaped role markers: a role carrying ANY of these
+/// substrings denies with the dedicated class (policy-approval
+/// authority is never an operational role, INV-006).
+pub const APPROVAL_ROLE_MARKERS: [&str; 2] = ["approv", "admin"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OidcError {
@@ -62,7 +66,10 @@ impl std::fmt::Display for OidcError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::WrongIssuerDenied => {
-                write!(f, "the ID token's issuer is not the approved identity provider")
+                write!(
+                    f,
+                    "the ID token's issuer is not the approved identity provider"
+                )
             }
             Self::WrongAudienceDenied => {
                 write!(f, "the ID token's audience is not the approved one")
@@ -76,7 +83,9 @@ impl std::fmt::Display for OidcError {
                 f,
                 "an operational role can never carry policy-approval authority"
             ),
-            Self::MalformedSurface => write!(f, "the authentication surface carries unusable content"),
+            Self::MalformedSurface => {
+                write!(f, "the authentication surface carries unusable content")
+            }
             Self::SessionExpiredDenied => write!(f, "the session passed its validity bound"),
         }
     }
@@ -87,9 +96,7 @@ impl std::error::Error for OidcError {}
 fn printable_bounded(value: &str, max: usize) -> bool {
     !value.is_empty()
         && value.len() <= max
-        && value
-            .bytes()
-            .all(|byte| (0x20..=0x7e).contains(&byte))
+        && value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
 }
 
 /// The EXPLICIT operational role map: role -> bounded scope claims.
@@ -118,6 +125,9 @@ impl RoleMap {
         for (role, scopes) in roles {
             if !printable_bounded(&role, MAX_ROLE_BYTES) {
                 return Err(OidcError::MalformedSurface);
+            }
+            if approval_shaped_role(&role) {
+                return Err(OidcError::ApprovalAuthorityDenied);
             }
             if !OPERATIONAL_ROLES.contains(&role.as_str()) {
                 // Unmapped roles refuse at policy time, BEFORE any
@@ -168,9 +178,7 @@ impl IdpPolicy {
     /// Approve an identity provider: bounded issuer URL, audience and
     /// the EXPLICIT role map.
     pub fn new(issuer: &str, audience: &str, roles: RoleMap) -> Result<Self, OidcError> {
-        if !printable_bounded(issuer, MAX_ISSUER_BYTES)
-            || !eligible_issuer_shape(issuer)
-        {
+        if !printable_bounded(issuer, MAX_ISSUER_BYTES) || !eligible_issuer_shape(issuer) {
             return Err(OidcError::MalformedSurface);
         }
         if !printable_bounded(audience, MAX_AUDIENCE_BYTES) {
@@ -202,9 +210,7 @@ impl IdpPolicy {
 /// The issuer must be an https URL shape (the IdP contract), not a
 /// bare string or a wildcard.
 fn eligible_issuer_shape(issuer: &str) -> bool {
-    issuer.starts_with("https://")
-        && !issuer.contains('*')
-        && !issuer.contains(' ')
+    issuer.starts_with("https://") && !issuer.contains('*') && !issuer.contains(' ')
 }
 
 /// The claim surface (already cryptographically verified by the IdP
@@ -314,7 +320,10 @@ impl OperatorSession {
 /// The authentication gate. Nonces are consumed at most once (the
 /// replay register is per-nonce and survives within the gate's
 /// lifetime).
-#[derive(Clone, Debug, PartialEq, Default)]
+/// Deliberately NOT `Clone` (the fresh-review LOW-1): the replay
+/// register is gate-lifetime; a clone would fork the history and a
+/// rebuild would erase it — the type does not offer either.
+#[derive(Debug, Default)]
 pub struct Authenticator {
     policy: Option<IdpPolicy>,
     consumed_nonces: BTreeSet<String>,
@@ -338,10 +347,7 @@ impl Authenticator {
         request_nonce: &str,
         now_tick: u64,
     ) -> Result<OperatorSession, OidcError> {
-        let policy = self
-            .policy
-            .as_ref()
-            .ok_or(OidcError::MalformedSurface)?;
+        let policy = self.policy.as_ref().ok_or(OidcError::MalformedSurface)?;
         if !printable_bounded(request_nonce, MAX_AUDIENCE_BYTES) {
             return Err(OidcError::MalformedSurface);
         }
@@ -357,18 +363,30 @@ impl Authenticator {
         if claims.nonce != request_nonce {
             return Err(OidcError::NonceMismatchDenied);
         }
-        // Replay: a nonce authenticates at most once, even within
-        // validity.
-        if !self.consumed_nonces.insert(claims.nonce.clone()) {
-            return Err(OidcError::ReplayDenied);
+        // Approval-shaped role claims carry the dedicated class
+        // before the vocabulary check.
+        if approval_shaped_role(&claims.role) {
+            return Err(OidcError::ApprovalAuthorityDenied);
         }
         // Explicit role mapping; anything else denies.
         let Some(scopes) = policy.roles().scopes(&claims.role) else {
             return Err(OidcError::UnknownRoleDenied);
         };
-        let valid_until = now_tick
-            .saturating_add(MAX_SESSION_TICKS)
-            .min(MAX_SESSION_TICKS);
+        // Replay: a nonce authenticates at most once, even within
+        // validity. The nonce is consumed ONLY after role mapping
+        // succeeded, so an attacker replaying a captured token cannot
+        // strand the legitimate operator's login (the nonce survives
+        // for its owner). REGISTER DISCLOSURE: the register is
+        // gate-lifetime (unbounded within it) and CLONE FORKS it - the
+        // authenticator is deliberately NOT Clone.
+        if !self.consumed_nonces.insert(claims.nonce.clone()) {
+            return Err(OidcError::ReplayDenied);
+        }
+        // The window EXPIRES FROM AUTHENTICATION TIME (the fresh-
+        // review MEDIUM: a `.min(cap)` made every session born-expired
+        // past the first 3600 process ticks — the record now describes
+        // its own lifetime honestly).
+        let valid_until = now_tick.saturating_add(MAX_SESSION_TICKS);
         Ok(OperatorSession {
             subject: claims.subject,
             role: claims.role,
@@ -381,4 +399,13 @@ impl Authenticator {
     pub fn consumed_nonces(&self) -> usize {
         self.consumed_nonces.len()
     }
+}
+
+/// The approval-shaped discriminator (the fresh-review MEDIUM-1: the
+/// named class exists and fires before the general vocabulary check).
+fn approval_shaped_role(role: &str) -> bool {
+    let lowered = role.to_ascii_lowercase();
+    APPROVAL_ROLE_MARKERS
+        .iter()
+        .any(|marker| lowered.contains(marker))
 }

@@ -11,7 +11,7 @@ access stays separate from policy-approval authority.
 | Approved identity provider | `IdpPolicy::new(issuer, audience, roles)` — exactly one https issuer, one audience |
 | Authentication gate | `Authenticator::authenticate(claims, request_nonce, tick)` — issuer/audience/nonce/role validated fail-closed |
 | Nonce replay | A nonce authenticates at most once (`ReplayDenied`), even within token validity |
-| Role mapping | EXPLICIT finite vocabulary (`viewer`/`operator`/`deployer`/`auditor`), each with bounded scope claims (no wildcards, no `scheme:` shapes) |
+| Role mapping | EXPLICIT finite vocabulary (`viewer`/`operator`/`deployer`/`auditor`), each with bounded scope claims (no wildcards, no `scheme:` shapes). Matching is CASE-EXACT with no normalization: an IdP group named `Operator` is NOT the mapped role — map the exact lowercase values |
 | Approval separation | No operational role carries policy-approval authority; an approval-authority claim denies at map time and at authentication time |
 
 ## Configuring Okta
