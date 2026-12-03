@@ -7,11 +7,17 @@ const HELP: &str = "Sovereign bootstrap CLI
 Usage: sovereign [--help | --version]
        sovereign init <metadata-file>
        sovereign dev
+       sovereign learn
 
 init detects supported app metadata (package.json) and prints a reviewable
 candidate policy document to stdout. It writes no file: the candidate is
 never a policy, carries an empty approved set, and requires explicit human
 review.
+
+learn prints the OBSERVED candidate report for development usage
+observations. The report records what was observed with provenance and
+claims neither completeness nor permission; the CLI starts from an empty
+observation set.
 
 Runtime, deployment, and policy-approval commands are not implemented.";
 
@@ -21,6 +27,7 @@ enum Command {
     Version,
     Init { metadata: OsString },
     Dev,
+    Learn,
 }
 
 fn parse(args: &[OsString]) -> Result<Command, &'static str> {
@@ -32,6 +39,7 @@ fn parse(args: &[OsString]) -> Result<Command, &'static str> {
             metadata: metadata.clone(),
         }),
         [verb] if verb == "dev" => Ok(Command::Dev),
+        [verb] if verb == "learn" => Ok(Command::Learn),
         _ => Err(
             "unsupported command or arguments; this bootstrap provides --help, --version and init <metadata-file>",
         ),
@@ -116,12 +124,30 @@ fn run_dev() -> ExitCode {
     }
 }
 
+/// Print the OBSERVED candidate report: what development usage was
+/// observed, with provenance. The CLI starts from an empty observation
+/// set (observations accumulate through the library surface); the
+/// report claims neither completeness nor permission (INV-014).
+fn run_learn() -> ExitCode {
+    match sovereign::learn::ObservationLog::new("host-dev") {
+        Ok(log) => {
+            println!("{}", log.report());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("learn: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     match parse(&env::args_os().skip(1).collect::<Vec<_>>()) {
         Ok(Command::Help) => println!("{HELP}"),
         Ok(Command::Version) => println!("sovereign {}", env!("CARGO_PKG_VERSION")),
         Ok(Command::Init { metadata }) => return run_init(&metadata),
         Ok(Command::Dev) => return run_dev(),
+        Ok(Command::Learn) => return run_learn(),
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::from(2);
