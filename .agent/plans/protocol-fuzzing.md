@@ -21,8 +21,8 @@ authorization meaning. INV-001/004/005/011/012/014. Blockers
 - Targets: `crates/protocol` ingress AppRequest/AppReply encode↔decode
   and frame receive ({}) bounds; `src/manifest.rs::Manifest::parse`
   (unknown version, truncated fields, length overflow); the 067
-  strict-JSON path (unknown fields, duplicate keys --- already
-  covered but re-exercised via the mutator).
+  strict-JSON path (unknown fields, duplicate keys
+  — already covered but re-exercised via the mutator).
 - INVARIANTS under fuzz (in-band checks, not just no-panic): decode
   of ANY input either errors (named class) or returns a record whose
   re-ENCODE is byte-identical (differential: round-trip identity);

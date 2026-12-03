@@ -171,17 +171,18 @@ fn request_fuzz_never_panics_and_round_trips_or_names_the_denial() {
             match AppRequest::decode(&input) {
                 Ok(record) => {
                     // DIFFERENTIAL: decode∘encode identity (semantic
-                    // stability under untrusted bytes).
+                    // stability under untrusted bytes) — FULL FIELD
+                    // equality and BYTE-IDENTITY of the second encode,
+                    // not just length (the fresh-review MEDIUM).
                     let re_encoded = record.encode().expect("accepted record re-encodes");
                     let decoded_again =
                         AppRequest::decode(&re_encoded).expect("the re-encoded record re-decodes");
-                    assert_eq!(decoded_again.version, 1);
-                    let _ = (seed_name.as_str(), iteration);
-                    assert_eq!(
-                        decoded_again.body.len(),
-                        record.body.len(),
-                        "re-decode changed the record length"
-                    );
+                    assert_eq!(decoded_again.version, record.version);
+                    assert_eq!(decoded_again.body, record.body);
+                    let encoded_again = decoded_again.encode().expect("re-encode");
+                    assert_eq!(encoded_again, re_encoded, "encode is canonical");
+                    // The reproducing input is in the failure message.
+                    let _ = (seed_name.as_str(), iteration, &input);
                     // Guard the invariant the record carries: body length
                     // within the app bound.
                     assert!(record.body.len() <= MAX_BODY);
