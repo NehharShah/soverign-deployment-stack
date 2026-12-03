@@ -28,6 +28,15 @@ documented exception is measured, version-scoped and re-reviewed.
 - No new external crate enters without its pin, its license check and
   its review note.
 
+## No source substitution
+
+- NO `[patch.*]` or `[replace]` table may exist in ANY manifest (root,
+  members, isolated crates) — the pins are resolved through the audited
+  Cargo.lock; a patch/replace table redirects a crate's source around
+  the audited lockfile and is a source substitution. Pinned structurally
+  by the exact-pin scanner and refused in any dotted position
+  (target-scoped patch tables included).
+
 ## Allowed sources
 
 - crates.io ONLY (`[sources] unknown-registry = "deny"` in
@@ -92,7 +101,9 @@ documented exception is measured, version-scoped and re-reviewed.
 - The pin covers BOTH filename spellings cargo honors
   (`.cargo/config` and `.cargo/config.toml`) and walks every
   directory including nested dot-dirs, so a nested `.cargo` escapes
-  nothing.
+  nothing. A SYMLINKED `.cargo` (or a symlinked config under one) is
+  refused outright — the release review demonstrated it as a complete
+  registry-replacement/TLS surface invisible to an un-following scan.
 - Scope, stated honestly: a host-level `CARGO_HOME` config is
   OUTSIDE the repository — environment, not a file the diff can
   smuggle in — and is therefore disclosed here rather than claimed

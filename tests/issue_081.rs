@@ -34,6 +34,13 @@ fn read(path: &str) -> String {
 /// version is a violation too (the exact-pin rule is unconditional).
 /// Returns the number of version specs actually checked, so a caller
 /// can prove the scan VISITED entries instead of passing vacuously.
+///
+/// The classification is comment-safe (a trailing comment after a
+/// section header cannot desync the state) and covers every dotted
+/// shape: [workspace.dependencies.*], [target.'cfg(..)'.dependencies.*]
+/// and [dependencies.*] child tables — the fresh review demonstrated a
+/// bypass in each. A [patch.*] or [replace] table is rejected outright
+/// (the accepted policy has NO source substitution surface).
 fn check_exact_pins(manifest: &str) -> usize {
     const DEP_SECTIONS: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
     let mut in_dependency_section = false;
@@ -43,30 +50,72 @@ fn check_exact_pins(manifest: &str) -> usize {
     let mut child_table = false;
     let mut checked = 0usize;
     for line in manifest.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
+        // COMMENT-STRIPOFF before classification: state fidelity to
+        // what Cargo parses. (A '#' inside a string value would be
+        // over-stripped — conservative direction: that can only
+        // ADD a violation, never hide one.)
+        let code = match line.split('#').next() {
+            Some(code) => code.trim(),
+            None => "",
+        };
+        if code.is_empty() {
             continue;
         }
         // Header classification runs BEFORE any '=' entry handling: a
         // section header carries no '=' and would be skipped by it,
         // leaving every entry unvisited (the vacuous-scan failure the
         // canary below pins shut).
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            let header = &trimmed[1..trimmed.len() - 1];
-            in_dependency_section = DEP_SECTIONS.contains(&header)
-                || DEP_SECTIONS.iter().any(|section| {
-                    header.ends_with(&format!(".{section}"))
-                        || header.starts_with(&format!("{section}."))
-                });
-            child_table = DEP_SECTIONS
+        if code.starts_with('[') && code.ends_with(']') {
+            let header = &code[1..code.len() - 1];
+            // De-quote each segment: TOML quoted keys are
+            // identity-equal to their bare spelling (["dependencies"]
+            // IS [dependencies]) — the review probed a quoted header
+            // smuggling a lenient dep past the unquoted comparison.
+            let segments: Vec<&str> = header
+                .split('.')
+                .map(|segment| {
+                    let s = segment.trim();
+                    s.trim_matches(|c| c == '"' || c == '\'')
+                })
+                .collect();
+            let family_pos = segments
                 .iter()
-                .any(|section| header.starts_with(&format!("{section}.")));
+                .position(|segment| DEP_SECTIONS.contains(segment));
+            // NO source-substitution table may exist at all (in any
+            // dotted position — target-scoped patches included).
+            assert!(
+                !segments
+                    .iter()
+                    .any(|segment| *segment == "patch" || *segment == "replace"),
+                "a [patch]/[replace] source-substitution table is present: [{header}]"
+            );
+            match family_pos {
+                // The family itself is the section: entries are
+                // `name = spec` lines (dotted child name tables route
+                // through the child-table arm below).
+                Some(pos) if pos + 1 == segments.len() => {
+                    in_dependency_section = true;
+                    child_table = false;
+                }
+                // A dep-family segment in a NON-final position: a child
+                // table ([workspace.dependencies.x], [target.'cfg'.
+                // dependencies.x], [dependencies.x]) — entries are the
+                // dependency's fields.
+                Some(pos) => {
+                    in_dependency_section = true;
+                    child_table = pos + 1 < segments.len();
+                }
+                None => {
+                    in_dependency_section = false;
+                    child_table = false;
+                }
+            }
             continue;
         }
         if !in_dependency_section {
             continue;
         }
-        let Some((name, spec)) = trimmed.split_once('=') else {
+        let Some((name, spec)) = code.split_once('=') else {
             continue;
         };
         let name = name.trim();
@@ -77,7 +126,7 @@ fn check_exact_pins(manifest: &str) -> usize {
         let exact = spec.starts_with("\"=") || spec.contains("version = \"=");
         assert!(
             exact,
-            "dependency `{}` without an exact-pinned version spec: {trimmed}",
+            "dependency `{}` without an exact-pinned version spec: {code}",
             name
         );
         checked += 1;
@@ -172,18 +221,48 @@ fn the_exact_pin_scan_rejects_hostile_manifests() {
     assert!(panics("[dev-dependencies.evildep]\nversion = \"^1\""));
     // A build-dependencies section (build-plane input, equally pinned).
     assert!(panics("[build-dependencies]\nevil = \"1\""));
+    // The R4 review bypasses, each as a canary:
+    // A child table under [workspace.dependencies].
+    assert!(panics(
+        "[workspace.dependencies.evildep]\nversion = \"0.2\""
+    ));
+    // A target-scoped child table.
+    assert!(panics(
+        "[target.'cfg(unix)'.dependencies.evildep]\nversion = \"0.2\""
+    ));
+    // A section header with a TRAILING COMMENT must not desync the
+    // state (the review bypass: the commented header kept the previous
+    // scope, hiding the entry).
+    assert!(panics(
+        "[features]\n# nothing\n\n[dependencies] # exact pins\nevil = \"0.2\""
+    ));
+    // A source-substitution table is refused in any dotted position.
+    assert!(panics(
+        "[patch.crates-io]\nevildep = { path = \"../evil\" }"
+    ));
+    assert!(panics("[replace]\nevildep = \"0.1\""));
+    assert!(panics(
+        "[target.'cfg(unix)'.patch.crates-io]\nx = { path = 'p' }"
+    ));
+    // QUOTED header keys are identity-equal in TOML — they must be
+    // de-quoted before classification (the re-review probe).
+    assert!(panics("['dependencies']\nlibc = \"0.2\""));
+    assert!(panics("[\"dependencies\"]\nlibc = \"0.2\""));
+    assert!(panics("['patch']\nx = 'p'"));
     // The benign shapes stay green WITH a proven visited count —
-    // including the exact child-table version field.
+    // including the exact child-table version field AND a
+    // comment-bearing header (state stays honest).
     let benign = "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n\
                   [dependencies]\nfoo = \"=1.0.0\"\n\
                   bar = { version = \"=2.0.0\", path = \"../bar\" }\n\n\
                   [dev-dependencies]\nbaz = \"=0.0.1\"\n\n\
-                  [dependencies.qux-dep]\nversion = \"=2.0.1\"\n";
+                  [dependencies.qux-dep]\nversion = \"=2.0.1\"\n\n\
+                  [features]\n# nothing\n\n[dependencies] # pins\nquux = \"=9.9.9\"\n";
     assert!(!panics(benign));
     assert_eq!(
         check_exact_pins(benign),
-        4,
-        "the scan must visit all 4 version specs"
+        5,
+        "the scan must visit all 5 version specs"
     );
 }
 
@@ -198,20 +277,34 @@ fn sources_are_locked_to_crates_io_and_the_research_crates_are_isolated() {
     assert!(deny.contains("unknown-git = \"deny\""));
     assert!(deny.contains("allow-registry = [\"https://github.com/rust-lang/crates.io-index\"]"));
     assert!(deny.contains("allow-git = []"));
-    // No manifest in the workspace names a git dependency (the
-    // lockfiles are audited; Cargo.toml cannot name git sources). The
-    // root-only check would miss a git dep smuggled into a member.
+    // No manifest ANYWHERE names a git dependency (the lockfiles are
+    // audited; a manifest cannot name a git source). The check is
+    // spacing-insensitive (`git=` defeats the spaced form) and spans
+    // root, members, both isolated crates AND the kani spike — the
+    // review demonstrated the spaced-substring form missing the
+    // `git="..."` spelling and the out-of-workspace manifests.
     let manifests: Vec<String> = {
         let mut v = vec!["Cargo.toml".to_string()];
         v.extend(
             ["transport", "protocol", "guest-image", "guest-bridge"]
                 .map(|member| format!("crates/{member}/Cargo.toml")),
         );
+        v.extend([
+            "tests/kvm/vsock-guest/Cargo.toml".to_string(),
+            "tests/research/cedar-eval/Cargo.toml".to_string(),
+            "tests/research/kani/Cargo.toml".to_string(),
+        ]);
         v
     };
     for manifest in &manifests {
         let toml = read(manifest);
-        assert!(!toml.contains("git = "), "{manifest} names a git source");
+        let comment_stripped: String = toml
+            .lines()
+            .map(|line| line.split('#').next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let flattened = comment_stripped.replace(' ', "");
+        assert!(!flattened.contains("git="), "{manifest} names a git source");
     }
     // The research crates' isolation: their own deny.toml + lock files
     // audited by the same gates script.
@@ -257,16 +350,35 @@ fn licenses_are_allow_listed_with_reasoned_exceptions() {
 // Advisory handling: the known-advisory fixture is live, reasoned and
 // drift-proofed in BOTH directions.
 // ---------------------------------------------------------------------------
-
-/// The RUSTSEC ids carrying a reasoned record in deny.toml.
+/// The RUSTSEC ids carrying a reasoned record in deny.toml. The scan
+/// is COMMENT-STRIPPED (a quoted id inside a comment is not a record),
+/// spacing-insensitive (id="RUSTSEC-x" is a real record), and handles
+/// BOTH TOML string spellings (basic double-quote and literal
+/// single-quote are equally real records) plus the unicode-escaped
+/// hyphen form cargo-deny honors.
 fn deny_toml_record_ids(deny: &str) -> BTreeSet<String> {
-    deny.lines()
-        .filter_map(|line| {
-            let anchor = line.find("id = \"RUSTSEC-")?;
-            let rest = &line[anchor + "id = \"".len()..];
-            rest.split('"').next().map(str::to_owned)
-        })
-        .collect()
+    let comment_stripped = deny
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace("\\u002d", "-");
+    let mut ids = BTreeSet::new();
+    for quote in ['"', '\''] {
+        let mut index = 0usize;
+        while let Some(start_rel) = comment_stripped[index..].find(quote) {
+            let start = index + start_rel + 1;
+            let Some(end_rel) = comment_stripped[start..].find(quote) else {
+                break;
+            };
+            let token = &comment_stripped[start..start + end_rel];
+            if token.starts_with("RUSTSEC-") {
+                ids.insert(token.to_owned());
+            }
+            index = start + end_rel + 1;
+        }
+    }
+    ids
 }
 
 #[test]
@@ -335,27 +447,55 @@ fn scan_for_cargo_config(directory: &Path) {
     for entry in fs::read_dir(directory).expect("the scanned directory is readable") {
         let entry = entry.expect("entry readable");
         let path = entry.path();
-        // file_type() does NOT follow symlinks: a symlinked directory
-        // cannot recurse the scan into a loop.
-        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        let file_type = entry.file_type().expect("the entry type is readable");
+        let is_symlink = file_type.is_symlink();
+        let is_dir = file_type.is_dir();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_owned();
+        // A SYMLINKED `.cargo` (or a symlinked config file under one) is
+        // an override surface itself: the review demonstrated a symlinked
+        // `.cargo -> /outside` producing a full registry-replacement/TLS
+        // surface invisible to an un-following scan. Committed symlinks
+        // of that shape are refused outright.
+        if is_symlink && name.to_lowercase() == ".cargo" {
+            panic!(
+                "a SYMLINKED .cargo exists at {} — the review-demonstrated \
+                 registry/TLS override surface",
+                path.display()
+            );
+        }
+        if is_symlink
+            && matches!(name.as_str(), "config" | "config.toml")
+            && path
+                .parent()
+                .and_then(|p| p.file_name())
+                .is_some_and(|p| p == ".cargo")
+        {
+            panic!(
+                "a symlinked cargo override config exists at {}",
+                path.display()
+            );
+        }
         if is_dir {
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             // The build output (never authored) and git internals are
             // skipped; every OTHER directory — dot-dirs included — is
-            // scanned, so a nested .cargo escapes nothing.
-            if matches!(name, ".git" | "target" | "node_modules") {
+            // scanned, so a nested .cargo escapes nothing. Symlinked
+            // dirs are NOT followed for recursion (loop-safety); the
+            // refusal above already covers the .cargo-shaped escape.
+            if matches!(name.as_str(), ".git" | "target" | "node_modules") {
                 continue;
             }
             scan_for_cargo_config(&path);
-        } else if let Some(name) = path.file_name().and_then(|n| n.to_str())
-            && (name == "config.toml" || name == "config")
-        {
+        } else if matches!(name.to_lowercase().as_str(), "config.toml" | "config") {
             // Cargo honors BOTH `.cargo/config` and
             // `.cargo/config.toml`; either is an override surface.
             let parent_is_cargo = path
                 .parent()
-                .and_then(|p| p.file_name())
-                .is_some_and(|p| p == ".cargo");
+                .and_then(|p| p.to_str())
+                .is_some_and(|p| p.to_lowercase() == ".cargo");
             if parent_is_cargo {
                 panic!(
                     "a cargo override config exists at {} (the TLS/certificate/checksum/registry-replacement surface)",

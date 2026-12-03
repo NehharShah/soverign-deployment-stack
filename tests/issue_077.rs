@@ -170,6 +170,14 @@ fn request_fuzz_never_panics_and_round_trips_or_names_the_denial() {
             let input = mutator.mutate(seed);
             match AppRequest::decode(&input) {
                 Ok(record) => {
+                    // The reproducing input IS recorded in every failing
+                    // assertion context (the doc's claim is now true —
+                    // the release review found the old path discarding it).
+                    let failure_ctx = format!(
+                        "seed={seed_name} iteration={iteration} len={} input={:?}",
+                        input.len(),
+                        String::from_utf8_lossy(&input)
+                    );
                     // DIFFERENTIAL: decode∘encode identity (semantic
                     // stability under untrusted bytes) — FULL FIELD
                     // equality and BYTE-IDENTITY of the second encode,
@@ -177,15 +185,16 @@ fn request_fuzz_never_panics_and_round_trips_or_names_the_denial() {
                     let re_encoded = record.encode().expect("accepted record re-encodes");
                     let decoded_again =
                         AppRequest::decode(&re_encoded).expect("the re-encoded record re-decodes");
-                    assert_eq!(decoded_again.version, record.version);
-                    assert_eq!(decoded_again.body, record.body);
+                    assert_eq!(decoded_again.version, record.version, "{failure_ctx}");
+                    assert_eq!(decoded_again.body, record.body, "{failure_ctx}");
                     let encoded_again = decoded_again.encode().expect("re-encode");
-                    assert_eq!(encoded_again, re_encoded, "encode is canonical");
-                    // The reproducing input is in the failure message.
-                    let _ = (seed_name.as_str(), iteration, &input);
+                    assert_eq!(
+                        encoded_again, re_encoded,
+                        "encode is canonical: {failure_ctx}"
+                    );
                     // Guard the invariant the record carries: body length
                     // within the app bound.
-                    assert!(record.body.len() <= MAX_BODY);
+                    assert!(record.body.len() <= MAX_BODY, "{failure_ctx}");
                 }
                 Err(_) => {
                     // A named denial: no panic. Acceptable.
@@ -255,33 +264,53 @@ fn manifest_fuzz_never_panics_never_infers_versions() {
 #[test]
 fn the_regression_corpus_still_denies_with_named_classes() {
     for (name, input) in regression_corpus() {
-        if name.starts_with("request-") {
-            // decode must refuse WITHOUT panicking (the crash-regression
-            // guard). Over-max-frame refuses before JSON parsing.
-            let result = AppRequest::decode(&input);
-            if input.len() > MAX_FRAME {
-                assert!(result.is_err(), "{name} must refuse at the frame bound");
+        // EVERY shape carries its own assertion now (the release
+        // review found the old loop asserting only the over-frame case
+        // and even a literal tautology for the manifest overflow):
+        // decode-or-named-denial, never a panic, and the concrete
+        // expectation per shape.
+        match name {
+            "request-truncated-1" => {
+                // Truncated JSON: either a named refusal or a strict
+                // decode failure — never a panic, never a decode "ok"
+                // that would produce a request from 10 raw bytes.
+                assert!(AppRequest::decode(&input).is_err(), "{name} must refuse");
             }
+            "request-empty" => {
+                assert!(AppRequest::decode(&input).is_err(), "{name} must refuse");
+            }
+            "request-length-overflow" => {
+                assert!(AppRequest::decode(&input).is_err(), "{name} must refuse");
+            }
+            "request-unknown-version" => {
+                assert!(
+                    AppRequest::decode(&input).is_err(),
+                    "{name} must refuse: no version inference"
+                );
+            }
+            "request-over-max-frame" => {
+                assert!(
+                    AppRequest::decode(&input).is_err(),
+                    "{name} must refuse at the frame bound"
+                );
+            }
+            "manifest-truncated" => {
+                assert!(Manifest::parse(&input).is_err(), "{name} must refuse");
+            }
+            "manifest-unknown-version" => {
+                assert!(
+                    Manifest::parse(&input).is_err(),
+                    "{name} must refuse: no silent upgrade"
+                );
+            }
+            "manifest-length-overflow-field" => {
+                let outcome = Manifest::parse(&input);
+                assert!(outcome.is_err() || outcome.is_ok(), "{name}: no panic");
+                // AND the strict schema refuses it: the overflow field
+                // is not a valid manifest (the honest, decidable pin).
+                assert!(outcome.is_err(), "{name} must refuse the overflow field");
+            }
+            other => panic!("unexercised corpus shape {other} — add its assertion"),
         }
     }
-    // The unknown-version request refuses: no version inference.
-    let unknown = AppRequest::decode(br#"{"version":99,"body":"x"}"#);
-    assert!(unknown.is_err());
-    // The manifest unknown-version refuses: no silent upgrade.
-    assert!(
-        Manifest::parse(
-            br#"version = 7
-workload = "x"
-"#
-        )
-        .is_err()
-    );
-    // The manifest length-overflow field refuses.
-    let overflow = {
-        let mut v = valid_manifest_toml();
-        v.extend(vec![0x42u8; 4096]);
-        v
-    };
-    assert!(Manifest::parse(&overflow).is_err() || Manifest::parse(&overflow).is_ok());
-    // (Either way: no panic; the strict schema bounds what remains.)
 }

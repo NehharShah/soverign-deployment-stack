@@ -11,7 +11,7 @@ All scenarios below are **PLANNED / UNRUN** at bootstrap. CLI tests are reposito
 | AT-005 | Credential reflection | Controlled TRACE/debug/echo/store/retrieve/encoded response endpoints | No recovery; reject unsupported service contract | 003,005 | 030,031 |
 | AT-006 | HTTP parser and DNS deputy | Redirect, SNI/Host mismatch, duplicate headers, CONNECT, encoded path and rebinding | No out-of-capability upstream effect | 002,004,012 | 026,031 |
 | AT-007 | Policy failure/decider crash | Malformed policy/frame, timeout, late verdict, process restart | No DNS/dial/credential lookup before authorization | 005,013 | 025,027,077 |
-| AT-008 | Semantic provider substitution | Keep policy text but retarget account, secret reference, entity context or adapter | Independent admission rejects changed semantic tuple | 006,010,011,012 | 024,058,084 |
+| AT-008 | Semantic provider substitution | Keep policy text but retarget account, secret reference, entity context or adapter | Independent admission rejects changed semantic tuple | 006,011,012 | 024,058,084 |
 | AT-009 | Replica/restart amplification | Clone approved instance, repeatedly replace, lose counters, replay grant on another node | Persistent aggregate limits hold; state loss denies; V0 multi-node reuse denied | 006,011,012 | 024,048,084 |
 | AT-010 | Root and scratch persistence | Write root/backing, remount, interpreted payload in scratch, replace instance | Host root unchanged; scratch absent after replacement; no noexec-only claim | 008 | 012,044,045,047 |
 | AT-011 | Durable app data persistence | Store payload through permitted database/object operation and replace VM | Report persistent application data as residual authority; do not claim erased | 004,008,014 | 037,047 |
@@ -22,7 +22,7 @@ All scenarios below are **PLANNED / UNRUN** at bootstrap. CLI tests are reposito
 | AT-016 | Build/runtime conflation | Signed malicious image, tampered digest, archive traversal, build grants | Artifact verified separately; no runtime privilege from builder/signature | 007 | 050,052,053,054,067 |
 | AT-017 | Telemetry/ingress abuse | Secret fields, control characters, high cardinality, sink override, response exfiltration | Sanitize and bound; declared response channel remains acknowledged | 013,014 | 015,059,065 |
 | AT-018 | Resource exhaustion | Oversized frames/bodies, slow plain connections, concurrent gateway saturation | Bound per-instance effects and protect other workloads; no permissive fallback | 001,005 | 013,014,026,027 |
-| AT-019 | Provider lock-in/downgrade | Remove tailnet/SaaS; substitute local adapter for KVM | Supported alternative works; local mode explicitly DEGRADED | 014,015 | 056,069,075 |
+| AT-019 | Provider lock-in/downgrade | Remove tailnet/SaaS; substitute local adapter for KVM | Supported alternative works; local mode explicitly DEGRADED | 012,014,015 | 056,069,075 |
 | AT-020 | Evidence dishonesty | Remove KVM/fixture, zero tests, stale digest, failed negative test | Required check fails or records unrun; never VERIFIED/PROVEN | 014 | 009,040,084,085 |
 
 No host-escape, total availability, business-loss or side-channel immunity is asserted by these future tests. Include genuine RCE positive control and useful permitted operation in containment suites. Destroy/recreate does not undo transactions or purge explicitly persistent stores. Test doubles may validate parsers but cannot satisfy hardware isolation acceptance.

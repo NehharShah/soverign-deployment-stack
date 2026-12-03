@@ -3,7 +3,10 @@
 //! native-VPC alternative provider — the SAME approved operation works
 //! without Tailscale, actual network scopes are COMPARED for parity,
 //! and a provider replacement cannot silently widen CIDRs, expose node
-//! management or alter semantic authorization.
+//! management or alter semantic authorization (INV-012: a network-only
+//! adapter must not widen while being reported as equivalent — the
+//! require_parity/widening refusals below are that invariant's
+//! enforcement).
 
 use sovereign::tailscale::{
     AclEvidence, HostScopes, HostTailscaleRoute, PrivateService, TailnetPolicy,
