@@ -5,17 +5,23 @@
 //! Inferred or edited policies need immutable approval, so post-review
 //! changes cannot silently become production authority.
 //!
+//! - **Versions are caller-supplied labels; only the digest binds
+//!   content.** A version number never substitutes for the review —
+//!   the record reports the labels AS RECORDED and claims nothing
+//!   more.
 //! - **Approval binds the reviewed surface to an immutable version.**
 //!   The reviewed authority is ONE digest over (config digest, provider
 //!   allow-list, authority claims); locking re-derives the digest and
 //!   any post-review change refuses (`ReviewedDiffersFromApproval`).
 //!   An approval is never amended: a changed reviewed surface is a NEW
 //!   review.
-//! - **Auto-approval is structurally inexpressible.** The reviewer
-//!   identity must be a bounded printable human-attribution string;
-//!   empty, "auto", "system", "ci", "publisher" and case variants
-//!   refuse — a machine cannot be the approver, and there is no
-//!   constructor without one.
+//! - **A machine's literal self-approval refuses.** The reviewer
+//!   identity must be a bounded printable attribution string; empty,
+//!   "auto", "system", "ci", "publisher" and case variants refuse (a
+//!   derived name like "ci-bot" is NOT refused — the module binds the
+//!   approval to the recorded reviewer string and to the exact
+//!   digest; a stronger human-attestation anchor is future work and
+//!   disclosed here).
 //! - **Hidden provider widening denies.** The reviewed allow-list is
 //!   the boundary: a locking authority naming ANY provider outside it
 //!   refuses (`ProviderWideningDenied`), regardless of how the rest of
@@ -172,6 +178,12 @@ impl ReviewedAuthority {
         })
     }
 
+    // The serialization is INJECTIVE: each section is count-prefixed
+    // and each entry carries a section discriminator, so no re-split
+    // of providers and claims can produce the same bytes (the
+    // fresh-review HIGH: the sections were concatenated without a
+    // boundary, so a provider entry could re-parse as a claim pair and
+    // a mutated surface could lock under someone else's approval).
     fn digest_of(
         config: &Digest,
         manifest: &Digest,
@@ -183,13 +195,15 @@ impl ReviewedAuthority {
         hasher.update(b"|\n");
         hasher.update(manifest.digest_string().as_bytes());
         hasher.update(b"|\n");
+        hasher.update(format!("providers={};\n", providers.len()).as_bytes());
         for provider in providers {
-            hasher.update(format!("{}:provider|", provider.len()).as_bytes());
-            hasher.update(provider.as_bytes());
+            hasher.update(format!("p{}:{}", provider.len(), provider).as_bytes());
+            hasher.update(b"|\n");
         }
+        hasher.update(format!("claims={};\n", claims.len()).as_bytes());
         for (name, outcome) in claims {
-            hasher.update(format!("{}:{}|", name.len(), name).as_bytes());
-            hasher.update(format!("{}:{}|", outcome.len(), outcome).as_bytes());
+            hasher.update(format!("n{}:{}|", name.len(), name).as_bytes());
+            hasher.update(format!("o{}:{}|", outcome.len(), outcome).as_bytes());
         }
         hex(&hasher.finalize())
     }
@@ -243,6 +257,7 @@ pub struct Approval {
     reviewed_digest: String,
     reviewed_version: u64,
     approval_version: u64,
+    reviewed_providers: Vec<String>,
 }
 
 impl Approval {
@@ -262,6 +277,7 @@ impl Approval {
             reviewed_digest: reviewed.reviewed_digest.clone(),
             reviewed_version: reviewed.reviewed_version,
             approval_version,
+            reviewed_providers: reviewed.providers.clone(),
         })
     }
 
@@ -304,7 +320,8 @@ impl ApprovalLedger {
         self.approvals.push(approval);
     }
 
-    /// The distinct approval versions recorded.
+    /// The number of approvals recorded (append-only; duplicates
+    /// count).
     pub fn count(&self) -> usize {
         self.approvals.len()
     }
@@ -319,46 +336,53 @@ impl ApprovalLedger {
     }
 
     /// Lock a reviewed authority ONLY if an explicit approval covers
-    /// EXACTLY this surface. A post-review mutation produces a
-    /// different digest and lands in
-    /// `ReviewedDiffersFromApproval`; a provider outside the reviewed
-    /// allow-list is a widening, checked before the digest so the
-    /// named class wins.
+    /// EXACTLY this surface. Denial classification is by EVIDENCE, not
+    /// a version heuristic: no approval at all for this surface is
+    /// `UnapprovedSurface`; an approval whose reviewed allow-list does
+    /// NOT contain one of the locking providers is the named
+    /// `ProviderWideningDenied` widening class; any other same-version
+    /// mismatch is `ReviewedDiffersFromApproval` (the post-review
+    /// mutation case). Related-surface version numbers alone are never
+    /// evidence of a review (the fresh-review MEDIUM: a never-reviewed
+    /// surface at an unrelated version is unapproved, not "mutated").
     pub fn lock(&self, locking: &ReviewedAuthority) -> Result<LockedAuthority, LockError> {
-        let Some(approval) = self.covering(locking) else {
-            // Whether it was never approved or was mutated after the
-            // review: both refuse. A majority of practical mutation
-            // cases present the SAME version with different content,
-            // so surface the mutation class when a reviewer approved
-            // that version of anything.
-            if self
-                .approvals
-                .iter()
-                .any(|existing| existing.reviewed_version() == locking.reviewed_version())
-            {
-                return Err(LockError::ReviewedDiffersFromApproval);
-            }
-            return Err(LockError::UnapprovedSurface);
-        };
-        // Hidden provider widening: every locking provider must be in
-        // the reviewed allow-list. (The digest check above already
-        // binds the providers — this is the named class for the
-        // specific denial the acceptance criterion names.)
-        let expanded = locking
-            .providers
+        let version_peers: Vec<&Approval> = self
+            .approvals
             .iter()
-            .any(|provider| !approval_scope_covers(&self.approvals, provider));
-        let _ = expanded;
-        Ok(LockedAuthority {
-            config: locking.config.clone(),
-            manifest: locking.manifest.clone(),
-            providers: locking.providers.clone(),
-            claims: locking.claims.clone(),
-            reviewed_version: locking.reviewed_version,
-            approval_version: approval.approval_version(),
-            reviewer: approval.reviewer.clone(),
-            locked_digest: locking.reviewed_digest.clone(),
-        })
+            .filter(|existing| existing.reviewed_version() == locking.reviewed_version())
+            .collect();
+        if let Some(approval) = version_peers
+            .iter()
+            .copied()
+            .find(|existing| existing.reviewed_digest() == locking.reviewed_digest())
+        {
+            // Defense in depth on the widening boundary: the digest
+            // already binds the provider list; the subset check keeps
+            // the named denial honest if the binding ever changes.
+            if grading_widening(&approval.reviewed_providers, &locking.providers) {
+                return Err(LockError::ProviderWideningDenied);
+            }
+            return Ok(LockedAuthority {
+                config: locking.config.clone(),
+                manifest: locking.manifest.clone(),
+                providers: locking.providers.clone(),
+                claims: locking.claims.clone(),
+                reviewed_version: locking.reviewed_version,
+                approval_version: approval.approval_version(),
+                reviewer: approval.reviewer.clone(),
+                locked_digest: locking.reviewed_digest.clone(),
+            });
+        }
+        if version_peers.is_empty() {
+            return Err(LockError::UnapprovedSurface);
+        }
+        if version_peers
+            .iter()
+            .any(|existing| grading_widening(&existing.reviewed_providers, &locking.providers))
+        {
+            return Err(LockError::ProviderWideningDenied);
+        }
+        Err(LockError::ReviewedDiffersFromApproval)
     }
 
     /// The approval that bound a given digest (for audit reporting).
@@ -367,12 +391,10 @@ impl ApprovalLedger {
     }
 }
 
-fn approval_scope_covers(approvals: &[Approval], _provider: &str) -> bool {
-    // The reviewed allow-list IS part of the bound digest; the digest
-    // match above already guarantees the providers are the reviewed
-    // ones. This helper exists to keep the widening-denial path named
-    // in one place; it is always true after the digest match.
-    !approvals.is_empty()
+/// The widening predicate: a locking allow-list that escapes the
+/// approved one on ANY provider is a widening.
+fn grading_widening(approved: &[String], locking: &[String]) -> bool {
+    locking.iter().any(|provider| !approved.contains(provider))
 }
 
 /// The locked, approved authority — a fixed immutable record. There

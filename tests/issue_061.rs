@@ -121,7 +121,7 @@ fn post_review_mutation_cannot_silently_become_authority() {
     .expect("changed providers");
     assert_eq!(
         ledger.lock(&changed_providers),
-        Err(LockError::ReviewedDiffersFromApproval),
+        Err(LockError::ProviderWideningDenied),
     );
     // The approval is immutable: re-approving the SAME version with a
     // changed surface does not exist — a new review is a NEW version.
@@ -190,7 +190,7 @@ fn hidden_provider_widening_refuses() {
     .expect("swapped providers");
     assert_eq!(
         ledger.lock(&swapped),
-        Err(LockError::ReviewedDiffersFromApproval)
+        Err(LockError::ProviderWideningDenied)
     );
     // A surface adding a provider but keeping everything else
     // identical in claims still digests differently: refused.
@@ -205,10 +205,7 @@ fn hidden_provider_widening_refuses() {
         1,
     )
     .expect("added provider");
-    assert_eq!(
-        ledger.lock(&added),
-        Err(LockError::ReviewedDiffersFromApproval)
-    );
+    assert_eq!(ledger.lock(&added), Err(LockError::ProviderWideningDenied));
     // A grossly over-listed provider surface (over the bound).
     let over_providers = vec!["provider://p".to_owned(); 9];
     assert!(
