@@ -18,11 +18,16 @@
 //!   surface is the hardening record only — identity is
 //!   host-established (INV-010), and the guest cannot self-assert a
 //!   tailnet identity (INV-009/010).
-//! - **ACL/grant evidence expires and fails closed.** Renewal needs
-//!   fresh evidence within the recorded validity; an expired route
-//!   denies (`RouteAuthorityExpired`) and a second attempt after
-//!   expiry still refuses: there is NO public-internet fallback
-//!   surface anywhere in this module (INV-002).
+//! - **ACL/grant evidence expires and fails closed.** Between
+//!   renewal calls with honest evidence, an expired document denies
+//!   every attempt (`RouteAuthorityExpired`) and a second attempt
+//!   after expiry still refuses: there is NO public-internet fallback
+//!   surface anywhere in this module (INV-002). RENEWAL DISCLOSURE:
+//!   evidence is CALLER-ASSERTED in this layer — authenticity and
+//!   live state are the provider API/daemon's job (the trusted base
+//!   when enabled); renewal only enforces the APPROVED configuration
+//!   digest and a strictly FORWARD evidence bound (a renewal can
+//!   never shorten or reuse the recorded validity).
 //! - **Scoped node surfaces.** Management and ingress scope claims
 //!   travel on the policy as bounded validated claims; they never
 //!   widen the workload ceiling (INV-008).
@@ -52,8 +57,6 @@ pub enum TailnetError {
     ForeignServiceDenied,
     /// The route's ACL/grant evidence expired: the route fails closed.
     RouteAuthorityExpired,
-    /// The request tries to mint a guest membership.
-    GuestMembershipDenied,
     /// A policy/attempt surface carried unusable content.
     MalformedMembership,
 }
@@ -71,10 +74,6 @@ impl fmt::Display for TailnetError {
                     "the ACL/grant evidence expired; the route fails closed and no fallback exists"
                 )
             }
-            Self::GuestMembershipDenied => write!(
-                f,
-                "the guest can never join the tailnet; membership is host-side only"
-            ),
             Self::MalformedMembership => {
                 write!(f, "the membership surface carries unusable content")
             }
@@ -114,6 +113,8 @@ impl PrivateService {
     pub fn new(name: &str, host: &str, port: u16) -> Result<Self, TailnetError> {
         if !bounded_printable(name, MAX_SERVICE_NAME_BYTES)
             || !bounded_printable(host, MAX_SERVICE_NAME_BYTES)
+            || name.contains('*')
+            || host.contains('*')
             || port == 0
         {
             return Err(TailnetError::MalformedMembership);
@@ -287,14 +288,21 @@ impl HostTailscaleRoute {
         }
     }
 
-    /// Renew the route's evidence: fresh ACL/grant evidence replaces
-    /// the expired window. There is no renew-without-evidence path.
+    /// Renew the route's evidence. The evidence is CALLER-ASSERTED
+    /// here (authenticity lives in the provider API/daemon — the
+    /// disclosed trusted base); this layer enforces the approved
+    /// configuration digest AND a strictly forward validity bound: a
+    /// renewal can never shorten or reuse a recorded window. There is
+    /// no renew-without-evidence path.
     pub fn renew(
         &mut self,
         policy: &TailnetPolicy,
         evidence: AclEvidence,
     ) -> Result<(), TailnetError> {
         if policy.policy_digest != self.policy_digest {
+            return Err(TailnetError::MalformedMembership);
+        }
+        if evidence.valid_until_tick <= self.evidence.valid_until_tick {
             return Err(TailnetError::MalformedMembership);
         }
         self.evidence = evidence;
@@ -329,7 +337,8 @@ impl HostTailscaleRoute {
         (0, self.evidence.valid_until_tick)
     }
 
-    /// The attempt/allow accounting.
+    /// The LIFETIME-WIDE attempt/allow accounting (renewals do not
+    /// reset it: the numbers are the route's full history).
     pub fn accounting(&self) -> (u64, u64) {
         (self.attempts, self.allowed)
     }
@@ -355,8 +364,10 @@ impl HostTailscaleRoute {
         "guest: no membership, no node key, no join token, no member list; identity remains host-established"
     }
 
-    /// The honest run record (INV-014): status first; the coverage
-    /// label names what is NOT claimed.
+    /// The honest run record (INV-014): status first; the approved
+    /// host is rendered verbatim mid-line on a single line (bounded
+    /// printable, no newline can forge a record line), and the
+    /// coverage label names what is NOT claimed.
     pub fn run_record(&self) -> String {
         format!(
             "status: {DECLARED_STATUS}\nroute: gateway-only to one approved private service ({}:{}), evidence bound <{}\n{}\nattempts: {}; allowed: {}\ncoverage: host-side-gateway-route-only; guest-membership-absent; acl-grant-outage-fails-closed; no-public-fallback-surface; runtime-guest-isolation-not-claimed-here\n",

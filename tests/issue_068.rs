@@ -130,8 +130,8 @@ fn acl_outage_never_becomes_broad_reachability() {
     // Within the window the approved service works.
     route.attempt(&service(), 10).expect("in-window route");
     // At and after the bound, EVERYTHING denies — even the approved
-    // service. (The bound is exclusive: valid_until_tick 300 is the
-    // last live tick... the boundary semantics pinned below.)
+    // service. (Semantics pinned below: tick 299 is the last live
+    // tick; tick 300 — the bound itself — is expired.)
     assert_eq!(
         route.attempt(&service(), 299),
         Ok(&service()),
