@@ -155,8 +155,9 @@ pub struct DeploySubmission {
 impl DeploySubmission {
     /// Validate a deployment submission: every presented field bounded
     /// printable text, replicas at least one, and the artifact parsed
-    /// as a canonical digest (a tag fails into
-    /// `MutableTagRefused`/`MalformedSubmission`).
+    /// as a canonical digest — a scheme-bearing non-digest (a mutable
+    /// tag) refuses as `MutableTagRefused`; other malformed artifact
+    /// references refuse as `MalformedSubmission`.
     #[allow(clippy::too_many_arguments)]
     pub fn submit(
         grant_id: u64,
@@ -189,7 +190,14 @@ impl DeploySubmission {
         let artifact = match Digest::parse(artifact) {
             Ok(digest) => digest,
             Err(_) => {
-                return Err(DeployError::MutableTagRefused);
+                // A `name:tag` reference (a scheme separator that is
+                // not the digest algorithm) rides the mutable-tag
+                // class; a bare string or a malformed digest content is
+                // a malformed submission, not a tag.
+                if artifact.contains(':') && !artifact.starts_with("sha256:") {
+                    return Err(DeployError::MutableTagRefused);
+                }
+                return Err(DeployError::MalformedSubmission);
             }
         };
         // The submission digest: canonical sha256 over the presented
@@ -255,8 +263,10 @@ impl DeploySubmission {
 
 /// The node-side deploy gate: its own node identity, its own approval
 /// records, its own replay set. Nothing but `approve` writes the grant
-/// floor.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// floor. Deliberately NOT `Clone`: a gate is one node's identity and
+/// one replay history — forking the instance would fork the replay
+/// set, so the type does not offer it.
+#[derive(Debug, PartialEq, Eq)]
 pub struct NodeDeployGate {
     node_id: String,
     registry: GrantRegistry,
@@ -381,11 +391,20 @@ impl NodeDeployGate {
                 map_registry_error(error)
             })?;
         self.admitted += 1;
+        // The record carries the ledger's OWN accounting: one instance
+        // binding was reserved for the grant's principal. The requested
+        // count stays a requested count (the fresh-review MEDIUM fix —
+        // the record and the accounting are the same fact, not two).
+        let reserved = self
+            .registry
+            .grant(submission.grant_id)
+            .map_err(map_registry_error)?;
         Ok(AdmittedDeploy {
             grant_id: admitted.grant_id(),
             epoch: admitted.epoch(),
             artifact: submission.artifact.clone(),
-            replicas: submission.replicas,
+            requested_replicas: submission.replicas,
+            ledger_reservation: reserved.budget_reserved(),
             nonce_value: submission.nonce.as_str().to_owned(),
             submission_digest: submission.submission_digest.clone(),
         })
@@ -404,7 +423,18 @@ fn map_registry_error(error: GrantError) -> DeployError {
         GrantError::ReplicaCeilingExhausted => DeployError::ReplicaCeilingExhausted,
         GrantError::BudgetExhausted => DeployError::BudgetExhausted,
         GrantError::GrantRevoked => DeployError::GrantRevoked,
-        _ => DeployError::DigestMismatch,
+        // A structurally invalid presentation (an invalid renewal
+        // budget, an epoch overflow): a named class, never a
+        // masquerading tuple mismatch.
+        GrantError::InvalidRequest => DeployError::MalformedSubmission,
+        // Unreachable through the gate's public surface today: renewed
+        // epochs cannot go stale before any submission, and retargeting
+        // is denied by the registry itself. Failing toward
+        // UnapprovedGrant keeps the residual classes fail-closed.
+        GrantError::TupleImmutable
+        | GrantError::StaleEpoch
+        | GrantError::LeaseExpired
+        | GrantError::NoSuchBinding => DeployError::UnapprovedGrant,
     }
 }
 
@@ -415,7 +445,8 @@ pub struct AdmittedDeploy {
     grant_id: u64,
     epoch: u64,
     artifact: Digest,
-    replicas: u32,
+    requested_replicas: u32,
+    ledger_reservation: u64,
     nonce_value: String,
     submission_digest: String,
 }
@@ -436,9 +467,17 @@ impl AdmittedDeploy {
         &self.artifact
     }
 
-    /// The admitted replica count (never over the ceiling).
-    pub fn replicas(&self) -> u32 {
-        self.replicas
+    /// The replica count the submission REQUESTED (verified against the
+    /// approved ceiling). The ledger reserved ONE instance binding for
+    /// the grant's principal; provisioning consumes the reservation,
+    /// not the requested count.
+    pub fn requested_replicas(&self) -> u32 {
+        self.requested_replicas
+    }
+
+    /// The ledger's reservation for this grant's one instance binding.
+    pub fn ledger_reservation(&self) -> u64 {
+        self.ledger_reservation
     }
 
     /// The committed admission nonce.
@@ -456,12 +495,19 @@ impl AdmittedDeploy {
         "identity-ceiling-budget-verified-against-approval-runtime-isolation-not-claimed"
     }
 
-    /// The admission record lines for downstream evidence reports.
+    /// The admission record lines for downstream evidence reports: the
+    /// replica count is LABELED requested, and the ledger line states
+    /// the real reservation (the record and the accounting are the same
+    /// fact, not two).
     pub fn record_lines(&self) -> Vec<String> {
         vec![
             format!("artifact: {}", self.artifact.digest_string()),
             format!("grant: {}/epoch {}", self.grant_id, self.epoch),
-            format!("replicas: {}", self.replicas),
+            format!(
+                "replicas-requested: {} (ceiling-predicate verified; ledger reserves one instance binding)",
+                self.requested_replicas
+            ),
+            format!("ledger-reservation: {}", self.ledger_reservation),
             format!("nonce: {}", self.nonce_value),
             format!("submission: {}", self.submission_digest),
             format!("coverage: {}", self.coverage()),

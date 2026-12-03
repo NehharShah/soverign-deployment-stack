@@ -105,7 +105,7 @@ fn approved_configuration_deploys_and_the_node_enforces_ceiling_and_budget() {
     assert_eq!(admitted.grant_id(), grant.grant_id());
     assert_eq!(admitted.epoch(), grant.epoch());
     assert_eq!(admitted.artifact().digest_string(), ARTIFACT);
-    assert_eq!(admitted.replicas(), 2);
+    assert_eq!(admitted.requested_replicas(), 2);
     assert_eq!(admitted.nonce(), "nonce-1");
     assert_eq!(
         admitted.coverage(),
@@ -134,10 +134,22 @@ fn approved_configuration_deploys_and_the_node_enforces_ceiling_and_budget() {
         2,
     );
     assert_eq!(identical.submission_digest(), admitted.submission_digest());
-    // The record lines are honest and bounded.
+    // The record lines are honest: the replica count is LABELED
+    // requested, and the ledger line states the real reservation (the
+    // record and the accounting are the same fact).
     let lines = admitted.record_lines();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("replicas-requested: 2 (ceiling-predicate verified"))
+    );
     assert!(lines.iter().any(|line| line.starts_with("artifact: ")));
     assert!(lines.iter().any(|line| line.starts_with("coverage: ")));
+    // The reservation matches the grant math exactly: budget 100 over
+    // ceiling 2 = 50 per instance binding.
+    let snapshot = gate.grant(grant.grant_id()).expect("snapshot");
+    assert_eq!(admitted.ledger_reservation(), snapshot.budget_reserved());
+    assert_eq!(admitted.ledger_reservation(), 50);
     // Budget enforcement: the approved durable budget answers the
     // admission reservation through the registry, not the submission.
     assert_eq!(gate.admitted_count(), 1);
@@ -308,12 +320,34 @@ fn replay_denied_across_renewals_and_epochs() {
 fn mutable_tags_are_structurally_inexpressible() {
     let mut gate = NodeDeployGate::new(NODE).expect("gate");
     let grant = gate.approve(request(NODE, 2, 100));
-    for tag in ["latest", "registry/acme/payments:v1", ""] {
-        assert_eq!(
+    // A `name:tag` reference (a scheme separator that is not the digest
+    // algorithm) refuses in the mutable-tag class at submission time.
+    assert_eq!(
+        DeploySubmission::submit(
+            grant.grant_id(),
+            "workload-a",
+            "registry/acme/payments:v1",
+            "policy-sha256",
+            "schema-sha256",
+            "adapter-1.2.3",
+            "provider://account-a",
+            "vault://secrets/payments",
+            NODE,
+            1,
+            sovereign::grant::OperationToken::new("nonce-tag").expect("token"),
+        ),
+        Err(DeployError::MutableTagRefused),
+    );
+    // A totally malformed artifact reference (bare string, no scheme,
+    // or digest content that is not 64 hex) is a malformed submission,
+    // not a mutable tag (the named-class distinction the fresh review
+    // asked for).
+    for artifact in ["latest", "", "sha256:nothex"] {
+        assert!(
             DeploySubmission::submit(
                 grant.grant_id(),
                 "workload-a",
-                tag,
+                artifact,
                 "policy-sha256",
                 "schema-sha256",
                 "adapter-1.2.3",
@@ -321,12 +355,34 @@ fn mutable_tags_are_structurally_inexpressible() {
                 "vault://secrets/payments",
                 NODE,
                 1,
-                sovereign::grant::OperationToken::new("nonce-tag").expect("token"),
-            ),
-            Err(DeployError::MutableTagRefused),
-            "mutable reference {tag:?} must refuse at submission time"
+                sovereign::grant::OperationToken::new("nonce-bad").expect("token"),
+            )
+            .is_err(),
+            "artifact {artifact:?} must refuse"
         );
     }
+    assert_eq!(
+        DeploySubmission::submit(
+            grant.grant_id(),
+            "workload-a",
+            "",
+            "policy-sha256",
+            "schema-sha256",
+            "adapter-1.2.3",
+            "provider://account-a",
+            "vault://secrets/payments",
+            NODE,
+            1,
+            sovereign::grant::OperationToken::new("nonce-empty").expect("token"),
+        ),
+        Err(DeployError::MalformedSubmission),
+    );
+    // An invalid renewal presentation surfaces as a malformed
+    // submission, never a masquerading tuple mismatch.
+    assert_eq!(
+        gate.renew(grant.grant_id(), 0),
+        Err(DeployError::MalformedSubmission),
+    );
     // A VALID digest that differs from the approved artifact: the
     // digest-bound substitution case.
     assert_eq!(
@@ -347,6 +403,28 @@ fn mutable_tags_are_structurally_inexpressible() {
 // ---------------------------------------------------------------------------
 // Revocation is terminal in the deploy flow too.
 // ---------------------------------------------------------------------------
+
+#[test]
+fn a_denied_attempt_does_not_burn_its_nonce() {
+    let mut gate = NodeDeployGate::new(NODE).expect("gate");
+    let grant = gate.approve(request(NODE, 2, 100));
+    // First: a DENIED attempt (over-ceiling count) — its nonce must
+    // remain reusable, because nothing committed under it.
+    let denied = submission(grant.grant_id(), "nonce-rollback", 3);
+    assert_eq!(gate.admit(denied), Err(DeployError::ReplicaOverCeiling));
+    assert_eq!(gate.admitted_count(), 0);
+    // Then: the SAME nonce presenting a valid one-replica submission
+    // admits — no phantom burn from the failed attempt.
+    gate.admit(submission(grant.grant_id(), "nonce-rollback", 1))
+        .expect("the nonce survived the denial");
+    assert_eq!(gate.admitted_count(), 1);
+    // And once committed, the nonce is finished — for every future
+    // content.
+    assert_eq!(
+        gate.admit(submission(grant.grant_id(), "nonce-rollback", 1)),
+        Err(DeployError::ReplayDenied)
+    );
+}
 
 #[test]
 fn revoked_grants_deny_the_deploy() {
