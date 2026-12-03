@@ -112,8 +112,14 @@ fn hostile_observations_cannot_forge_record_lines() {
                 "fully isolated and production-equivalent".to_owned(),
             )],
         ),
-        ("newline-injection", vec![("newline".to_owned(), "line1\nline2".to_owned())]),
-        ("control-character", vec![("control".to_owned(), "x\u{7f}".to_owned())]),
+        (
+            "newline-injection",
+            vec![("newline".to_owned(), "line1\nline2".to_owned())],
+        ),
+        (
+            "control-character",
+            vec![("control".to_owned(), "x\u{7f}".to_owned())],
+        ),
         ("empty-name", vec![(String::new(), "x".to_owned())]),
         ("overlong-value", vec![("big".to_owned(), "x".repeat(257))]),
     ];

@@ -141,7 +141,12 @@ impl LocalDevIsolation {
         // channel), and no equivalence vocabulary — anything else
         // refuses. The status the record reports stays the module's
         // constant DEGRADED, whatever a caller wanted it to say.
-        let reserved = ["status:", "difference[", "observation[", "production-equivalent"];
+        let reserved = [
+            "status:",
+            "difference[",
+            "observation[",
+            "production-equivalent",
+        ];
         if observations.len() > MAX_OBSERVATIONS {
             return Err(DevError::InvalidObservation);
         }
@@ -149,12 +154,8 @@ impl LocalDevIsolation {
             let ok = |value: &str| {
                 !value.is_empty()
                     && value.len() <= MAX_OBSERVATION_BYTES
-                    && value
-                        .bytes()
-                        .all(|byte| (0x20..=0x7e).contains(&byte))
-                    && !reserved
-                        .iter()
-                        .any(|prefix| value.contains(prefix))
+                    && value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+                    && !reserved.iter().any(|prefix| value.contains(prefix))
             };
             if !ok(name) || !ok(value) {
                 return Err(DevError::InvalidObservation);
