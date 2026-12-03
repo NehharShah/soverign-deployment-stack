@@ -1,9 +1,10 @@
 # Next issue
 
-- Issue: [#78 / work item 078 - connector fuzz targets](https://github.com/NehharShah/soverign-deployment-stack/issues/78).
-- Blockers #31, #34, #37 closed.
-- Branch: `issue-78-next`. Plan: `.agent/plans/connector-fuzzing.md`.
-- Acceptance: `cargo test --locked --workspace --test issue_078 -- --nocapture`.
-- Note: GitHub Actions minutes exhausted (user-confirmed): CI may fail
+- Issue: [#80 / work item 080 - Kani feasibility spike](https://github.com/NehharShah/soverign-deployment-stack/issues/80).
+- Blocker #79 closed.
+- Branch: `issue-80-next`. Plan: `.agent/plans/kani-feasibility.md`.
+- Acceptance: `cargo test --locked --workspace --test issue_080 -- --nocapture`;
+  `./scripts/check.sh` (required by the issue body).
+- Note: GitHub Actions minutes exhausted (user-consented): CI may fail
   unrelated to the diff; merge follows locally verified green gates at
   the exact head SHA.
