@@ -52,7 +52,7 @@ pub enum FederationError {
     ForeignRoleDenied,
     /// The web identity was already exchanged: replay.
     ReplayDenied,
-    /// A static劳动 long-lived key was offered to configure the broker.
+    /// A static long-lived key was offered to configure the broker.
     LongLivedKeyDenied,
     /// A guest asked for the credential surface.
     GuestCredentialDenied,
@@ -138,7 +138,9 @@ impl ConnectorRole {
         max_session_seconds: u64,
     ) -> Result<Self, FederationError> {
         let ok = printable_bounded(connector, MAX_CONNECTOR_BYTES)
+            && !key_shaped(connector)
             && printable_bounded(subject, MAX_CONNECTOR_BYTES)
+            && !key_shaped(subject)
             && role_arn_shape(role_arn)
             && max_session_seconds > 0
             && max_session_seconds <= MAX_SESSION_SECONDS;
@@ -201,8 +203,10 @@ impl FederationPolicy {
         audience: &str,
         roles: Vec<ConnectorRole>,
     ) -> Result<Self, FederationError> {
+        if key_shaped(issuer) || key_shaped(audience) {
+            return Err(FederationError::LongLivedKeyDenied);
+        }
         if !printable_bounded(issuer, MAX_ARN_BYTES)
-            || key_shaped(issuer)
             || !issuer.starts_with("https://")
             || !printable_bounded(audience, MAX_ARN_BYTES)
             || roles.is_empty()
@@ -213,7 +217,15 @@ impl FederationPolicy {
             return Err(FederationError::MalformedSurface);
         }
         let mut map = BTreeMap::new();
+        let mut bindings: BTreeSet<(String, String)> = BTreeSet::new();
         for role in roles {
+            // A binding pair is EXCLUSIVE across connectors: the same
+            // (subject, role_arn) under two connector names would make
+            // the replay register's per-exchange digest ambiguous
+            // (the fresh-review HIGH).
+            if !bindings.insert((role.subject().to_owned(), role.role_arn().to_owned())) {
+                return Err(FederationError::MalformedSurface);
+            }
             if map.insert(role.connector().to_owned(), role).is_some() {
                 return Err(FederationError::MalformedSurface);
             }
@@ -242,18 +254,30 @@ impl FederationPolicy {
 }
 
 /// The verified web identity (the IdP wire layer verifies the JWT —
-/// the disclosed trust base — and hands over the claims).
+/// the disclosed trust base — and hands over the claims) plus its
+/// token-unique `jti`: the single-use register binds to the EXACT
+/// token instance, so a fresh token for the same binding is a fresh
+/// exchange and the same token never exchanges twice.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WebIdentity {
     issuer: String,
     audience: String,
     subject: String,
+    jti: String,
 }
 
 impl WebIdentity {
-    pub fn new(issuer: &str, audience: &str, subject: &str) -> Result<Self, FederationError> {
-        for field in [issuer, audience, subject] {
-            if !printable_bounded(field, MAX_ARN_BYTES) || key_shaped(field) {
+    pub fn new(
+        issuer: &str,
+        audience: &str,
+        subject: &str,
+        jti: &str,
+    ) -> Result<Self, FederationError> {
+        for field in [issuer, audience, subject, jti] {
+            if key_shaped(field) {
+                return Err(FederationError::LongLivedKeyDenied);
+            }
+            if !printable_bounded(field, MAX_ARN_BYTES) {
                 return Err(FederationError::MalformedSurface);
             }
         }
@@ -261,7 +285,13 @@ impl WebIdentity {
             issuer: issuer.to_owned(),
             audience: audience.to_owned(),
             subject: subject.to_owned(),
+            jti: jti.to_owned(),
         })
+    }
+
+    /// The token-unique identifier.
+    pub fn jti(&self) -> &str {
+        &self.jti
     }
 }
 
@@ -307,7 +337,10 @@ impl TemporaryRoleGrant {
 
 /// The host credential broker: exchanges approved web identities into
 /// temporary grants. Deliberately NOT `Clone` (the replay register is
-/// gate-lifetime; a clone would fork it).
+/// gate-lifetime; a clone would fork it). REGISTER LIFETIME
+/// DISCLOSURE: entries never expire within the broker's lifetime — a
+/// exchanged (jti, binding) pair is permanently consumed; renewal is
+/// a FRESH token with a fresh jti.
 #[derive(Debug, Default)]
 pub struct HostCredentialBroker {
     policy: Option<FederationPolicy>,
@@ -354,12 +387,25 @@ impl HostCredentialBroker {
         if role_arn != binding.role_arn() {
             return Err(FederationError::ForeignRoleDenied);
         }
-        // Single use: the identity material (a digest over the exact
-        // exchange inputs) can never be exchanged again.
+        // Single use over the EXACT exchange instance: the digest
+        // covers connector, issuer, audience, subject, role and the
+        // token-unique jti (the fresh-review HIGH: the old
+        // subject|role_arn digest collided for shared bindings, let
+        // one identity exchange twice through two approved roles, and
+        // locked out legitimate fresh tokens forever). A fresh TOKEN
+        // (new jti) for the same binding is a fresh exchange; the same
+        // TOKEN never exchanges twice.
         let mut hasher = Sha256::new();
-        hasher.update(web_identity.subject.as_bytes());
-        hasher.update(b"|");
-        hasher.update(role_arn.as_bytes());
+        for part in [
+            connector,
+            web_identity.issuer.as_str(),
+            web_identity.audience.as_str(),
+            web_identity.subject.as_str(),
+            role_arn,
+            web_identity.jti.as_str(),
+        ] {
+            hasher.update(format!("{}:{}|", part.len(), part).as_bytes());
+        }
         let identity_digest = hex(&hasher.finalize());
         if !self.consumed.insert(identity_digest.clone()) {
             return Err(FederationError::ReplayDenied);
