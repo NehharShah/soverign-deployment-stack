@@ -29,7 +29,7 @@ test-unit:
     cargo test --locked --bin sovereign
 
 test-integration:
-    cargo test --locked --test cli --test issue_008 --test issue_009 --test issue_019 --test issue_020 --test issue_022 --test issue_023 --test issue_024 --test issue_025 --test issue_026 --test issue_027 --test issue_028 --test issue_029 --test issue_030 --test issue_031 --test issue_032 --test issue_033 --test issue_034 --test issue_035 --test issue_036 --test issue_037 --test issue_038 --test issue_039 --test issue_040 --test issue_041 --test issue_042 --test issue_043 --test issue_048 --test issue_050 --test issue_051 --test issue_052 --test issue_053 --test issue_054 --test issue_055 --test issue_056 --test issue_057 --test issue_058 --test issue_059 --test issue_060 --test issue_061 --test issue_063 --test issue_064 --test issue_067 --test issue_066 --test issue_065 --test issue_068 --test issue_069
+    cargo test --locked --test cli --test issue_008 --test issue_009 --test issue_019 --test issue_020 --test issue_022 --test issue_023 --test issue_024 --test issue_025 --test issue_026 --test issue_027 --test issue_028 --test issue_029 --test issue_030 --test issue_031 --test issue_032 --test issue_033 --test issue_034 --test issue_035 --test issue_036 --test issue_037 --test issue_038 --test issue_039 --test issue_040 --test issue_041 --test issue_042 --test issue_043 --test issue_048 --test issue_050 --test issue_051 --test issue_052 --test issue_053 --test issue_054 --test issue_055 --test issue_056 --test issue_057 --test issue_058 --test issue_059 --test issue_060 --test issue_061 --test issue_063 --test issue_064 --test issue_070 --test issue_067 --test issue_066 --test issue_065 --test issue_068 --test issue_069
 
 test-kvm:
     python3 tests/kvm/issue_010.py
