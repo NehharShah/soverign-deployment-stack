@@ -46,7 +46,12 @@ documented exception is measured, version-scoped and re-reviewed.
 ## Advisory handling
 
 - `cargo audit` runs on the workspace AND the isolated crates' locks
-  in every `just deps`/CI gate. A yanked crate denies.
+  in every `just deps`/CI gate, with `--deny warnings`: a yanked
+  crate, an unmaintained advisory or a vulnerability FAILS the gate
+  (recorded exceptions carry their measured reason — the
+  RUSTSEC-2026-0543 ignore is passed to the audit per-lockfile, and
+  the known yanked occupant pin-project-lite was UPGRADED out of the
+  locks by this work item rather than ignored).
 - An advisory is IGNORED only with: the RUSTSEC id, the measured
   reason it does not apply, the version scoping, and the
   re-review-on-bump commitment (the RUSTSEC-2026-0543 chrono ignore is

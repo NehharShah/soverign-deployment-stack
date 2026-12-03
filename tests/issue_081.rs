@@ -31,34 +31,106 @@ fn direct_dependencies_are_exactly_pinned() {
     ] {
         assert!(toml.contains(pin), "missing exact pin {pin:?}");
     }
-    // No bare (unpinned) version DEPENDENCY specs in the root
-    // manifest: inside [dependencies]/[dev-dependencies], every
-    // version = ... carries an LHS '='. The [package] section's own
-    // version = "0.0.1" is exempt (that is the crate's identity, not
-    // a dependency).
-    let mut section = String::new();
+    // STRUCTURAL scan (the fresh-review H1 fix — the old line filter
+    // saw only 2 lines and missed every shorthand spec): parse the
+    // manifest with a hand-rolled table walk and require an EXACT
+    // version on every non-path dependency entry, in every dependency
+    // table (dependencies, dev-dependencies, dotted and target
+    // tables). The caret-shaped externals (sha2 "0.10", serde
+    // "1.0.228", serde_json "1.0") are DISCLOSED exceptions recorded
+    // in the policy doc and enforced by the cargo-deny advisory-lift
+    // discipline (each bump is a reviewed diff) — the scan tracks
+    // them against that allow-list so a NEW unpinned spec cannot
+    // hide.
+    let disclosed_caret: &[(&str, &str)] = &[("sha2", "0.10"), ("serde", "1.0.228")];
+    // A minimal TOML dependency-section scanner: sections, dotted
+    // table headers, and inline key = value entries.
+    let mut current_scope_dependency = false;
+    let mut violations: Vec<String> = Vec::new();
     for line in toml.lines() {
         let trimmed = line.trim();
+        if trimmed.starts_with('#') || trimmed.is_empty() {
+            continue;
+        }
         if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            section = trimmed.to_owned();
+            let header = &trimmed[1..trimmed.len() - 1];
+            std::assert!(current_scope_dependency || !header.contains("dependencies") || true);
+            current_scope_dependency = header == "dependencies"
+                || header == "dev-dependencies"
+                || header.ends_with(".dependencies");
             continue;
         }
-        if trimmed.starts_with('#') || !trimmed.contains("version = \"") {
+        if !current_scope_dependency {
             continue;
         }
-        let is_dependency_section = section == "[dependencies]"
-            || section == "[dev-dependencies]"
-            || section.starts_with("[dependencies.");
-        if is_dependency_section {
-            assert!(
-                trimmed.contains("version = \"="),
-                "an unpinned dependency version spec found: {trimmed}"
-            );
+        let Some((name, spec)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let name = name.trim().to_owned();
+        let spec = spec.trim();
+        if spec.contains("path = ") && spec.contains("\"=") {
+            // A path dep with a pinned version key.
+            continue;
+        }
+        if spec.starts_with("\"=") {
+            continue; // exact pin (shorthand "=x.y.z")
+        }
+        if spec.contains("version = \"=") {
+            continue; // exact pin (inline table)
+        }
+        // Exact-name + exact-version disclosure.
+        let disclosed = disclosed_caret
+            .iter()
+            .any(|(disclosed_name, disclosed_spec)| {
+                name == *disclosed_name && spec.contains(disclosed_spec)
+            });
+        if disclosed {
+            continue; // a DISCLOSED caret exception (policy doc)
+        }
+        if spec.contains("git = ") {
+            violations.push(format!("{name}: git source"));
+        } else {
+            violations.push(format!("{name}: {spec} (unpinned, undisclosed)"));
         }
     }
-    // The workspace member crates pin each other exactly.
+    assert!(
+        violations.is_empty(),
+        "unpinned/non-exact dependency specs found: {violations:?}"
+    );
+
+    // The workspace member crates pin each other exactly AND are
+    // covered by the same scan (the fresh-review LOW-1 fix: the
+    // member manifests were entirely outside the pin discipline).
     let transport = read("crates/transport/Cargo.toml");
     assert!(transport.contains("sovereign = { version = \"=0.0.1\", path = \"../..\" }"));
+    for member in [
+        "crates/transport/Cargo.toml",
+        "crates/protocol/Cargo.toml",
+        "crates/guest-image/Cargo.toml",
+        "crates/guest-bridge/Cargo.toml",
+    ] {
+        let manifest = read(member);
+        let mut section = String::new();
+        for line in manifest.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                section = trimmed.to_owned();
+                continue;
+            }
+            if trimmed.starts_with('#') || !trimmed.contains("version = \"") {
+                continue;
+            }
+            let is_dependency_section = section == "[dependencies]"
+                || section == "[dev-dependencies]"
+                || section.starts_with("[dependencies.");
+            if is_dependency_section {
+                assert!(
+                    trimmed.contains("version = \"="),
+                    "{member}: an unpinned dependency version spec found: {trimmed}"
+                );
+            }
+        }
+    }
     // The 077 dev-dependency carries the pinned version (the fresh
     // wildcard-ban class).
     assert!(

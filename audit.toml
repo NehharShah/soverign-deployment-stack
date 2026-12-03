@@ -1,0 +1,9 @@
+# The cargo-audit gate configuration (work item #081): mirrors the
+# measured deny.toml advisory ignore and warns on yanked crates — the
+# --deny warnings flag fails the gate when anything else appears.
+[advisories]
+ignore = [
+    # Mirrored from deny.toml (measured, engine-pinned, re-reviewed on
+    # every bump): unmaintained chrono via cedar-policy-core defaults.
+    "RUSTSEC-2026-0543",
+]
