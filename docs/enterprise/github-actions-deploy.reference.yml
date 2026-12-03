@@ -1,0 +1,83 @@
+# Reference GitHub Actions deployment workflow for the canonical
+# deployment API (work item 067). NOT wired into this repository's
+# live CI: this file is the reviewed template that a consumer copies
+# and adapts. Three hard properties the template preserves:
+#
+#   1. LEAST PRIVILEGE, PER JOB. Every job declares exactly the token
+#      scope it needs; the deploy job is the ONLY job that touches the
+#      canonical deployment API, and it runs only after a required
+#      human approval (environment protection).
+#   2. THE BUILD IDENTITY CANNOT SELF-APPROVE. There is no action,
+#      token scope or event path by which the verify job (which runs
+#      artifact build/sign/SBOM/validate) acquires approval authority;
+#      the approval is an environment-gated human act, consistent
+#      with the #61/#066 approval surfaces.
+#   3. DIGEST-ONLY DEPLOYMENT. The deploy job receives the artifact's
+#      immutable sha256 digest as an output of the verify job and pins
+#      the deployment to it; mutable tags are structurally refused
+#      downstream (050/054/058).
+#
+# Reference only: this file is documentation of a pipeline shape, not
+# executable repository CI.
+name: reference-deploy
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# No top-level default permissions: every job states its own.
+jobs:
+  verify:
+    # pull_request events (untrusted code): BUILD/SIGN/SBOM/VALIDATE
+    # ONLY. No deployment secrets are exposed in this job because the
+    # job asks for none; untrusted PR builds cannot escalate.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out the repo
+      id-token: write # cosign keyless signing (OIDC identity only)
+      packages: write # push the signed image to the registry
+    outputs:
+      artifact_digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - name: Build the image
+        run: make image
+      - name: Keyless-sign the image digest (no keys in CI)
+        # Build identity ONLY: signing proves the build happened; it is
+        # NOT an approval and grants no runtime authority (INV-007).
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+      - name: Generate and publish the SBOM
+        run: syft "${IMAGE}@${DIGEST}" -o spdx-json > sbom.json
+      - name: Validate provenance (SLSA) and the signature
+        run: ./scripts/ci/validate-artifacts.sh "${IMAGE}@${DIGEST}" sbom.json
+      - name: Export the immutable digest
+        id: digest
+        # The output is the DIGEST ONLY: mutable tags never propagate.
+        run: echo "digest=$(sha256sum image.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  approve-and-deploy:
+    # main-branch deployments AFTER the human approval gate. In this
+    # reference, the environment named "production" is configured with
+    # required reviewers so the job CANNOT start without a human
+    # approval recorded by the platform — the build job's token cannot
+    # reach it, and neither can a PR build.
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production # required-reviewers environment: the INDEPENDENT approval
+    permissions:
+      contents: read # read the digest context
+    steps:
+      - name: Deploy the approved digest through the canonical API
+        # The deploy consumes the digest + the platform-recorded human
+        # approval; the job holds no policy-authority token, no guest
+        # credential, and nothing else. A Secret named
+        # The operator-hosted, receiver-side secret named below is
+        # the only deployment credential and NEVER exists in the
+        # verify job's context.
+        env:
+          CANONICAL_DEPLOY_TOKEN: ${{ secrets.CANONICAL_DEPLOY_TOKEN }}
+        run: |
+          set -eu
+          ./scripts/ci/deploy-reference.sh "${{ needs.verify.outputs.artifact_digest }}"
