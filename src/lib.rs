@@ -37,6 +37,7 @@ pub mod pgreport;
 pub mod pgrole;
 pub mod provenance;
 pub mod provereport;
+pub mod provider;
 pub mod revisions;
 pub mod s3;
 pub mod sbom;
