@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use crate::tailscale::TailnetPolicy;
 use crate::vpcroute::HostVpcRoute;
 
-pub const MAX_SCOPE_BYTES: usize = 128;
+pub const MAX_SCOPE_BYTES: usize = crate::tailscale::MAX_CLAIM_BYTES;
 /// The core vocabulary: the EXACT semantic facts in this module.
 pub const FACTS_VOCABULARY: [&str; 3] = ["approved-destination", "host-scopes", "approval-digest"];
 
@@ -77,7 +77,11 @@ fn is_private_service_shape(host: &str) -> bool {
 }
 
 /// The core semantic facts the two concrete connectivity adapters state.
-/// Private fields; no malformed or forged fact set can exist:
+/// Private fields; no MALFORMED fact set can exist outside its
+/// constructors. PROVENANCE DISCLOSURE: `state()` accepts any 64-hex
+/// digest — the core verifies internal consistency of stated facts,
+/// never that a digest was minted by a real approval; minting is the
+/// concrete adapter's job:
 /// ```compile_fail
 /// use sovereign::provider::ConnectivityFacts;
 /// fn forge() {
@@ -134,10 +138,19 @@ impl ConnectivityFacts {
         }
         let mut map = BTreeMap::new();
         for (name, value) in host_scopes {
+            // Validation parity with the concrete scope layer: bounded
+            // printable WITHOUT control bytes or wildcard content, on
+            // both the name and the value (the fresh-review MEDIUM: a
+            // weaker state() path could otherwise state wildcard or
+            // multiline scope content the concrete layer refuses).
             let ok = !name.is_empty()
                 && name.len() <= MAX_SCOPE_BYTES
+                && name.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
                 && !name.contains('*')
+                && !value.is_empty()
                 && value.len() <= MAX_SCOPE_BYTES
+                && value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+                && !value.contains('*')
                 && map.insert(name, value).is_none();
             if !ok {
                 return Err(ProviderError::MalformedSurface);

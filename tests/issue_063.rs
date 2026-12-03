@@ -178,9 +178,25 @@ fn a_weaker_adapter_is_never_treated_as_equivalent() {
         ConnectivityFacts::require_equivalence(&approved, &same_text_different_digest),
         Err(ProviderError::AdapterEquivalenceDenied)
     );
-    // (5) A destination drift: the same digest cannot coexist with a
-    // different destination in the construction path, so a drifted
-    // destination is a different surface — refused.
+    // (6) Same digest, same destination, DIFFERENT scopes: the exact
+    // scope comparison must carry the denial on its own (the
+    // fresh-review HIGH: case (2) was denied by the digest alone, so
+    // the scope branch was untested).
+    let same_digest_different_scopes = ConnectivityFacts::state(
+        approved.approval_digest(),
+        "10.77.4.10",
+        5432,
+        vec![("management".to_owned(), "host-node-metrics".to_owned())],
+    )
+    .expect("stated facts");
+    assert_eq!(
+        ConnectivityFacts::require_equivalence(&approved, &same_digest_different_scopes),
+        Err(ProviderError::AdapterEquivalenceDenied),
+        "same digest+destination with different scopes refuses on the EXACT scope compare"
+    );
+    // (5) A destination drift on the concrete enable path: the concrete
+    // enable path binds digest, destination and scopes from ONE policy,
+    // so a drifted destination is a different surface — refused.
     let drifted = ConnectivityFacts::state(
         approved.approval_digest(),
         "10.77.5.10",
@@ -238,6 +254,17 @@ fn malformed_provider_surfaces_refuse() {
             "10.77.4.10",
             0,
             Vec::new(),
+        )
+        .is_err()
+    );
+    // Wildcard content and control bytes in scope VALUES refuse too
+    // (validation parity with the concrete scope layer).
+    assert!(
+        ConnectivityFacts::state(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "10.77.4.10",
+            5432,
+            vec![("ingress".to_owned(), "gateway-*\nsecond-line".to_owned())],
         )
         .is_err()
     );
