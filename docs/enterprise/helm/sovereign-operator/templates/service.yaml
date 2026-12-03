@@ -1,0 +1,15 @@
+# ClusterIP ONLY: the management listener is never given a publicly
+# reachable service type (pinned by the chart test suite).
+apiVersion: v1
+kind: Service
+metadata:
+  name: sovereign-operator-management
+  namespace: {{ .Values.controller.scopeNamespace }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: sovereign-operator
+  ports:
+    - name: management
+      port: {{ .Values.controller.management.bindPort }}
+      targetPort: {{ .Values.controller.management.bindPort }}

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: sovereign-operator
+description: The SovereignDeployment operator (work item 072) packaged for Helm. The chart reconciles immutable desired state through the canonical deployment API and never widens the node-side authorization ceiling: the default install is namespace-scoped with a least-privilege Role, digest-pinned immutable images, a hardened securityContext, and no public management listener.
+type: application
+version: 0.1.0
+appVersion: "0.0.1"

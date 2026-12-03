@@ -1,0 +1,49 @@
+# Defaults are the LEAST-PRIVILEGE configuration. Every loosening is an
+# explicit, named value change an installer must make deliberately.
+
+controller:
+  # The #72 ControllerScope: ONE namespace the operator reconciles in.
+  scopeNamespace: sovereign-workloads
+  # The operator's verbatim identity in status records.
+  controllerIdentity: sovereign-operator
+  image:
+    repository: ghcr.io/sovereign/operator
+    # The image is DIGEST-PINNED: mutable tags are structurally refused
+    # downstream (050/054). An installer upgrading changes the DIGEST,
+    # never a tag.
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    pullPolicy: IfNotPresent
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  serviceAccount:
+    # An explicit, dedicated service account (never "default").
+    name: sovereign-operator
+  # The management listener binds ClusterIP only (no public exposure).
+  management:
+    bindPort: 8080
+
+rbac:
+  # The DEFAULT is the namespaced least-privilege Role. The
+  # clusterWide escape hatch RENDERS A NAMESPACED ROLE WITH EXTENDED
+  # RULES - never a cluster-wide binding to the superuser role (see
+# templates/rbac.yaml: the roleRef is the namespaced Role, always).
+  clusterWide: false
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# NO node filesystem mounts and no host-secret volumes: the operator
+# reads its own namespaced resources only. Any additional mount must
+# be added explicitly by the installer and is visible in the rendered
+# manifest.
