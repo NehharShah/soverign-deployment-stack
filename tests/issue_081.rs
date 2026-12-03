@@ -5,6 +5,7 @@
 //! TLS/checksum override. A known-advisory record, a source
 //! substitution or an unapproved license BLOCKS the gates.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -20,6 +21,70 @@ fn read(path: &str) -> String {
 // Pins: exact, reviewed.
 // ---------------------------------------------------------------------------
 
+/// The structural exact-pin scanner, shared by the root and member
+/// manifests and exercised by the canary test. Inside every dependency
+/// section ([dependencies], [dev-dependencies], [build-dependencies]
+/// and their dotted/target variants, INCLUDING dotted child-table
+/// declarations like `[dependencies.some-dep]`) every dependency must
+/// carry an EXACT version pin — either the shorthand `name = "=x.y.z"`
+/// or an inline table with `version = "=x.y.z"`, or, inside a child
+/// table, the version FIELD line itself. A [package] section's own
+/// `version = "x.y.z"` is the crate's identity, not a dependency, and
+/// stays outside the scanned scopes. A path-only dep with no exact
+/// version is a violation too (the exact-pin rule is unconditional).
+/// Returns the number of version specs actually checked, so a caller
+/// can prove the scan VISITED entries instead of passing vacuously.
+fn check_exact_pins(manifest: &str) -> usize {
+    const DEP_SECTIONS: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
+    let mut in_dependency_section = false;
+    // Inside a dotted CHILD table ([dependencies.some-dep]) the
+    // dependency's fields are the entry keys, so the exact-pin check
+    // applies to the `version` field line itself.
+    let mut child_table = false;
+    let mut checked = 0usize;
+    for line in manifest.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        // Header classification runs BEFORE any '=' entry handling: a
+        // section header carries no '=' and would be skipped by it,
+        // leaving every entry unvisited (the vacuous-scan failure the
+        // canary below pins shut).
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            let header = &trimmed[1..trimmed.len() - 1];
+            in_dependency_section = DEP_SECTIONS.contains(&header)
+                || DEP_SECTIONS.iter().any(|section| {
+                    header.ends_with(&format!(".{section}"))
+                        || header.starts_with(&format!("{section}."))
+                });
+            child_table = DEP_SECTIONS
+                .iter()
+                .any(|section| header.starts_with(&format!("{section}.")));
+            continue;
+        }
+        if !in_dependency_section {
+            continue;
+        }
+        let Some((name, spec)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if child_table && name != "version" {
+            continue; // other child-table fields (features, paths) pin nothing
+        }
+        let spec = spec.trim();
+        let exact = spec.starts_with("\"=") || spec.contains("version = \"=");
+        assert!(
+            exact,
+            "dependency `{}` without an exact-pinned version spec: {trimmed}",
+            name
+        );
+        checked += 1;
+    }
+    checked
+}
+
 #[test]
 fn direct_dependencies_are_exactly_pinned() {
     let toml = read("Cargo.toml");
@@ -28,41 +93,97 @@ fn direct_dependencies_are_exactly_pinned() {
         "cedar-policy = { version = \"=4.15.0\"",
         "httparse = \"=1.10.1\"",
         "hmac = \"=0.12.1\"",
+        "sha2 = \"=0.10.9\"",
+        "serde = \"=1.0.229\"",
+        "serde_json = \"=1.0.154\"",
     ] {
         assert!(toml.contains(pin), "missing exact pin {pin:?}");
     }
-    // No bare (unpinned) version DEPENDENCY specs in the root
-    // manifest: inside [dependencies]/[dev-dependencies], every
-    // version = ... carries an LHS '='. The [package] section's own
-    // version = "0.0.1" is exempt (that is the crate's identity, not
-    // a dependency).
-    let mut section = String::new();
-    for line in toml.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            section = trimmed.to_owned();
-            continue;
-        }
-        if trimmed.starts_with('#') || !trimmed.contains("version = \"") {
-            continue;
-        }
-        let is_dependency_section = section == "[dependencies]"
-            || section == "[dev-dependencies]"
-            || section.starts_with("[dependencies.");
-        if is_dependency_section {
-            assert!(
-                trimmed.contains("version = \"="),
-                "an unpinned dependency version spec found: {trimmed}"
-            );
-        }
-    }
+    // NO lenient-spec exception is disclosed anywhere: the review found
+    // the caret-shaped specs (sha2/serde/serde_json at the root, plus
+    // the four member-crate caret specs the first pass missed) and they
+    // were all closed as exact pins. The scan must VISIT entries — an
+    // in_range count proves it is running over the real manifest.
+    let checked = check_exact_pins(&toml);
+    assert!(
+        checked >= 7,
+        "the structural scan checked only {checked} entries — it must \
+         visit every root dependency entry (6 [dependencies] + the 077 \
+         dev-dep >= 7)"
+    );
     // The workspace member crates pin each other exactly.
     let transport = read("crates/transport/Cargo.toml");
     assert!(transport.contains("sovereign = { version = \"=0.0.1\", path = \"../..\" }"));
+    // And their EXTERNAL dependency specs carry exact pins too — the
+    // workspace members resolve through the SAME single lockfile, so a
+    // lenient member spec would be a silent path around the root's
+    // exact-pin rule. The shared scanner covers BOTH entry shapes
+    // (shorthand and inline table) in the member manifests.
+    for member in [
+        "crates/transport",
+        "crates/protocol",
+        "crates/guest-image",
+        "crates/guest-bridge",
+    ] {
+        let manifest = read(&format!("{member}/Cargo.toml"));
+        let member_checked = check_exact_pins(&manifest);
+        assert!(
+            member_checked >= 1,
+            "the member scan visited no dependency entries in {member}"
+        );
+    }
     // The 077 dev-dependency carries the pinned version (the fresh
     // wildcard-ban class).
     assert!(
         toml.contains("sovereign-protocol = { version = \"=0.0.1\", path = \"crates/protocol\" }")
+    );
+}
+
+#[test]
+fn the_exact_pin_scan_rejects_hostile_manifests() {
+    // The scanner's canary: a hostile manifest with an unpinned entry
+    // in EVERY dependency-section shape MUST panic, and the benign one
+    // must report its visited entries. This pins shut the vacuous-scan
+    // failure mode (the first structural version classified headers
+    // after the '=' guard and visited nothing while staying green).
+    let panics = |manifest: &str| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check_exact_pins(manifest)))
+            .is_err()
+    };
+    // Caret shorthand in [dependencies].
+    assert!(panics("[dependencies]\nevil = \"0.1\""));
+    // Float range shorthand in [dev-dependencies].
+    assert!(panics("[dev-dependencies]\nevil = \"^1\""));
+    // A target-specific dependency section.
+    assert!(panics("[target.'cfg(unix)'.dependencies]\nevil = \"1\""));
+    // A path-only dep with no exact version.
+    assert!(panics(
+        "[dependencies]\nevil = { path = \"../no-version\" }"
+    ));
+    // A prerelease float in an inline table.
+    assert!(panics(
+        "[dependencies]\nevil = { version = \"2.0-rc\", features = [] }"
+    ));
+    // A dotted CHILD-table declaration with a lenient version FIELD
+    // ([dependencies.evildep] as a full table, not an inline one).
+    assert!(panics(
+        "[dependencies.evildep]\nversion = \"1\"\nfeatures = []"
+    ));
+    assert!(panics("[dev-dependencies.evildep]\nversion = \"^1\""));
+    // A build-dependencies section (build-plane input, equally pinned).
+    assert!(panics("[build-dependencies]\nevil = \"1\""));
+    // The benign shapes stay green WITH a proven visited count —
+    // including the exact child-table version field.
+    let benign = "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n\
+                  [dependencies]\nfoo = \"=1.0.0\"\n\
+                  bar = { version = \"=2.0.0\", path = \"../bar\" }\n\n\
+                  [dev-dependencies]\nbaz = \"=0.0.1\"\n\n\
+                  [dependencies.qux-dep]\nversion = \"=2.0.1\"\n";
+    assert!(!panics(benign));
+    assert_eq!(
+        check_exact_pins(benign),
+        4,
+        "the scan must visit all 4 version specs"
     );
 }
 
@@ -77,10 +198,21 @@ fn sources_are_locked_to_crates_io_and_the_research_crates_are_isolated() {
     assert!(deny.contains("unknown-git = \"deny\""));
     assert!(deny.contains("allow-registry = [\"https://github.com/rust-lang/crates.io-index\"]"));
     assert!(deny.contains("allow-git = []"));
-    // The workspace has no git dependencies (the lockfile is audited;
-    // Cargo.toml cannot name git sources).
-    let toml = read("Cargo.toml");
-    assert!(!toml.contains("git = "));
+    // No manifest in the workspace names a git dependency (the
+    // lockfiles are audited; Cargo.toml cannot name git sources). The
+    // root-only check would miss a git dep smuggled into a member.
+    let manifests: Vec<String> = {
+        let mut v = vec!["Cargo.toml".to_string()];
+        v.extend(
+            ["transport", "protocol", "guest-image", "guest-bridge"]
+                .map(|member| format!("crates/{member}/Cargo.toml")),
+        );
+        v
+    };
+    for manifest in &manifests {
+        let toml = read(manifest);
+        assert!(!toml.contains("git = "), "{manifest} names a git source");
+    }
     // The research crates' isolation: their own deny.toml + lock files
     // audited by the same gates script.
     let deps = read("scripts/dependencies.sh");
@@ -122,8 +254,20 @@ fn licenses_are_allow_listed_with_reasoned_exceptions() {
 }
 
 // ---------------------------------------------------------------------------
-// Advisory handling: the known-advisory fixture is live and reasoned.
+// Advisory handling: the known-advisory fixture is live, reasoned and
+// drift-proofed in BOTH directions.
 // ---------------------------------------------------------------------------
+
+/// The RUSTSEC ids carrying a reasoned record in deny.toml.
+fn deny_toml_record_ids(deny: &str) -> BTreeSet<String> {
+    deny.lines()
+        .filter_map(|line| {
+            let anchor = line.find("id = \"RUSTSEC-")?;
+            let rest = &line[anchor + "id = \"".len()..];
+            rest.split('"').next().map(str::to_owned)
+        })
+        .collect()
+}
 
 #[test]
 fn the_advisory_fixture_is_reasoned_and_yanked_denies() {
@@ -137,9 +281,47 @@ fn the_advisory_fixture_is_reasoned_and_yanked_denies() {
         "the ignore carries the measured-reason discipline"
     );
     assert!(deny.contains("revisit this ignore on every bump"));
-    // The audit gates run on every lockfile.
+    // The audit gates are HONEST: `-D warnings` makes every
+    // advisory-class finding (unmaintained, yanked) deny-level, and
+    // the ONLY tolerated ids are the explicitly ignored ones.
     let deps = read("scripts/dependencies.sh");
     assert!(deps.contains("cargo audit --file Cargo.lock"));
+    assert!(
+        deps.contains("-D warnings"),
+        "audit warnings must be deny-level, not silently allowed"
+    );
+    // THE DRIFT PIN, in BOTH directions: the set of `--ignore` ids
+    // across the audit gates must EQUAL the set of reasoned records in
+    // deny.toml. `--ignore` flags not backed by a record fail (an
+    // advisory silently tolerated); records with no gate flag fail
+    // (a dead record proving nothing). Every `cargo audit` invocation
+    // additionally mirrors the FULL record set, so no gate runs
+    // un-armed.
+    let record_ids = deny_toml_record_ids(&deny);
+    assert!(
+        !record_ids.is_empty(),
+        "the reasoned advisory-ignore records are present in deny.toml"
+    );
+    let mut gate_ids = BTreeSet::new();
+    for audit_line in deps.lines().filter(|line| line.contains("cargo audit")) {
+        let mut line_ids = BTreeSet::new();
+        let mut rest: &str = audit_line;
+        while let Some(anchor) = rest.find("--ignore RUSTSEC-") {
+            let after = &rest[anchor + "--ignore ".len()..];
+            let id = after.split_whitespace().next().expect("the id token");
+            line_ids.insert(id.trim_end_matches(',').to_owned());
+            rest = &rest[anchor + "--ignore ".len() + id.len()..];
+        }
+        assert!(
+            line_ids.is_superset(&record_ids),
+            "an audit gate runs un-armed against the recorded ignores: {audit_line}"
+        );
+        gate_ids.extend(line_ids);
+    }
+    assert_eq!(
+        gate_ids, record_ids,
+        "the audit gate flags and the deny.toml reasoned records have drifted"
+    );
     // The policy doc states the new-advisory CI block.
     let doc = read("docs/enterprise/supply-chain.md");
     assert!(doc.contains("A NEW advisory for a pinned crate FAILS CI"));
@@ -150,26 +332,35 @@ fn the_advisory_fixture_is_reasoned_and_yanked_denies() {
 // ---------------------------------------------------------------------------
 
 fn scan_for_cargo_config(directory: &Path) {
-    for entry in fs::read_dir(directory).expect("root readable") {
+    for entry in fs::read_dir(directory).expect("the scanned directory is readable") {
         let entry = entry.expect("entry readable");
         let path = entry.path();
-        if path.is_dir() {
+        // file_type() does NOT follow symlinks: a symlinked directory
+        // cannot recurse the scan into a loop.
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        if is_dir {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            let is_dot_but_cargo = name.starts_with('.') && name != ".cargo";
-            let is_build_dir = name == "target" || name == "node_modules";
-            if is_build_dir || is_dot_but_cargo {
+            // The build output (never authored) and git internals are
+            // skipped; every OTHER directory — dot-dirs included — is
+            // scanned, so a nested .cargo escapes nothing.
+            if matches!(name, ".git" | "target" | "node_modules") {
                 continue;
             }
             scan_for_cargo_config(&path);
         } else if let Some(name) = path.file_name().and_then(|n| n.to_str())
-            && name == "config.toml"
+            && (name == "config.toml" || name == "config")
         {
-            let parent = path
+            // Cargo honors BOTH `.cargo/config` and
+            // `.cargo/config.toml`; either is an override surface.
+            let parent_is_cargo = path
                 .parent()
                 .and_then(|p| p.file_name())
-                .and_then(|p| p.to_str());
-            if parent == Some(".cargo") {
-                panic!("an override config.toml exists at {}", path.display());
+                .is_some_and(|p| p == ".cargo");
+            if parent_is_cargo {
+                panic!(
+                    "a cargo override config exists at {} (the TLS/certificate/checksum/registry-replacement surface)",
+                    path.display()
+                );
             }
         }
     }
@@ -177,8 +368,12 @@ fn scan_for_cargo_config(directory: &Path) {
 
 #[test]
 fn no_tls_or_checksum_override_exists() {
-    // No .cargo/config.toml anywhere in the repo (the only place a
-    // TLS/certificate/registry override could live).
+    // No `.cargo/config`/`.cargo/config.toml` anywhere in the repo
+    // (the repo-local TLS/certificate/registry-override surface; the
+    // scanner walks every directory including nested dot-dirs and
+    // checks both filename spellings). A host-level CARGO_HOME config
+    // is OUTSIDE the repository: it is environment, not a file the
+    // diff can smuggle in, and is disclosed as such in the policy doc.
     scan_for_cargo_config(Path::new(root()));
     // And the policy document states the ban.
     let doc = read("docs/enterprise/supply-chain.md");
@@ -187,7 +382,7 @@ fn no_tls_or_checksum_override_exists() {
 }
 
 // ---------------------------------------------------------------------------
-// The tool-update process and the CI ordering.
+// The tool-update process and the CI blocking.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -215,11 +410,12 @@ fn the_tool_update_process_is_locked_and_ordered() {
             "deny must precede audit per crate"
         );
     }
-    // The policy document's ordering claim.
+    // The CI blocking claim, stated as the workflow actually runs it:
+    // the check script (fmt/clippy/tests/docs) and the dependency
+    // gates are separate jobs; the delivery job requires BOTH, so the
+    // dependencies verdict BLOCKS the merge.
     let doc = read("docs/enterprise/supply-chain.md");
-    assert!(
-        doc.contains("a known-advisory\nor unapproved license or a source substitution fails LAST")
-    );
+    assert!(doc.contains("the workflow runs the dependency gates as\ntheir own required job and the delivery job requires BOTH, so a\nknown-advisory or unapproved license or source substitution BLOCKS\nthe merge"));
     assert!(doc.contains("the failure BLOCKS the merge"));
 }
 
