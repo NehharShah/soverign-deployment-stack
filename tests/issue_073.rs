@@ -18,16 +18,38 @@ fn read(path: &str) -> String {
 }
 
 fn all_chart_files() -> Vec<(String, String)> {
-    [
-        "Chart.yaml",
-        "values.yaml",
-        "templates/deployment.yaml",
-        "templates/rbac.yaml",
-        "templates/service.yaml",
-    ]
-    .iter()
-    .map(|path| ((*path).to_owned(), read(path)))
-    .collect()
+    // Walk the ENTIRE chart directory at test time (the fresh-review
+    // HIGH-1: the hardcoded five-file list let a sixth template escape
+    // every absence sweep).
+    use std::path::Path;
+    fn walk(dir: &Path, prefix: &str, out: &mut Vec<(String, String)>) {
+        for entry in fs::read_dir(dir).expect("chart directory readable") {
+            let entry = entry.expect("chart entry readable");
+            let path = entry.path();
+            let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+            if path.is_dir() {
+                walk(&path, &format!("{name}/"), out);
+            } else {
+                out.push((
+                    name,
+                    fs::read_to_string(&path).expect("chart file readable"),
+                ));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(Path::new(chart_root()), "", &mut out);
+    assert!(out.len() >= 5, "the chart files exist");
+    out
+}
+
+/// Every YAML token de-quoted: the dangerous-verb denial catches
+/// quoted AND flow-style forms (the fresh-review HIGH-1).
+fn dequoted(content: &str) -> String {
+    content
+        .chars()
+        .filter(|c| *c != '"' && *c != '\'')
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -55,18 +77,27 @@ fn the_chart_never_renders_cluster_admin_or_a_wide_role() {
     for verb in ["get", "list", "watch"] {
         assert!(rbac.contains(&format!("\"{verb}\"")), "verb {verb} present");
     }
-    // And the DANGEROUS verbs are nowhere.
+    // And the dangerous verbs are nowhere IN ANY SYNTACTIC FORM
+    // (quoted or flow-style) across the WHOLE chart: the de-quoted
+    // concatenated content may contain none of them. The allowed
+    // verbs are get/list/watch/update only.
+    let everything = dequoted(
+        &all_chart_files()
+            .iter()
+            .map(|(_, content)| content.as_str())
+            .collect::<String>(),
+    );
     for verb in [
-        "create",
         "delete",
         "deletecollection",
         "patch",
         "escalate",
         "impersonate",
+        "create",
     ] {
         assert!(
-            !rbac.contains(&format!("\"{verb}\"")),
-            "the Role must not carry {verb}"
+            !everything.contains(verb),
+            "the chart carries the dangerous verb {verb}"
         );
     }
 }
@@ -99,6 +130,10 @@ fn the_image_is_digest_pinned_and_security_defaults_are_hard() {
     assert!(
         deployment.contains("serviceAccountName: {{ .Values.controller.serviceAccount.name }}")
     );
+    // Explicit automount decision and the seccomp profile (the
+    // fresh-review LOW-6).
+    assert!(deployment.contains("automountServiceAccountToken: true"));
+    assert!(deployment.contains("type: RuntimeDefault"));
 }
 
 #[test]

@@ -16,6 +16,10 @@ spec:
         app.kubernetes.io/name: sovereign-operator
     spec:
       serviceAccountName: {{ .Values.controller.serviceAccount.name }}
+      automountServiceAccountToken: true
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       # No node filesystem volume and no host-secret mount: none is
       # rendered (pinned by the chart test suite).
       containers:
@@ -33,4 +37,4 @@ spec:
             - /sovereign-operator
             - --scope-namespace={{ .Values.controller.scopeNamespace }}
             - --controller-identity={{ .Values.controller.controllerIdentity }}
-            - --listen=:$({{ printf "%d" (int .Values.controller.management.bindPort) }})
+            - --listen=:{{ .Values.controller.management.bindPort }}

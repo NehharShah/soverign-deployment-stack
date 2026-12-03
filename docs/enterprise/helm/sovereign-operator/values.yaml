@@ -11,6 +11,9 @@ controller:
     # The image is DIGEST-PINNED: mutable tags are structurally refused
     # downstream (050/054). An installer upgrading changes the DIGEST,
     # never a tag.
+    # PLACEHOLDER: the digest below MUST be replaced with the signed
+    # image digest before install - the default install FAILS to pull
+    # until you do (deliberate: an unpinned download can never happen).
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     pullPolicy: IfNotPresent
   resources:
