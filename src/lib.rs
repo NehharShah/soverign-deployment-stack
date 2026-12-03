@@ -46,5 +46,6 @@ pub mod spiffe;
 pub(crate) mod strictjson;
 pub mod tailscale;
 pub mod telemetry;
+pub mod terraform;
 pub mod vault;
 pub mod vpcroute;
