@@ -29,6 +29,7 @@ pub mod injection;
 pub mod jsonreport;
 pub mod learn;
 pub mod lifecycle;
+pub mod lock;
 pub mod manifest;
 pub mod oci;
 pub mod pgbridge;
