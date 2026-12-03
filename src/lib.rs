@@ -10,6 +10,7 @@ pub mod analyzer;
 pub mod authority;
 pub mod aws;
 pub mod binding;
+pub mod buildorch;
 pub mod candidate;
 pub mod compile;
 pub mod conformance;
