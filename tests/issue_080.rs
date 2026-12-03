@@ -92,29 +92,35 @@ fn the_weakened_variants_produce_counterexamples() {
             }
         })
         .collect();
-    assert_eq!(counterexamples.len(), 256, "variant A diverges everywhere on None");
+    assert_eq!(
+        counterexamples.len(),
+        256,
+        "variant A diverges everywhere on None"
+    );
     assert_eq!(counterexamples[0], (None, 0));
     // Variant B (strict <): the boundary counterexample is EXACTLY
     // bytes == limit — one per limit value.
     let boundary_counterexamples: Vec<u64> = (0u64..=255)
-        .filter(|limit| {
-            weakened_strict_lt(Some(*limit), *limit) != admitted(Some(*limit), *limit)
-        })
+        .filter(|limit| weakened_strict_lt(Some(*limit), *limit) != admitted(Some(*limit), *limit))
         .collect();
     assert_eq!(
         boundary_counterexamples.len(),
         256,
         "the strict-< off-by-one diverges at EVERY boundary (bytes == limit)"
     );
-    assert_eq!(boundary_counterexamples[0], 0, "the smallest counterexample is the zero boundary");
+    assert_eq!(
+        boundary_counterexamples[0], 0,
+        "the smallest counterexample is the zero boundary"
+    );
     // Variant C (prefix skip): EVERY trusted request bypasses every
     // limit — 256 divergences on the trusted byte 0 alone.
     let trusted_divergences = (0u64..=255)
-        .filter(|bytes| {
-            weakened_prefix_skip(Some(*bytes), 10, true) != admitted(Some(*bytes), 10)
-        })
+        .filter(|bytes| weakened_prefix_skip(Some(*bytes), 10, true) != admitted(Some(*bytes), 10))
         .count();
-    assert_eq!(trusted_divergences, 245, "the 11 in-limit trusted bytes stay; the rest bypass");
+    assert_eq!(
+        trusted_divergences, 245,
+        "the 11 in-limit trusted bytes stay; the rest bypass"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -135,11 +141,24 @@ fn the_kani_harness_ships_gated_and_disclosed() {
     // The Kani proofs are present but FEATURE-GATED (the main build
     // never compiles the kani crate — the Lockfile policy holds).
     let toml = fs::read_to_string(root.join("Cargo.toml")).expect("spike manifest");
-    assert!(toml.contains("kani = { version = \"=0.58.0\", optional = true }"));
-    assert!(toml.contains("kani = [\"dep:kani\"]"));
+    // The FRESH-REVIEW fix: the crates.io kani package does not exist
+    // (cargo-kani injects the model crate), so the dependencies table
+    // is EMPTY and the spike is cargo-addressable in place via the
+    // in-crate [workspace] table.
+    assert!(
+        toml.contains("# EMPTY by design"),
+        "the dependency disclosure is present"
+    );
+    assert!(
+        toml.contains("[workspace]"),
+        "the spike is cargo-addressable in place"
+    );
     // The proofs exist behind the gate with explicit assumptions.
     assert!(lib.contains("kani::proof"));
-    assert!(lib.contains("kani::assume(limit >= 1)"), "the explicit assumption is recorded in the proof");
+    assert!(
+        lib.contains("kani::assume(limit >= 1)"),
+        "the explicit assumption is recorded in the proof"
+    );
     // The nightly toolchain pin is the declared assumption.
     let toolchain = fs::read_to_string(root.join("rust-toolchain.toml")).expect("toolchain pin");
     assert!(toolchain.contains("channel = \"nightly-"));
