@@ -7,3 +7,6 @@
 - Note: GitHub Actions minutes exhausted (user-confirmed): CI may fail
   unrelated to the diff; merge follows locally verified green gates at
   the exact head SHA.
+- Reconciliation note (fresh review LOW-2): origin/main's 469-Unix
+  row undercounted by one; the 476-Unix count on this branch is the
+  measured exact (067's 6 tests + 066's count corrections).
