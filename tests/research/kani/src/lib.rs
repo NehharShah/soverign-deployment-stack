@@ -83,7 +83,7 @@ mod proofs {
     /// `None` where the declaration rule denies; Kani reports the CEX
     /// for ANY symbolic limit (deg-form disclosed in evidence 080:
     /// the None short-circuit makes the limit value nondeterministic
-    // but the divergence deterministic).
+    /// but the divergence deterministic).
     #[kani::proof]
     #[kani::unwind(9)]
     fn weakened_absent_auto_passes() {

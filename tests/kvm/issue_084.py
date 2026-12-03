@@ -164,9 +164,9 @@ def suite_artifacts(item, root=None):
 
 def invariant_vocabulary_of(text):
     """The INV ids a suite/evidence text declares — including the
-    slash-listed forms this repo writes everywhere ("INV-001/002/010")."""
+    slash-listed forms this repo writes everywhere."""
     found = set()
-    for group in re.findall(r"INV-(\d{3}(?:/\d{3})*)", text):
+    for group in re.findall(r"INV-(\d{3}(?:/\d{3})*)(?!\d)", text):
         parts = group.replace("INV-", "").split("/")
         found.add(f"INV-{parts[0].zfill(3)}")
         for part in parts[1:]:
@@ -250,10 +250,10 @@ def link_matrix(root=None):
         unlinked = []
         declared = set()
         for item in row["items"]:
-            if item == SELF_ITEM:
-                declared |= invariant_vocabulary_of(Path(__file__).read_text())
-                continue
-            if item in PENDING_ITEMS:
+            # SELF (this harness) is NOT a declaration channel: prose
+            # about an invariant is not enforcement of it — that gap let
+            # AT-008/INV-010 link through the aggregator's own docstring.
+            if item == SELF_ITEM or item in PENDING_ITEMS:
                 continue
             for path in suite_artifacts(item, root).values():
                 if path.is_file():
@@ -319,7 +319,9 @@ USAGE_Skiptest_RE = re.compile(r"\.skipTest\s*\(")
 
 def scan_for_skip_mechanics(directory=None):
     bad = []
-    for path in sorted((directory or KVM_DIR).glob("*.py")):
+    for path in sorted((directory or KVM_DIR).rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
         text = path.read_text()
         if USAGE_SKIP_RE.search(text):
             bad.append(f"{path.name}: skip decorator usage")
@@ -373,12 +375,28 @@ def run_guest_leg(report_rows, meta):
         suite = KVM_DIR / f"issue_{item:03d}.py"
         cmd = guest_command(item)
         completed = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+        count = re.search(r"^Ran (\d+) test", completed.stdout, re.M)
         results[suite.name] = {
             "command": cmd,
             "exit": completed.returncode,
+            "report_test_count": int(count.group(1)) if count else None,
             "stdout_tail": completed.stdout[-4000:],
             "stderr_tail": completed.stderr[-4000:],
         }
+        if count is None or int(count.group(1)) < 1:
+            REPORT.parent.mkdir(parents=True, exist_ok=True)
+            REPORT.write_text(json.dumps({
+                "status": "GUEST-LEG-FAILED",
+                "matrix_digest": meta["matrix_digest"],
+                "rows": report_rows,
+                "guest_results": results,
+                "failed": suite.name,
+            }, indent=2))
+            raise MatrixError(
+                f"KVM suite {suite.name} reported no executed unittest tests "
+                "(a zero-test or non-unittest runner claims no guest coverage) "
+                "— the matrix is incomplete; the fragment is at " + str(REPORT)
+            )
         if completed.returncode != 0:
             REPORT.parent.mkdir(parents=True, exist_ok=True)
             REPORT.write_text(json.dumps({
@@ -459,11 +477,19 @@ def main(argv=None):
         help="run only the hardware-independent linkage verification",
     )
     args = parser.parse_args(argv if argv is not None else sys.argv[1:])
+    # The STALE-REPORT guard: any run first invalidates a previous
+    # report (a prior OBSERVED-ON-HARDWARE/GUEST-LEG-FAILED must not
+    # survive a run that never reaches its state).
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
+    REPORT.write_text(json.dumps({"status": "RUN-IN-PROGRESS", "started": True}, indent=2))
     try:
         report_rows, meta = link_matrix()
         meta["matrix_digest"] = digest(MATRIX)
     except MatrixError as error:
         print(f"ATTACK-MATRIX INCOMPLETE: {error}", file=sys.stderr)
+        REPORT.write_text(json.dumps(
+            {"status": "LINKAGE-FAILED", "failure": str(error)}, indent=2
+        ))
         return 1
     for row in report_rows:
         print(
@@ -484,6 +510,7 @@ def main(argv=None):
         )
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
+        write_host_report(report_rows, meta)
         return 2
     try:
         run_guest_leg(report_rows, meta)

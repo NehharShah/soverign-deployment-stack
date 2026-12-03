@@ -7,7 +7,12 @@
 //! constraint kinds refusing, and equality-vs-containment. NO new
 //! dependency: the seeded deterministic generator.
 
+use cedar_policy::{
+    Authorizer, Context, Decision, Entities, EntityUid, PolicySet, Request as CedarRequest, Schema,
+};
+use serde_json::json;
 use sovereign::authority::{Capability, Constraint, Operation, Resource, Workload};
+use sovereign::compile::CompiledPolicy;
 use sovereign::graph::AuthorityGraph;
 use sovereign::manifest::Manifest;
 
@@ -111,45 +116,138 @@ fn the_reference_has_two_sided_controls() {
 }
 
 // ---------------------------------------------------------------------------
-// Property 1: constraint MONOTONICITY over the GRAPH'S OWN edges.
+// Property 1: constraint MONOTONICITY over the REAL compiled policy.
 // ---------------------------------------------------------------------------
 
+/// The REAL production decision path: compile the graph into the cedar
+/// policy set (src/compile.rs) and evaluate the request through the
+/// authorizer exactly as issue_022's harness does. This is the code
+/// the old (vacuous) property never consulted.
+fn compiled_admits(
+    policies: &str,
+    schema: &str,
+    operation: &str,
+    eid: &str,
+    request_bytes: i64,
+) -> bool {
+    let (Ok(schema), Ok(policies), Ok(entities)) = (
+        Schema::from_json_str(schema),
+        policies.parse::<PolicySet>(),
+        Entities::from_json_str("[]", None),
+    ) else {
+        return false;
+    };
+    let (Ok(principal), Ok(action), Ok(resource)) = (
+        r#"Workload::"payments""#.parse::<EntityUid>(),
+        format!(r#"Action::"{operation}""#).parse::<EntityUid>(),
+        format!(r#"Resource::"{eid}""#).parse::<EntityUid>(),
+    ) else {
+        return false;
+    };
+    let mut context_json = json!({});
+    context_json["request_bytes"] = json!(request_bytes);
+    let Ok(context) = Context::from_json_value(context_json, Some((&schema, &action))) else {
+        return false;
+    };
+    let Ok(cedar_request) = CedarRequest::new(principal, action, resource, context, Some(&schema))
+    else {
+        return false;
+    };
+    let response = Authorizer::new().is_authorized(&cedar_request, &policies, &entities);
+    response.decision() == Decision::Allow && response.diagnostics().errors().next().is_none()
+}
+
 #[test]
-fn tightening_constraints_never_admits_more() {
+fn tightened_constraints_admit_strictly_less_in_the_compiled_policy() {
+    // THE FRESH-REVIEW VACUITY FIX: the old property computed `loose`
+    // and `tight` from the same integers INSIDE the test, so the
+    // counterexample was unsatisfiable by construction and src/ could
+    // be mutated arbitrarily while staying green. The property now:
+    // (1) runs the REAL compiled policy and authorizer (a mutation of
+    // src/compile.rs's comparison clauses breaks the boundary
+    // agreement), and (2) builds a truly TIGHTENED manifest by
+    // substituting each edge's limit in the SOURCE (an improperly
+    // tightened manifest cannot compile and fails loudly).
     let graph = graph_of(MANIFEST);
+    let compiled = CompiledPolicy::compile(&graph).expect("the base graph compiles");
+    let policies = compiled.policies().to_string();
+    let schema = compiled.schema().to_string();
     let mut checked = 0usize;
-    // Walk the graph's REAL edges: for every (operation, resource)
-    // carry both the edge's own limit and a TIGHTENED variant, and
-    // check monotonicity across the two-sided reference.
-    for edge in graph.entries() {
-        for constraint in edge.constraints() {
-            let limit = match constraint {
-                Constraint::MaxRequestBytes(limit) => limit.get(),
-                _ => continue,
-            };
-            if limit <= 1 {
-                continue; // cannot tighten further
-            }
-            // The request GENERATOR produces a value in 1..=limit+1.
-            for value in [limit as i64, limit as i64 - 1, limit as i64 + 1] {
-                // Under the LOOSE (the edge's own limit) and TIGHT
-                // limits (direct arithmetic on the declaration):
-                let loose = value <= limit as i64;
-                let tight = value <= (limit - 1) as i64;
-                if tight && !loose {
-                    panic!(
-                        "MONOTONICITY VIOLATED (shrunk counterexample): \
-                         value={value} tight-limit={} loose-limit={} on op {}",
-                        limit - 1,
-                        limit,
-                        edge.operation().as_str()
-                    );
-                }
-                checked += 1;
-            }
+    let limits: Vec<u64> = graph
+        .entries()
+        .iter()
+        .flat_map(|edge| edge.constraints().iter())
+        .filter_map(|constraint| match constraint {
+            Constraint::MaxRequestBytes(limit) => Some(limit.get()),
+            _ => None,
+        })
+        .collect();
+    assert!(!limits.is_empty(), "the fixture graph has bounded edges");
+    for limit in &limits {
+        // Exactly one occurrence of this limit in the fixture (each is
+        // distinct), so the substitution tightens EXACTLY one edge.
+        let record = format!("\"kind\": \"max_request_bytes\", \"limit\": {limit}");
+        assert_eq!(
+            MANIFEST.matches(&record).count(),
+            1,
+            "limit {limit} is not uniquely addressable in the fixture"
+        );
+        let tightened_text = MANIFEST.replacen(
+            &record,
+            &record.replace(&limit.to_string(), &(limit - 1).to_string()),
+            1,
+        );
+        let tight_graph = graph_of(&tightened_text);
+        let tight_compiled =
+            CompiledPolicy::compile(&tight_graph).expect("the tightened graph compiles");
+        let eid = "payments:account-a:intents";
+        // Boundary values on BOTH sides of each limit, decided by the
+        // REAL authorizer: the loose policy admits exactly v <= limit;
+        // the tightened one exactly v <= limit - 1 (the boundary case
+        // v == limit is precisely the one-boundary-point difference).
+        for value in [(*limit - 1) as i64, *limit as i64, (*limit + 1) as i64] {
+            let operation = graph
+                .entries()
+                .iter()
+                .find(|edge| {
+                    edge.constraints()
+                        .iter()
+                        .any(|c| matches!(c, Constraint::MaxRequestBytes(l) if l.get() == *limit))
+                })
+                .expect("the limit's edge")
+                .operation()
+                .as_str();
+            let loose = compiled_admits(&policies, &schema, operation, eid, value);
+            let tight = compiled_admits(
+                tight_compiled.policies(),
+                tight_compiled.schema(),
+                operation,
+                eid,
+                value,
+            );
+            assert_eq!(
+                loose,
+                value <= *limit as i64,
+                "the REAL compiled policy disagrees with its own declared limit \
+                 {limit} at value {value}"
+            );
+            assert_eq!(
+                tight,
+                value < *limit as i64,
+                "the TIGHTENED compiled policy disagrees with limit {} at value {}",
+                limit - 1,
+                value
+            );
+            assert!(
+                tight <= loose,
+                "tightening {limit} -> {} ADMITTED more at value {value}",
+                limit - 1
+            );
+            checked += 1;
         }
     }
-    assert!(checked >= 3, "the graph edges were exercised: {checked}");
+    // Both sides exercised on every edge (the two-sided control rule).
+    assert!(checked >= limits.len() * 3);
 }
 
 // ---------------------------------------------------------------------------
