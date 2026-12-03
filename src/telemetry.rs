@@ -11,20 +11,24 @@
 //! - **Fixed, bounded signal vocabulary.** Three signal kinds
 //!   (Authorization, Lifecycle, Connector) with an allow-listed
 //!   attribute-name set and validated values; free-form payload
-//!   bodies refuse — the telemetry surface cannot carry arbitrary
-//!   bytes.
-//! - **Redaction/leak defense at the emit boundary.** Attribute
-//!   values run the bounded-printable contract and REFUSE any
-//!   credential-shaped content (a `scheme://` reference of any kind
-//!   is a leak target: secret references never enter the buffer at
-//!   all — refusal, not redaction).
-//! - **One configured collector.** Exports flow only to the endpoint
-//!   the operator configured; there is no per-request destination and
-//!   no direct-network fallback (INV-002/005 — a sink failure is
-//!   backpressure and a named drop class, never a redirection).
-//! - **Bounded cardinality.** Per-kind dimension budgets cap distinct
-//!   attribute tuples; a signal exceeding the budget refuses rather
-//!   than exploding collector cardinality.
+//!   BODIES have no surface. LIMIT DISCLOSURE: values are bounded
+//!   printable text and attribute names are fixed, so arbitrary
+//!   printable content (e.g. colon-free base64) under a valid name is
+//!   NOT structurally refused — the emission producer is host code,
+//!   and this layer is defense-in-depth, not a payload firewall.
+//! - **Leak defense at the emit boundary.** Attribute values refuse
+//!   `scheme://` references and ANY colon-shaped form (credential
+//!   shapes ride either); multi-byte content refuses in full —
+//!   refusal, never redaction.
+//! - **One collector, bound at buffer construction.** The endpoint is
+//!   a validated type bound ONCE (`with_collector`); exports take no
+//!   per-call destination and no direct-network fallback surface
+//!   exists (INV-002/005 — a sink failure is backpressure and a named
+//!   drop class, never a redirection).
+//! - **Lifetime-bounded cardinality, layer-enforced.** The buffer owns
+//!   a per-kind DISTINCT-TUPLE ledger checked at buffer time — the
+//!   collector dimension space is bounded for the buffer's lifetime,
+//!   with no caller attestation involved.
 //! - **Honest records** (INV-014): export reports are DECLARED with
 //!   named drop/backpressure accounting; nothing claims delivery
 //!   beyond the recorded sink interactions.
@@ -32,7 +36,7 @@
 //! INV-015: the OTLP shape is consumed as configuration; no vendor
 //! SDK or network client exists in this layer.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// OTLP signal kinds this layer emits — the fixed vocabulary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -134,8 +138,9 @@ fn credential_shaped(value: &str) -> bool {
     value.contains(':')
 }
 
-/// The one configured collector endpoint. Private fields; no forged
-/// endpoint can exist and exports cannot be redirected:
+/// The configured collector endpoint. Private fields; a FORGED FIELD
+/// literal cannot exist (compile-fail), and construction is validated.
+/// The pipeline binds exactly ONE at buffer construction:
 /// ```compile_fail
 /// use sovereign::telemetry::CollectorEndpoint;
 /// fn redirect() {
@@ -183,23 +188,21 @@ pub struct TelemetrySignal {
 }
 
 impl TelemetrySignal {
-    /// Emit a signal: the kind's vocabulary, validated and
-    /// leak-refused values, and a per-kind cardinality budget checked
-    /// against the dimension table.
+    /// Emit a signal: the kind's vocabulary and validated,
+    /// leak-refused values. Cardinality IS NOT checked here — the
+    /// buffer's lifetime ledger owns it at buffer() time (a
+    /// caller-attested count would be advisory only; hiding that in
+    /// the signal constructor was the fresh-review HIGH).
     pub fn emit(
         kind: SignalKind,
         attributes: Vec<(String, String)>,
-        distinct_so_far: usize,
     ) -> Result<Self, TelemetryError> {
         let entry = ATTRIBUTES
             .iter()
             .find(|(identifier, _, _)| *identifier == kind.as_str())
             .expect("every kind has a vocabulary");
         if attributes.len() > MAX_ATTRIBUTES {
-            return Err(TelemetryError::CardinalityCapRefused);
-        }
-        if distinct_so_far >= entry.2 {
-            return Err(TelemetryError::CardinalityCapRefused);
+            return Err(TelemetryError::MalformedSignal);
         }
         let mut map = BTreeMap::new();
         for (name, value) in attributes {
@@ -234,10 +237,17 @@ impl TelemetrySignal {
     }
 }
 
-/// The bounded per-kind FIFO buffer feeding the configured collector.
+/// The bounded per-kind FIFO buffer feeding the ONE collector bound at
+/// construction. Lifetime-cardinality enforcement lives here: the
+/// buffer owns a per-kind DISTINCT-TUPLE ledger (the tracking the
+/// emit-time parameter could not honestly carry), so the collector
+/// dimension space is bounded for the buffer's lifetime — no caller
+/// self-attestation involved.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct TelemetryBuffer {
+    endpoint: Option<CollectorEndpoint>,
     buffered: BTreeMap<&'static str, Vec<TelemetrySignal>>,
+    dimensions: BTreeMap<&'static str, BTreeSet<String>>,
     dropped: u64,
     exported: u64,
 }
@@ -247,10 +257,44 @@ impl TelemetryBuffer {
         Self::default()
     }
 
-    /// Buffer one signal. A full buffer REFUSES (backpressure) — no
-    /// direct-network fallback surface exists, and the drop counter is
-    /// only advanced by an explicit refused signal (named accounting).
+    /// Bind the ONE configured collector. The endpoint is a structurally
+    /// validated type; binding at construction makes "one configured
+    /// collector" a property of the buffer rather than a per-call
+    /// parameter (the fresh-review MEDIUM: a per-call endpoint was an
+    /// in-process redirect surface).
+    pub fn with_collector(endpoint: CollectorEndpoint) -> Self {
+        Self {
+            endpoint: Some(endpoint),
+            buffered: BTreeMap::new(),
+            dimensions: BTreeMap::new(),
+            dropped: 0,
+            exported: 0,
+        }
+    }
+
+    /// The bound collector, if any.
+    pub fn collector(&self) -> Option<&CollectorEndpoint> {
+        self.endpoint.as_ref()
+    }
+
+    /// Buffer one signal. Enforced bounds, in order: the per-kind
+    /// LIFETIME distinct-tuple ledger (collector cardinality is bounded
+    /// for the buffer's lifetime), then the FIFO bound — a full buffer
+    /// REFUSES (backpressure, named drop accounting). No direct-network
+    /// fallback surface exists.
     pub fn buffer(&mut self, signal: TelemetrySignal) -> Result<(), TelemetryError> {
+        let entry = ATTRIBUTES
+            .iter()
+            .find(|(identifier, _, _)| *identifier == signal.kind.as_str())
+            .expect("every kind has a vocabulary");
+        let dimensions = self.dimensions.entry(signal.kind.as_str()).or_default();
+        for (name, value) in signal.attributes() {
+            let tuple = format!("{}={}", name, value);
+            if !dimensions.contains(&tuple) && dimensions.len() >= entry.2 {
+                return Err(TelemetryError::CardinalityCapRefused);
+            }
+            dimensions.insert(tuple);
+        }
         let lane = self.buffered.entry(signal.kind.as_str()).or_default();
         if lane.len() >= MAX_BUFFERED_PER_KIND {
             self.dropped += 1;
@@ -260,20 +304,36 @@ impl TelemetryBuffer {
         Ok(())
     }
 
+    /// The lifetime distinct-dimension count per kind.
+    pub fn dimensions_per_kind(&self, kind: SignalKind) -> usize {
+        self.dimensions
+            .get(kind.as_str())
+            .map_or(0, |set| set.len())
+    }
+
     /// The buffered count per kind.
     pub fn per_kind(&self, kind: SignalKind) -> usize {
         self.buffered.get(kind.as_str()).map_or(0, Vec::len)
     }
 
     /// Export one batch for a kind: FIFO, bounded by the requested
-    /// count. The export goes to the ONE configured endpoint (its
-    /// identity is part of the report); nothing here ever redirects.
+    /// count (a zero batch refuses — an empty DECLARED record would be
+    /// odd accounting), ONLY to the collector bound at construction. No
+    /// per-call endpoint parameter exists, so an in-process redirect is
+    /// inexpressible here.
     pub fn export(
         &mut self,
         kind: SignalKind,
-        endpoint: &CollectorEndpoint,
         batch: usize,
     ) -> Result<ExportReport, TelemetryError> {
+        if batch == 0 {
+            return Err(TelemetryError::MalformedSignal);
+        }
+        let (host, port) = self
+            .endpoint
+            .as_ref()
+            .map(|endpoint| (endpoint.host.clone(), endpoint.port))
+            .ok_or(TelemetryError::MalformedSignal)?;
         let lane = self.buffered.entry(kind.as_str()).or_default();
         if lane.is_empty() {
             return Err(TelemetryError::NothingToExport);
@@ -281,8 +341,8 @@ impl TelemetryBuffer {
         let take = batch.min(lane.len());
         let report = ExportReport {
             kind,
-            host: endpoint.host.clone(),
-            port: endpoint.port,
+            host,
+            port,
             exported_signals: take,
             remaining: lane.len() - take,
             dropped_total: self.dropped,
@@ -342,7 +402,7 @@ impl ExportReport {
     /// The honest record (INV-014).
     pub fn run_record(&self) -> String {
         format!(
-            "status: DECLARED\nexport: {} signals of kind {} to configured collector\nremaining-buffered: {}\ncounts: dropped={} exported-lifetime={}\ncoverage: configured-collector-only; no-direct-network-fallback; redaction-enforced-at-emit; bounded-cardinality\n",
+            "status: DECLARED\nexport: {} signals of kind {} to configured collector\nremaining-buffered: {}\ncounts: dropped={} exported-lifetime={}\ncoverage: configured-collector-only; no-direct-network-fallback; redaction-enforced-at-emit; lifetime-bounded-cardinality\n",
             self.exported_signals,
             self.kind.as_str(),
             self.remaining,

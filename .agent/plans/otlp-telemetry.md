@@ -13,8 +13,7 @@ INV-001/005/014. Blockers #25/#9 closed.
 
 - `src/telemetry.rs`: `CollectorEndpoint` (the one configured sink),
   `SignalKind` (Authorization/Lifecycle/Connector — the fixed
-  vocabulary), `TelemetrySignal` (kind + bounded redacted attributes
-  + a monotonic ordinal), `TelemetryBuffer` (bounded FIFO with
+  vocabulary), `TelemetrySignal` (kind + bounded redacted attributes), `TelemetryBuffer` (bounded FIFO with
   backpressure-refusal semantics) and `ExportReport`.
 - **Fixed, bounded signal vocabulary**: the three kinds + a bounded
   attribute surface with an allow-listed attribute-name set and
@@ -28,10 +27,10 @@ INV-001/005/014. Blockers #25/#9 closed.
   collector endpoint; there is no per-request destination (guest
   exporter redirect has no surface; compile-fail gate on forging the
   endpoint).
-- **Bounded cardinality**: attribute-value participating counts are
-  bounded per kind (fixed vocabulary + dimension caps); a signal
-  exceeding its dimension budget refuses rather than exploding the
-  cardinality.
+- **Bounded cardinality, layer-enforced**: the buffer owns a
+  per-kind LIFETIME distinct-tuple ledger checked at buffer time (no
+  caller attestation); the collector dimension space is bounded for
+  the buffer's lifetime.
 - **Sink failure = backpressure, never unsafe fallback**: a full
   buffer refuses (`BackpressureRefused`) — no direct-network
   fallback surface exists (per the integrations P0 row); failed
