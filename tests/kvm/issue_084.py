@@ -74,7 +74,12 @@ REPORT = ROOT / "target/kvm/issue084-report.json"
 INVOCABULARY = {f"INV-{n:03d}" for n in range(1, 16)}
 
 SELF_ITEM = 84
-PENDING_ITEMS = {85: "release gates and public documentation (open issue #85)"}
+# The PENDING mechanism records an owner that is an OPEN ISSUE with no
+# artifact yet — the row says PENDING instead of claiming coverage.
+# Work item 085 resolved with its gates-document + pin suite, so it
+# resolves through its artifacts like any other item; an open owner
+# would be added here and recorded, never hidden.
+PENDING_ITEMS = {}
 
 # No import-entrypoint model: a cited KVM item IS run directly by the
 # guest leg (the accepted just test-kvm recipe's form).
