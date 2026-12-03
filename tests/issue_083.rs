@@ -98,8 +98,16 @@ fn the_wiring_and_documentation_are_honest() {
     // hardware numbers are NOT claimed anywhere in this workspace.
     let evidence = read("docs/evidence/083.md");
     // No fabricated measurement row in ANY plausible spelling.
-    for fabrication in ["startup_ready_seconds: ", "startup_ready_seconds =", "resident_memory_kb:", "latency_p50_ms ="] {
-        assert!(!evidence.contains(fabrication), "a fabricated measurement {fabrication:?} appeared");
+    for fabrication in [
+        "startup_ready_seconds: ",
+        "startup_ready_seconds =",
+        "resident_memory_kb:",
+        "latency_p50_ms =",
+    ] {
+        assert!(
+            !evidence.contains(fabrication),
+            "a fabricated measurement {fabrication:?} appeared"
+        );
     }
     assert!(evidence.contains("UNKNOWN"));
     assert!(evidence.contains("PREREQUISITES-FAILED"));
