@@ -45,8 +45,8 @@ fn node_initiated_management_and_private_boundaries_are_rules() {
     // The guest boundaries chain the concrete modules.
     assert!(doc.contains("#068/#069)"));
     assert!(doc.contains("Guest membership in\n   any provider tailnet is structurally absent"));
-    assert!(doc.contains("no host metadata reachability"));
-    assert!(doc.contains("(#071's guest surface denies by construction)"));
+    assert!(doc.contains("REACHABILITY is a runtime rule not claimed as implemented here"));
+    assert!(doc.contains("the #071 guest surface denies by"));
 }
 
 #[test]
@@ -92,6 +92,19 @@ fn failure_recovery_fails_closed() {
     assert!(doc.contains("last-known-good"));
     assert!(doc.contains("no mutable-tag fallback (#050)"));
     assert!(!doc.contains("fallback to the internet"));
+    // Negative tripwires (the fresh-review LOW-4: the standing-text
+    // pins cannot catch a POLICY REVERSAL BY ADDITION — these deny
+    // the evasion phrasings).
+    for tripwire in [
+        "unless the customer opts in",
+        "opt-in public",
+        "can be made public",
+        "enabled by default",
+        "public SSH is fine",
+        "management endpoint is public",
+    ] {
+        assert!(!doc.contains(tripwire), "tripwire {tripwire:?} present");
+    }
     // The summary line holds the fail-closed rule.
     assert!(doc.contains("no outage ever\nwidens authority"));
 }
@@ -99,6 +112,30 @@ fn failure_recovery_fails_closed() {
 // ---------------------------------------------------------------------------
 // INV-014 classification and the UNSUPPORTED list.
 // ---------------------------------------------------------------------------
+
+#[test]
+fn the_citation_key_is_declared() {
+    let doc = doc();
+    // The fresh-review MEDIUM-2: post-062 citations are zero-padded
+    // work items, and the divergence is declared.
+    assert!(doc.contains("CITATION KEY: `#0NN` names the"));
+    assert!(doc.contains(
+        "diverge at work item 063 and
+later"
+    ));
+    assert!(!doc.contains("(#66 Terraform)") && !doc.contains("(#57, #67's"));
+}
+
+#[test]
+fn the_outage_row_is_classified_as_a_bootstrap_gap() {
+    let doc = doc();
+    // The fresh-review MEDIUM-1: the last-known-good cell is DECLARED
+    // (bootstrap gap), never presented as an implemented guarantee.
+    assert!(doc.contains("DECLARED (bootstrap gap): no runtime continuity is implemented"));
+    assert!(doc.contains("it never claims the workload runs (INV-014)"));
+    // The summary splits the two postures.
+    assert!(doc.contains("RUNTIME-TABLE concern (DECLARED, bootstrap gap)"));
+}
 
 #[test]
 fn the_classification_is_honest() {
@@ -113,6 +150,9 @@ fn the_classification_is_honest() {
         "A route widening after the configured approval",
         "Control-plane access to customer IAM principals",
     ] {
-        assert!(doc.contains(unsupported), "UNSUPPORTED {unsupported:?} missing");
+        assert!(
+            doc.contains(unsupported),
+            "UNSUPPORTED {unsupported:?} missing"
+        );
     }
 }
