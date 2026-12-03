@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.controller.controllerIdentity }}
+  namespace: {{ .Values.controller.scopeNamespace }}
+  labels:
+    app.kubernetes.io/name: sovereign-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sovereign-operator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sovereign-operator
+    spec:
+      serviceAccountName: {{ .Values.controller.serviceAccount.name }}
+      automountServiceAccountToken: true
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      # No node filesystem volume and no host-secret mount: none is
+      # rendered (pinned by the chart test suite).
+      containers:
+        - name: operator
+          # DIGEST-PINNED (the mutable-tag refusal is downstream of
+          # 050/054): the image reference carries the digest, never a
+          # mutable tag.
+          image: "{{ .Values.controller.image.repository }}@{{ .Values.controller.image.digest }}"
+          imagePullPolicy: {{ .Values.controller.image.pullPolicy }}
+          securityContext:
+{{ toYaml .Values.securityContext | indent 12 }}
+          resources:
+{{ toYaml .Values.controller.resources | indent 12 }}
+          command:
+            - /sovereign-operator
+            - --scope-namespace={{ .Values.controller.scopeNamespace }}
+            - --controller-identity={{ .Values.controller.controllerIdentity }}
+            - --listen=:{{ .Values.controller.management.bindPort }}

@@ -1,0 +1,38 @@
+# The namespaced least-privilege Role: EXACTLY the verbs the #72
+# reconciler needs on the SovereignDeployment CR and its own status.
+# The superuser role is NEVER rendered - see values.yaml's
+# rbac.clusterWide disclosure.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.controller.serviceAccount.name }}
+  namespace: {{ .Values.controller.scopeNamespace }}
+---
+kind: Role
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: sovereign-operator-scoped
+  namespace: {{ .Values.controller.scopeNamespace }}
+rules:
+  - apiGroups: ["sovereign.example"]
+    resources: ["sovereigndeployments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["sovereign.example"]
+    resources: ["sovereigndeployments/status"]
+    verbs: ["get", "update"]
+---
+kind: RoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: sovereign-operator-scoped
+  namespace: {{ .Values.controller.scopeNamespace }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.controller.serviceAccount.name }}
+    namespace: {{ .Values.controller.scopeNamespace }}
+roleRef:
+  # ALWAYS the namespaced Role: no superuser RoleRef can be produced
+  # by any values combination.
+  kind: Role
+  name: sovereign-operator-scoped
+  apiGroup: rbac.authorization.k8s.io/v1
