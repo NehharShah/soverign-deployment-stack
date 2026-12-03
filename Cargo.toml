@@ -32,6 +32,12 @@ serde_json = "1.0"
 # routine update.
 httparse = "=1.10.1"
 
+[dev-dependencies]
+# Workspace member, exercised as DATA by the work item 077 fuzz smoke
+# (a path dependency inside the workspace: no new external crate, no
+# lockfile change beyond the workspace member link).
+sovereign-protocol = { version = "=0.0.1", path = "crates/protocol" }
+
 [lints.rust]
 unsafe_code = "forbid"
 
