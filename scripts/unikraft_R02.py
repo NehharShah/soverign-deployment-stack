@@ -74,8 +74,8 @@ def profile_candidate(facts, declared_vsock=True):
         .capitalize()
         + " until a built+executed app round measures it",
         "transport": (
-            UNIKRAFT_FACTS["network_transport"].split("virtio-")[0].strip().capitalize()
-            + "-vsock driver candidate (maturity UNKNOWN-UPTO-DEVICE-ROUND) "
+            "published transport: virtio-net; the vsock driver candidate's "
+            "maturity is UNKNOWN-UPTO-DEVICE-ROUND for this boundary"
             if declared_vsock
             else "virtio-net only — would change the transport boundary (a core surprise)"
         ),
