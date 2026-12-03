@@ -44,5 +44,6 @@ pub mod secrets;
 pub mod spiffe;
 pub(crate) mod strictjson;
 pub mod tailscale;
+pub mod telemetry;
 pub mod vault;
 pub mod vpcroute;
