@@ -35,7 +35,14 @@ fn every_component_has_a_self_hosted_substitute() {
         assert!(doc.contains(component), "component {component:?} missing");
     }
     // The enforcing surfaces are named per row.
-    for surface in ["src/deploy.rs", "src/oci.rs", "src/oidc.rs", "src/spiffe.rs", "src/vault.rs", "src/telemetry.rs"] {
+    for surface in [
+        "src/deploy.rs",
+        "src/oci.rs",
+        "src/oidc.rs",
+        "src/spiffe.rs",
+        "src/vault.rs",
+        "src/telemetry.rs",
+    ] {
         assert!(doc.contains(surface), "surface {surface:?} missing");
     }
     // INV-015: substitutes are demonstrated, not named.
@@ -52,12 +59,21 @@ fn connectivity_is_optional_and_no_vendor_is_mandatory() {
     assert!(doc.contains("## Connectivity is OPTIONAL by construction"));
     // The #063 seed vocabulary carries no provider name.
     assert!(doc.contains("the #063 seed vocabulary carries no provider name"));
-    // A deployment with NO provider routes still admits, launches,
-    // reports.
-    assert!(doc.contains("A deployment with NO provider routes still admits, launches, and reports"));
+    // A deployment with NO provider routes still ADMITS (declared at
+    // the policy level; the bootstrap implements no runtime).
+    assert!(
+        doc.contains(
+            "A deployment with NO provider routes still ADMITS (#058), keeps the launch gate provider-agnostic (#054 binding)"
+        )
+    );
+    assert!(
+        doc.contains(
+            "the bootstrap implements no runtime (nothing launches or isolates a workload here, INV-014)"
+        )
+    );
     // Tailscale UNREQUIRED, pinned in the doc language.
     assert!(doc.contains("- Tailscale specifically: UNREQUIRED."));
-    assert!(doc.contains("mandatory connectivity vendor` absent from core claims"));
+    assert!(doc.contains("pins this DECLARED claim in THIS DOCUMENT"));
     // And the core never names one.
     assert!(!doc.contains("the core requires Tailscale"));
 }
@@ -72,11 +88,20 @@ fn the_air_gap_discipline_is_explicit() {
     let doc = doc();
     assert!(doc.contains("## Air-gapped discipline"));
     assert!(doc.contains("EXPLICIT import step"));
-    for gate in ["digest, signature,", "#050/#052/#053 gates run at import time"] {
+    // The composition is DECLARED (the fresh-review MEDIUM-3: each
+    // gate enforced at its own acceptance; no import wiring
+    // implemented here).
+    for gate in [
+        "MUST run the",
+        "#050/#051/#052/#053 gates (digest, signature, SBOM, provenance)",
+        "no import wiring is implemented",
+    ] {
         assert!(doc.contains(gate), "import bound {gate:?} missing");
     }
     assert!(doc.contains("**Root rotation**: verify roots rotate through an approved,\n  digest-bound change; stale roots deny (#052 freshness)"));
-    assert!(doc.contains("**Expiry**: exported tokens/credentials expire; expired material\n  denies"));
+    assert!(
+        doc.contains("**Expiry**: exported tokens/credentials expire; expired material\n  denies")
+    );
     assert!(doc.contains("**Updates**: update bundles are signed by the customer's own\n  keyholders (#061 approval), never auto-pulled"));
     // The bypass refusal.
     assert!(doc.contains("A TLS or signature bypass is NEVER an air-gap mechanism"));
@@ -102,10 +127,17 @@ fn external_endpoints_disabled_still_works_and_outages_fail_closed() {
         "An air-gap mechanism that bypasses TLS/signature verification",
         "Offline roots or tokens without expiry",
     ] {
-        assert!(doc.contains(unsupported), "UNSUPPORTED {unsupported:?} missing");
+        assert!(
+            doc.contains(unsupported),
+            "UNSUPPORTED {unsupported:?} missing"
+        );
     }
     // Negative tripwires for the evasions.
-    for tripwire in ["requires Tailscale", "Sovereign SaaS required", "auto-pulled from Sovereign domains"] {
+    for tripwire in [
+        "requires Tailscale",
+        "Sovereign SaaS required",
+        "auto-pulled from Sovereign domains",
+    ] {
         assert!(!doc.contains(tripwire), "tripwire {tripwire:?} present");
     }
 }

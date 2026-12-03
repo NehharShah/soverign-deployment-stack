@@ -22,7 +22,7 @@ later.
 | Artifact verification | cosign/SLSA verifiers against the customer's own trust roots | src/cosign.rs (#052), src/provenance.rs (#053) |
 | Identity (operators) | The customer's IdP per #070 (Okta/Entra/generic OIDC) | src/oidc.rs |
 | Identity (workloads) | The customer's SPIFFE/SPIRE trust domain per #064 | src/spiffe.rs |
-| Secrets | The customer's Vault per #028/#029 | src/vault.rs, src/secrets.rs |
+| Secrets | The customer's Vault per #028/#029 (the policy boundary is the broker; the live Vault is the customer's adapter — DECLARED, no fixture-to-Vault wiring is implemented) | src/vault.rs, src/secrets.rs |
 | Telemetry | The customer's OTLP collector per #065 | src/telemetry.rs |
 | Connectivity | #068 (Tailscale-class) OR #069 (native-VPC) OR neither — nodes dial out to their own network | src/tailscale.rs, src/vpcroute.rs |
 | IaC | The customer's Terraform per #066 (optional; plan-only) | src/terraform.rs |
@@ -33,17 +33,21 @@ shape under any collector), not by interface names.
 
 ## Connectivity is OPTIONAL by construction
 
-- No core module requires a connectivity vendor: the #063 seed vocabulary carries no provider name, and both concrete adapters derive from it. A deployment with NO provider routes still admits, launches, and reports (#058/#070 lifecycle) — connectivity is only what the customer's own network already offers.
-- Tailscale specifically: UNREQUIRED. Entra/Okta IdPs, S3, Vault, and the OTLP sink all operate without it; the #075 acceptance test pins `mandatory connectivity vendor` absent from core claims.
+- No core module requires a connectivity vendor: the #063 seed vocabulary carries no provider name, and both concrete adapters derive from it. A deployment with NO provider routes still ADMITS (#058), keeps the launch gate provider-agnostic (#054 binding), and emits telemetry against a customer collector (#065) — DECLARED at the policy level; the bootstrap implements no runtime (nothing launches or isolates a workload here, INV-014).
+- Tailscale specifically: UNREQUIRED. Entra/Okta IdPs, S3, Vault, and the OTLP sink all operate without it; the #075 acceptance test pins this DECLARED claim in THIS DOCUMENT (the phrase `mandatory connectivity vendor` refuses in its text; the core's never-names-a-provider property is separately pinned by #063's own suite).
 - The BYOC mode (#074) composes: self-hosted + customer VPC = the fully-customer-owned stack.
 
 ## Air-gapped discipline
 
 Run with Sovereign-operated domains unavailable AND without
 import/export links: every outside artifact enters through an
-EXPLICIT import step with its OWN verification (digest, signature,
-SBOM, provenance — the #050/#052/#053 gates run at import time, from
-customer-held media), and:
+EXPLICIT import step whose OWN verification MUST run the
+#050/#051/#052/#053 gates (digest, signature, SBOM, provenance) from
+customer-held media — a DECLARED composition of the four gates,
+each enforced at its own acceptance level (the cosign layer is the
+trust-policy evaluator; the cryptographic checks stay with cosign
+verify in the import tooling), and no import wiring is implemented
+in this repository (DECLARED, bootstrap gap):
 
 - **Root rotation**: verify roots rotate through an approved,
   digest-bound change; stale roots deny (#052 freshness).
