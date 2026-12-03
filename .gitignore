@@ -1,6 +1,7 @@
 /target/
 tests/kvm/vsock-guest/target/
 tests/research/cedar-eval/target/
+tests/research/verus_h01/target/
 /.local/
 __pycache__/
 *.pyc
