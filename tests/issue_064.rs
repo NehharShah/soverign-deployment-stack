@@ -148,6 +148,49 @@ fn guest_selector_spoof_and_cross_workload_access_deny() {
 }
 
 #[test]
+fn prefix_nested_domains_cannot_verify_as_each_other() {
+    // The fresh-review HIGH: two federated domains can be prefix-nested
+    // ("corp" and "corp.example"); a bare prefix check verified a
+    // "corp.example" SVID as domain "corp" when "corp"'s root was
+    // presented. The path-separator requirement closes it.
+    let registry = registry();
+    let mut federation = Federation::new();
+    federation
+        .approve(TrustDomain::new("corp.example").expect("d1"), b"root-ex-1")
+        .expect("federated ex");
+    federation
+        .approve(TrustDomain::new("corp").expect("d2"), b"root-corp-1")
+        .expect("federated corp");
+    let mapper = SvidMapper::open(
+        &registry,
+        facts_a(),
+        TrustDomain::new("corp.example").expect("domain"),
+        300,
+    )
+    .expect("mapper");
+    let svid = mapper
+        .map(facts_a(), &federation, 10)
+        .expect("mapped under corp.example");
+    // The "corp.example" SVID is NOT a "corp" identity even with
+    // "corp"'s own approved root.
+    assert_eq!(
+        svid.verify_federation(
+            &TrustDomain::new("corp").expect("domain"),
+            &federation,
+            b"root-corp-1",
+        ),
+        Err(SpiffeError::TrustDomainDenied)
+    );
+    // The correct domain/root still verifies.
+    svid.verify_federation(
+        &TrustDomain::new("corp.example").expect("domain"),
+        &federation,
+        b"root-ex-1",
+    )
+    .expect("correct verification");
+}
+
+#[test]
 fn wrong_trust_domain_and_bundle_deny() {
     let registry = registry();
     // An ufederated domain accepts no mapper output path.

@@ -77,21 +77,25 @@ impl std::fmt::Display for SpiffeError {
                 "the identity passed its bound validity; re-mapping from live host facts is required"
             ),
             Self::MalformedIdentity => write!(f, "the identity surface carries unusable content"),
-            Self::HostFactsDenied => {
-                write!(f, "the host facts no longer authorize any instance")
-            }
+            Self::HostFactsDenied => write!(
+                f,
+                "the host facts do not authorize any ACTIVE instance (unknown, superseded or revoked - the precise registry class is recorded at the authorization layer)"
+            ),
         }
     }
 }
 
 impl std::error::Error for SpiffeError {}
 
+/// Identity text: lowercase alphanumerics plus '-' and '.' (the SPIFFE
+/// trust-domain charset - case variants would otherwise be registrable
+/// as distinct domains), no leading separators.
 fn digital_identity_text(value: &str, max: usize) -> bool {
     !value.is_empty()
         && value.len() <= max
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.')
+        && value.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'.'
+        })
         && !value.starts_with('-')
         && !value.starts_with('.')
 }
@@ -116,10 +120,7 @@ impl TrustDomain {
     /// Validate a trust domain: the SPIFFE format (reverse-DNS-ish,
     /// lowercase, no scheme, no wildcards).
     pub fn new(name: &str) -> Result<Self, SpiffeError> {
-        if !digital_identity_text(name, MAX_TRUST_DOMAIN_BYTES)
-            || name.contains('*')
-            || name.contains(SPIFFE_SCHEME.trim_end_matches("//"))
-        {
+        if !digital_identity_text(name, MAX_TRUST_DOMAIN_BYTES) || name.contains('*') {
             return Err(SpiffeError::MalformedIdentity);
         }
         Ok(Self {
@@ -229,9 +230,14 @@ impl HostSvid {
         federation: &Federation,
         presented_root: &[u8],
     ) -> Result<(), SpiffeError> {
+        // The domain check requires the PATH SEPARATOR, not a bare
+        // prefix: two federated domains can be prefix-nested ("corp"
+        // and "corp.example"), and a bare starts_with would verify a
+        // "corp.example" SVID as domain "corp" when the caller
+        // presents "corp"'s approved root (the fresh-review HIGH).
         if !self
             .spiffe_id
-            .starts_with(&format!("{SPIFFE_SCHEME}{}", domain.name()))
+            .starts_with(&format!("{SPIFFE_SCHEME}{}/", domain.name()))
         {
             return Err(SpiffeError::TrustDomainDenied);
         }
@@ -310,6 +316,11 @@ impl<'r> SvidMapper<'r> {
         if federation.bundle_root(&self.domain).is_none() {
             return Err(SpiffeError::TrustDomainDenied);
         }
+        // Live re-authorization at every mapping (defense in depth:
+        // under the current ownership model a mapper holds an immutable
+        // registry borrow, so a mutation under it is a compile error -
+        // this gate is what keeps the guarantee when shared ownership
+        // is wired).
         let record = self
             .registry
             .authorize(self.facts)

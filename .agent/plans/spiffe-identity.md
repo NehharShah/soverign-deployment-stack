@@ -19,7 +19,7 @@ deny. INV-001/003/005/010/012/013/014. Blockers #23/#25 closed.
   id, generation, principal, policy digest) — there is no guest
   input at all, and a self-asserted selector has no path
   (structurally, the mapper takes HostFacts+\registry).
-- **Scoped SVID**: the SPIFFE ID path is the record's principal and
+- **Scoped SVID**: the SPIFFE ID path is the record's numeric
   instance id; claims carry the policy digest, so identity does NOT
   grant policy (INV-012/013 — explainable and non-inflating).
 - **Workload API scoped**: a request for another workload's SVID
