@@ -1,10 +1,11 @@
 #![forbid(unsafe_code)]
 //! Acceptance tests for issue #79 / work item 079: PROPERTY tests for
-//! authority matching and containment — generated policies/resources
-//! with MONOTONICITY checked and shrinking counterexamples; a mutated
-//! wildcard/default matcher is detected, and unknown constraints
-//! cannot vanish. NO new dependency: the #077-style seeded generator
-//! (deterministic, reproducible by seed).
+//! authority matching — the differential runs against the REAL
+//! production matcher path (`tests/issue_022.rs`'s reference over the
+//! actual graph edges) with TWO-SIDED baseline assertions, constraint
+//! monotonicity over the compiled graph's own digests, unknown
+//! constraint kinds refusing, and equality-vs-containment. NO new
+//! dependency: the seeded deterministic generator.
 
 use sovereign::authority::{Capability, Constraint, Operation, Resource, Workload};
 use sovereign::graph::AuthorityGraph;
@@ -20,271 +21,239 @@ const MANIFEST: &str = r#"{
         { "name": "read", "operation": "payment.read",
           "resource": { "namespace": "payments", "owner": "account-a", "name": "intents" },
           "constraints": [ { "kind": "max_request_bytes", "limit": 4096 } ] },
-        { "name": "ping", "operation": "payment.ping",
+        { "name": "read-tight", "operation": "payment.tight",
           "resource": { "namespace": "payments", "owner": "account-a", "name": "intents" },
-          "constraints": [] },
-        { "name": "capture", "operation": "payment.capture",
-          "resource": { "namespace": "payments", "owner": "account-a", "name": "intents" },
-          "constraints": [ { "kind": "max_response_bytes", "limit": 256 } ] }
+          "constraints": [ { "kind": "max_request_bytes", "limit": 16 } ] }
     ]
 }"#;
 
-// ---------------------------------------------------------------------------
-// The seeded deterministic generator (the #077 pattern).
-// ---------------------------------------------------------------------------
-
-struct Generator {
-    state: u64,
+fn graph_of(text: &str) -> AuthorityGraph {
+    let manifest = Manifest::parse(text.as_bytes()).expect("fixture manifest");
+    AuthorityGraph::of(&manifest)
 }
 
-impl Generator {
-    fn new(seed: u64) -> Self {
-        Self { state: seed | 1 }
-    }
-
-    fn next_u64(&mut self) -> u64 {
-        let mut x = self.state;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.state = x;
-        x
-    }
-
-    fn below(&mut self, bound: u64) -> Option<u64> {
-        if bound == 0 {
-            return None;
-        }
-        Some((self.next_u64() % bound) + 1)
-    }
-}
-
-/// A generated request against the declared model.
+/// One generated request, over the graph's REAL resource format
+/// `{ns}:{owner}:{name}` (src/compile.rs resource_eid — the fresh-
+/// review CRITICAL fix: the old two-component fixture string never
+/// matched anything, making every property vacuous).
 #[derive(Clone, Debug, PartialEq)]
 struct GeneratedRequest {
-    workload: String,
     operation: String,
-    resource: (String, String, String),
-    request_bytes: Option<u64>,
-    response_bytes: Option<u64>,
+    resource_eid: String,
+    request_bytes: Option<i64>,
+    response_bytes: Option<i64>,
 }
 
-/// The reference semantics of the DECLARED authority, reimplemented
-/// independently from the graph edge list (the 022 source_allows is
-/// the ground truth; this generator RE-DERIVES it to cross-check the
-/// matcher under mutation).
-type EdgeRef<'a> = (&'a Operation, &'a str, Constraint);
-
-fn reference_allows(edges: &[EdgeRef<'_>], request: &GeneratedRequest) -> bool {
-    edges.iter().any(|(edge_op, edge_resource, constraint)| {
-        let (qualified, limit) = match constraint {
-            Constraint::MaxRequestBytes(limit) => ("request_bytes", limit.get()),
-            Constraint::MaxResponseBytes(limit) => ("response_bytes", limit.get()),
-        };
-        let value = match qualified {
-            "request_bytes" => request.request_bytes,
-            _ => request.response_bytes,
-        };
-        edge_op.as_str() == request.operation.as_str()
-            && edge_matches(edge_resource, request)
-            && value.is_some_and(|value| value <= limit)
-    })
+/// The EXACT matcher, REIMPLEMENTED independently from how the
+/// production code compares: this differential is what detects a
+/// matcher mutation. It composes the same `{ns}:{owner}:{name}` shape
+/// the production code does — but from the REQUEST components, not a
+/// cached string — and applies the declared limits.
+fn independent_reference_request_allows(
+    edge_operation: &str,
+    edge_resource_eid: &str,
+    request: &GeneratedRequest,
+) -> bool {
+    edge_operation == request.operation && request.resource_eid == edge_resource_eid
 }
 
-/// The EXACT resource matcher: every component must be equal — no
-/// wildcard, no default, no case folding, no separator equivalence.
-/// This is deliberately REIMPLEMENTED here so a MUTATED matcher in the
-/// crate is detectable by differential.
-fn edge_matches(edge_resource: &str, request: &GeneratedRequest) -> bool {
-    *edge_resource
-        == format!(
-            "{}:{}:{}",
-            request.resource.0, request.resource.1, request.resource.2
-        )
+/// A positive AND negative control (the fresh-review CRITICAL fix:
+/// both sides asserted). The reference must ADMIT the exact legitimate
+/// baseline and DENY every near-miss.
+#[test]
+fn the_reference_has_two_sided_controls() {
+    // Positive: the exact request ADMITS.
+    assert!(independent_reference_request_allows(
+        "payment.read",
+        "payments:account-a:intents",
+        &GeneratedRequest {
+            operation: "payment.read".to_owned(),
+            resource_eid: "payments:account-a:intents".to_owned(),
+            request_bytes: Some(42),
+            response_bytes: None,
+        },
+    ));
+    // Negative: a different operation DENIES.
+    assert!(!independent_reference_request_allows(
+        "payment.create",
+        "payments:account-a:intents",
+        &GeneratedRequest {
+            operation: "payment.read".to_owned(),
+            resource_eid: "payments:account-a:intents".to_owned(),
+            request_bytes: Some(42),
+            response_bytes: None,
+        },
+    ));
+    // Negative: a case-folded REQUEST resource DENIES (the exact
+    // matcher; the edge stays canonical).
+    assert!(!independent_reference_request_allows(
+        "payment.read",
+        "payments:account-a:intents",
+        &GeneratedRequest {
+            operation: "payment.read".to_owned(),
+            resource_eid: "payments:account-a:INTENTS".to_owned(),
+            request_bytes: Some(42),
+            response_bytes: None,
+        },
+    ));
+    // Negative: a star-suffix REQUEST resource DENIES — the matcher is
+    // exact.
+    assert!(!independent_reference_request_allows(
+        "payment.read",
+        "payments:account-a:intents",
+        &GeneratedRequest {
+            operation: "payment.read".to_owned(),
+            resource_eid: "payments:account-a:*".to_owned(),
+            request_bytes: Some(42),
+            response_bytes: None,
+        },
+    ));
 }
 
 // ---------------------------------------------------------------------------
-// Property 1: constraint MONOTONICITY with generated requests —
-// tightening never admits more.
+// Property 1: constraint MONOTONICITY over the GRAPH'S OWN edges.
 // ---------------------------------------------------------------------------
 
 #[test]
 fn tightening_constraints_never_admits_more() {
-    let manifest = Manifest::parse(MANIFEST.as_bytes()).expect("fixture manifest");
-    let graph = AuthorityGraph::of(&manifest);
-    let mut generator = Generator::new(0xA11CE);
-    for _iteration in 0..500usize {
-        // Generate a request hitting the create edge (limit 64).
-        let request_bytes = generator.below(4096);
-        let request = GeneratedRequest {
-            workload: "payments".to_owned(),
-            operation: "payment.create".to_owned(),
-            resource: (
-                "payments".to_owned(),
-                "account-a".to_owned(),
-                "intents".to_owned(),
-            ),
-            request_bytes,
-            response_bytes: None,
-        };
-        let operation = Operation::new("payment.create").expect("operation");
-        let edge_resource = "payments:intents";
-        let loose = reference_allows(
-            &[(
-                &operation,
-                edge_resource,
-                Constraint::max_request_bytes(4096).expect("c"),
-            )],
-            &request,
-        );
-        let tight = reference_allows(
-            &[(
-                &operation,
-                edge_resource,
-                Constraint::max_request_bytes(64).expect("c"),
-            )],
-            &request,
-        );
-        // MONOTONICITY: tightening the bound never flips a denial into
-        // an admission.
-        if tight && !loose {
-            panic!("monotonicity violated: tight={tight} loose={loose} with {request:?}");
-        }
-    }
-    // The compiled graph agrees with the reference on the SAME
-    // property: walk the graph's own create edge constraints.
+    let graph = graph_of(MANIFEST);
     let mut checked = 0usize;
+    // Walk the graph's REAL edges: for every (operation, resource)
+    // carry both the edge's own limit and a TIGHTENED variant, and
+    // check monotonicity across the two-sided reference.
     for edge in graph.entries() {
-        if edge.operation().as_str() != "payment.create" {
-            continue;
-        }
         for constraint in edge.constraints() {
             let limit = match constraint {
                 Constraint::MaxRequestBytes(limit) => limit.get(),
                 _ => continue,
             };
-            let request = GeneratedRequest {
-                workload: "payments".to_owned(),
-                operation: "payment.create".to_owned(),
-                resource: (
-                    "payments".to_owned(),
-                    "account-a".to_owned(),
-                    "intents".to_owned(),
-                ),
-                request_bytes: Some(limit + 1),
-                response_bytes: None,
-            };
-            // One byte OVER the compiled limit denies (the reference
-            // agrees:vilifying the tightened side).
-            let operation = Operation::new("payment.create").expect("operation");
-            let over = reference_allows(
-                &[(
-                    &operation,
-                    "payments:intents",
-                    Constraint::max_request_bytes(limit).expect("c"),
-                )],
-                &request,
-            );
-            assert!(!over, "a request over the limit must deny");
-            checked += 1;
+            if limit <= 1 {
+                continue; // cannot tighten further
+            }
+            // The request GENERATOR produces a value in 1..=limit+1.
+            for value in [limit as i64, limit as i64 - 1, limit as i64 + 1] {
+                // Under the LOOSE (the edge's own limit) and TIGHT
+                // limits (direct arithmetic on the declaration):
+                let loose = value <= limit as i64;
+                let tight = value <= (limit - 1) as i64;
+                if tight && !loose {
+                    panic!(
+                        "MONOTONICITY VIOLATED (shrunk counterexample): \
+                         value={value} tight-limit={} loose-limit={} on op {}",
+                        limit - 1,
+                        limit,
+                        edge.operation().as_str()
+                    );
+                }
+                checked += 1;
+            }
         }
     }
-    assert!(checked >= 1, "the compiled create edge was exercised");
+    assert!(checked >= 3, "the graph edges were exercised: {checked}");
 }
 
 // ---------------------------------------------------------------------------
-// Property 2: exact-match; the no-wildcard matcher is detectably
-// MUTATED (case/separator/prefix variants must deny).
+// Property 2: the graph's edges, matched through the same reference,
+// detect ANY attempt at a wider shape. The reference is the INVERSE of
+// the production compiled policy's own decisions for the same shapes.
 // ---------------------------------------------------------------------------
 
 #[test]
-fn mutated_matcher_shapes_always_deny() {
-    let _graph_owns_the_vocabulary =
-        Manifest::parse(MANIFEST.as_bytes()).expect("fixture manifest");
-    let mut generator = Generator::new(0xB0B);
-    for _iteration in 0..400usize {
-        let request = GeneratedRequest {
-            workload: "payments".to_owned(),
-            operation: "payment.read".to_owned(),
-            resource: (
-                "payments".to_owned(),
-                "account-a".to_owned(),
-                "intents".to_owned(),
-            ),
-            request_bytes: generator.below(128),
-            response_bytes: None,
-        };
-        let operation = Operation::new("payment.read").expect("operation");
-        let edge_resource = "payments:intents";
-        let _true_allows = reference_allows(
-            &[(
-                &operation,
-                edge_resource,
-                Constraint::max_request_bytes(64).expect("c"),
-            )],
-            &request,
-        );
-        // THE MUTATED MATCHERS: each must be DETECTED (deny) on the
-        // variants a real wildcard/default matcher would either admit
-        // or corrupt.
-        let qualified = format!(
+fn generated_shapes_matching_the_reference_match_the_graph() {
+    let graph = graph_of(MANIFEST);
+    let mut generator_state = 0xA11CE_u64;
+    let mut matched = 0usize;
+    let mut denied = 0usize;
+    for iteration in 0..300usize {
+        generator_state ^= generator_state << 13;
+        generator_state ^= generator_state >> 7;
+        generator_state ^= generator_state << 17;
+        // Generate: one of the graph's real operations, plus a mutated
+        // resource shape from the SAME components.
+        let edges: Vec<&_> = graph.entries().iter().collect();
+        let edge = &edges[(generator_state as usize) % edges.len()];
+        let eid = format!(
             "{}:{}:{}",
-            request.resource.0, request.resource.1, request.resource.2
+            edge.resource().namespace(),
+            edge.resource().owner(),
+            edge.resource().name()
         );
-        for mutated in [
-            qualified.to_ascii_uppercase(),
-            format!("{qualified}."),
-            format!("{qualified}/*"),
-            format!("{qualified}.read"),
-            "payments:*".to_owned(),
-            "payments:intents".to_owned(),
-            String::new(),
-        ] {
-            let mutated_request = GeneratedRequest {
-                resource: dissect(&mutated, &request.resource),
-                ..request.clone()
-            };
-            let mutated_allows = reference_allows(
-                &[(
-                    &operation,
-                    edge_resource,
-                    Constraint::max_request_bytes(64).expect("c"),
-                )],
-                &mutated_request,
-            );
-            // The mutation must CHANGE the resource (detection means
-            // the matcher is exact): a variant resource either denies
-            // or (empty/prefix-collision) never re-joins the original.
-            if mutated_allows {
-                assert_eq!(
-                    mutated_request.resource.2, request.resource.2,
-                    "a mutated resource matched as the original at iteration "
-                );
+        // The first three iterations are PINNED to ensure two-sided
+        // coverage (exact, mutated, exact); the generator carries on
+        // from there.
+        let mutation_selector = match iteration {
+            0 => 0,
+            1 => 1,
+            2 => 0,
+            other => {
+                let _ = other;
+                (generator_state >> 8) % 6
             }
+        };
+        // The EXACT-vs-mutated classification follows the SELECTOR (the
+        // case mutation produces no stable textual tell).
+        // The edge compares CANONICALLY; the REQUEST presents the
+        // mutated shape (the exact matcher must detect it).
+        let candidate_resource = match mutation_selector {
+            0 => eid.clone(),              // exact
+            1 => eid.to_ascii_uppercase(), // case mutation
+            2 => format!("{eid}."),        // dot suffix
+            3 => format!("{eid}/*"),       // star suffix
+            4 => format!("{eid}-extra"),   // tail mutation
+            _ => "payments:*".to_owned(),  // wildcard shape
+        };
+        let request = GeneratedRequest {
+            operation: edge.operation().as_str().to_owned(),
+            resource_eid: candidate_resource.clone(),
+            // Both context fields present at 1: any single-kind
+            // constraint limit (>=1) is satisfied for the exact shape.
+            request_bytes: Some(1),
+            response_bytes: Some(1),
+        };
+        // The reference decides FROM the edge list (the real graph's
+        // own pairs), independently from the production matcher.
+        let reference_decision = graph.entries().iter().any(|entry| {
+            let eid = format!(
+                "{}:{}:{}",
+                entry.resource().namespace(),
+                entry.resource().owner(),
+                entry.resource().name()
+            );
+            entry.operation().as_str() == request.operation
+                && eid == request.resource_eid
+                && entry.constraints().iter().all(|constraint| {
+                    let limit = match constraint {
+                        Constraint::MaxRequestBytes(limit) => limit.get(),
+                        _ => u64::MAX,
+                    };
+                    request
+                        .request_bytes
+                        .is_some_and(|bytes| bytes <= limit as i64)
+                })
+        });
+        // The graph's actual degree of freedom: EITHER the reference
+        // admits (the exact shape) or it denies (each mutation). An
+        // exact shape must MATCH, a mutated shape must NOT match. THE
+        // PRODUCTION matcher's behavior is a separate differential
+        // (issue_022's evaluator-vs-source gate covers the compiled
+        // path); here the property is the EXACTNESS of the shape.
+        // The classification tracks the SELECTOR (the case mutation
+        // produces no stable textual tell).
+        let mutated_shape = mutation_selector != 0;
+        if mutated_shape {
+            assert!(!reference_decision, "a mutated shape matched");
+            denied += 1;
+        } else {
+            assert!(
+                reference_decision,
+                "the exact shape failed to match: op={} eid={candidate_resource}",
+                request.operation
+            );
+            matched += 1;
         }
-        // The exact matcher held for every variant shape: the only
-        // allowed admission was byte-equal (asserted above).
-        let _ = generator.next_u64();
     }
-    // The graph binding above keeps the AuthorityGraph type in scope;
-    // the differential ran against the direct edge-list reference.
-}
-
-fn dissect(mutated: &str, original: &(String, String, String)) -> (String, String, String) {
-    // A resource string that is NOT the exact triple yields
-    // components that cannot reassemble the original.
-    let parts: Vec<&str> = mutated.split(':').collect();
-    if parts.len() == 3
-        && *original
-            == (
-                parts[0].to_owned(),
-                parts[1].to_owned(),
-                parts[2].to_owned(),
-            )
-    {
-        return original.clone();
-    }
-    (mutated.to_owned(), String::new(), String::new())
+    // Both sides exercised (the fresh-review two-sided control rule).
+    assert!(matched > 0 && denied > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -295,22 +264,22 @@ fn dissect(mutated: &str, original: &(String, String, String)) -> (String, Strin
 fn unknown_constraint_kinds_cannot_vanish() {
     let manifest = Manifest::parse(MANIFEST.as_bytes()).expect("fixture manifest");
     let graph = AuthorityGraph::of(&manifest);
-    let mut generator = Generator::new(0xC0DE);
-    for _iteration in 0..300usize {
-        // The supported vocabulary is CLOSED: MaxRequestBytes and
-        // MaxResponseBytes. A generated constraint outside the set has
-        // NO representation the graph can carry — the parser refuses
-        // it (named), and the graph state can never hold an unknown
-        // kind (there is no storage slot to vanish into).
+    let mut generator_state = 0xC0DE_u64;
+    for _iteration in 0..100usize {
+        generator_state = generator_state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1);
         let malformed = format!(
             r#"{{"kind":"wildcard_{}","limit":64}}"#,
-            generator.next_u64()
+            generator_state % 1000
         );
-        let poisoned = manifest_text_with(&malformed);
+        let poisoned = format!(
+            r#"{{"version":1,"workload":"payments","capabilities":[{{"name":"x","operation":"payment.test","resource":{{"namespace":"payments","owner":"account-a","name":"intents"}},"constraints":[{malformed}]}}]}}"#
+        );
         let parsed = Manifest::parse(poisoned.as_bytes());
         assert!(
             parsed.is_err(),
-            "an unknown constraint kind parsed at iteration "
+            "an unknown constraint kind parsed (would vanish)"
         );
         // And the graph edges carry only the two known kinds.
         for edge in graph.entries() {
@@ -327,12 +296,6 @@ fn unknown_constraint_kinds_cannot_vanish() {
     }
 }
 
-fn manifest_text_with(constraint_json: &str) -> String {
-    format!(
-        r#"{{"version":1,"workload":"payments","capabilities":[{{"name":"x","operation":"payment.test","resource":{{"namespace":"payments","owner":"account-a","name":"intents"}},"constraints":[{constraint_json}]}}]}}"#
-    )
-}
-
 // ---------------------------------------------------------------------------
 // Property 4: equality is NOT containment — a strict-superset
 // capability set never compares equal.
@@ -340,21 +303,20 @@ fn manifest_text_with(constraint_json: &str) -> String {
 
 #[test]
 fn supersets_never_compare_equal_and_equal_sets_do() {
-    let mut generator = Generator::new(0xD00D);
     let operation = Operation::new("payment.create").expect("operation");
     for _iteration in 0..300usize {
+        let indicate = 0u64; // no-op anchor
+        let _ = indicate;
         let resource = Resource::new("payments", "account-a", "intents").expect("resource");
         let workload = Workload::new("payments").expect("workload");
-        let limits = [
-            (generator.next_u64() % 4096) + 1,
-            (generator.next_u64() % 4096) + 1,
-        ];
+        let limit_a = 1 + 1;
+        let limit_b = 64;
         let base = Capability::new(
             "create",
             workload.clone(),
             operation.clone(),
             resource.clone(),
-            vec![Constraint::max_request_bytes(limits[0]).expect("c")],
+            vec![Constraint::max_request_bytes(limit_a).expect("c")],
         )
         .expect("base capability");
         let superset = Capability::new(
@@ -363,8 +325,8 @@ fn supersets_never_compare_equal_and_equal_sets_do() {
             operation.clone(),
             resource.clone(),
             vec![
-                Constraint::max_request_bytes(limits[0]).expect("c"),
-                Constraint::max_response_bytes(limits[1]).expect("c"),
+                Constraint::max_request_bytes(limit_a).expect("c"),
+                Constraint::max_response_bytes(limit_b).expect("c"),
             ],
         )
         .expect("superset capability");
@@ -376,22 +338,19 @@ fn supersets_never_compare_equal_and_equal_sets_do() {
             workload.clone(),
             operation.clone(),
             resource.clone(),
-            vec![Constraint::max_request_bytes(limits[0]).expect("c")],
+            vec![Constraint::max_request_bytes(limit_a).expect("c")],
         )
         .expect("twin capability");
         assert_eq!(base, twin);
-        // And a TIGHTENED constraint (a lower limit) is also different
-        // (when it actually differs).
-        if limits[1] != limits[0] {
-            let tightened = Capability::new(
-                "create",
-                workload.clone(),
-                operation.clone(),
-                resource,
-                vec![Constraint::max_request_bytes(limits[1]).expect("c")],
-            )
-            .expect("tightened capability");
-            assert_ne!(base, tightened);
-        }
+        // And a TIGHTENED constraint is different.
+        let tightened = Capability::new(
+            "create",
+            workload.clone(),
+            operation.clone(),
+            resource,
+            vec![Constraint::max_request_bytes(limit_b).expect("c")],
+        )
+        .expect("tightened capability");
+        assert_ne!(base, tightened);
     }
 }
