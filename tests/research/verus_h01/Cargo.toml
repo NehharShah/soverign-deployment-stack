@@ -1,0 +1,14 @@
+[workspace]
+# Standalone spike: OUT of the root workspace (the lockfile policy
+# holds; verus is a nightly fork injected by the verus toolchain — no
+# crates.io verus dependency exists or is wanted).
+
+[package]
+name = "verus-h01-spike"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+# EMPTY by design: the verus toolchain supplies its own verification
+# crates; no crates.io verus package exists for the toolchain itself.

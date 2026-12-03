@@ -171,4 +171,10 @@ fn the_kani_harness_ships_gated_and_disclosed() {
         !root_toml.contains("tests/research/kani"),
         "the spike crate must stay OUT of the workspace"
     );
+    // The H01 verus spike is likewise OUT of the workspace (the
+    // lockfile policy holds for the verus toolchain fork).
+    assert!(
+        !root_toml.contains("tests/research/verus_h01"),
+        "the verus spike crate must stay OUT of the workspace"
+    );
 }
