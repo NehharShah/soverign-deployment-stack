@@ -6,6 +6,7 @@
 //! operation, or authenticate evidence of enforcement. Policy evaluation, evidence
 //! verification and runtime enforcement are separate work.
 
+pub mod airgate;
 pub mod analyzer;
 pub mod authority;
 pub mod aws;
