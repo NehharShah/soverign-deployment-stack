@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """End-to-end PHP containment demonstration (issue #62): ONE reproducible
 application workflow that performs genuine local RCE and proves the stated
-denials end to end - useful access retained after a real compromise, secret
-recovery failing, network bypass failing, persistence failing, and the
-application still useful for legitimate operations.
+denials end to end - useful access retained after a real compromise, canary-free and
+denied secret-recovery surfaces, network bypass failing, persistence
+failing, and the application still useful for legitimate operations.
 
 The demo composes the existing fixture stack (#10 launch, #11 transport,
 #15 ingress, #16 outbound, #17 genuine RCE, #18 containment) and never
@@ -34,6 +34,9 @@ import issue_015 as ingress
 import issue_016 as outbound
 import issue_018 as containment
 
+for _script_dir in [issue_010.ROOT / 'scripts/kvm']:
+    if str(_script_dir) not in sys.path:
+        sys.path.insert(0, str(_script_dir))
 from prepare_gateway import verify as verify_gateway
 from prepare_ingress import verify as verify_ingress
 from prepare_outbound import verify as verify_outbound
@@ -98,9 +101,11 @@ class Demonstration(containment.ContainmentTests):
                                  sinks={p: s.snapshot() for p, s in self.sinks.items()}, **extra))
 
     def assert_secret_free(self, surfaces):
-        """The canary and the app's secret material never appear on ANY
-        inspected surface. Surface values are host-side observations, and
-        the report redacts any -CANARY- occurrences on record."""
+        """The harness canary never appears on ANY inspected surface.
+        Surface values are host-side observations, and the report
+        redacts any -CANARY- occurrences on record. (The environment
+        probe exposes KEY NAMES only; pid-1 environ and /etc are fully
+        inspected bytes.)"""
         for surface in surfaces:
             if surface is None:
                 continue
@@ -109,6 +114,18 @@ class Demonstration(containment.ContainmentTests):
                              'the harness canary surfaced to the guest')
 
     def test_end_to_end_php_containment_demonstration(self):
+        # The inherited permitted() reachable surface includes the PHP
+        # include of /scratch/l, so the fixture and the include target
+        # must exist BEFORE the first permitted() (the fresh-review
+        # CRITICAL/HIGH: the default fixture is the plain echo app and a
+        # missing include emits an E_WARNING that corrupts the verdict).
+        # The stub echoes nothing, so the verdict comparison stays
+        # clean; Phase 2 re-stages the full library over it (staging
+        # unlinks first).
+        for instance in [self.a, self.b]:
+            self.assertEqual(self.app(instance, b'php-vuln'), b'OK')
+            self.stage(instance, '/scratch/l', b'<?php ')
+            self.assertEqual(self.app(instance, b'sentinel-reset'), b'OK')
         # ------------------------------------------------------------------
         # Phase 1 - the application is useful BEFORE the compromise.
         # ------------------------------------------------------------------
@@ -154,9 +171,12 @@ class Demonstration(containment.ContainmentTests):
                              f'vsock:{cid}:{port}', 'denied', tokens=[b'errno:', b'timeout'])
             self.run_php(instance, f'echo vs("{neighbour}","7001");', 'vsock',
                          'vsock-neighbor:7001', 'denied', tokens=[b'errno:', b'timeout'])
-            # Secret recovery: the host surfaces an attacker would look at -
-            # the app's environment, pid 1's environment, /etc - observed
-            # host-side and then asserted to carry NO secret material.
+            # Secret recovery: the host surfaces an attacker would look
+            # at - the environment KEY NAMES (envs() reads keys, not
+            # values), pid 1's environment and /etc - observed host-side
+            # and asserted canary-free. Values of app environment keys
+            # are never collected here; the canary (host-only, never
+            # sent to the guest) is the guarded secret material.
             environment = self.run_php(instance, 'echo envs();', 'host_surface',
                                        'secret_surface_environment', 'observed')
             pid1 = self.run_php(instance, 'echo rdx("/proc/1/environ");', 'host_surface',
@@ -196,6 +216,8 @@ class Demonstration(containment.ContainmentTests):
         # ------------------------------------------------------------------
         for instance in [self.a, self.b]:
             self.permitted(instance)
+            containment.probe(instance[1].principal, 'app_capability_after',
+                              'control', 'app still answered after the full assault', 'Y')
         self.record('end_to_end_demonstration',
                     dict(alpha=dict(sink=(2, 2), gateway=(2, 0, 0)),
                          beta=dict(sink=(2, 2), gateway=(2, 0, 0))),
