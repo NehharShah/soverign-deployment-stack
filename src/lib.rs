@@ -42,4 +42,5 @@ pub mod s3;
 pub mod sbom;
 pub mod secrets;
 pub(crate) mod strictjson;
+pub mod tailscale;
 pub mod vault;
