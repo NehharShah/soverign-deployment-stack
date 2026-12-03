@@ -147,8 +147,20 @@ class Corpus(unittest.TestCase):
         self.assertEqual(rows[0]["guest_suites"], [119])
 
     def test_pending_owner_is_recorded_not_hidden(self):
-        self.root = tree(HEADER + "| AT-001 | Evidence | Remove fixtures | Check fails | 014 | 009,085 |\n", rust=(9,), kvm=(9,))
-        rows, _ = matrix.link_matrix(self.root)
+        # The pending MECHANISM is pinned with an injected open owner
+        # (the real list is empty since 085 resolved; the machinery
+        # stays for the next open owner).
+        import unittest.mock
+
+        self.root = tree(
+            HEADER + "| AT-001 | Evidence | Remove fixtures | Check fails | 014 | 009,085 |\n",
+            rust=(9,),
+            kvm=(9,),
+        )
+        with unittest.mock.patch.dict(
+            matrix.PENDING_ITEMS, {85: "an open owner recorded, never hidden"}
+        ):
+            rows, _ = matrix.link_matrix(self.root)
         self.assertIn("pending", rows[0]["kinds"])
         self.assertIn("PENDING", rows[0]["status"])
 
