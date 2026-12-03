@@ -9,6 +9,7 @@
 pub mod analyzer;
 pub mod authority;
 pub mod aws;
+pub mod awsfed;
 pub mod binding;
 pub mod buildorch;
 pub mod candidate;
