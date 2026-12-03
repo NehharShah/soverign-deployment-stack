@@ -27,6 +27,7 @@ pub mod graph;
 pub mod identity;
 pub mod injection;
 pub mod jsonreport;
+pub mod lifecycle;
 pub mod manifest;
 pub mod oci;
 pub mod pgbridge;
