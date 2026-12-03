@@ -14,10 +14,15 @@ this text is the contract any CI implementation must satisfy.
    push scope in the reference workflow) and NOTHING else: no
    deployment secrets, no policy tokens, no approval surface. INV-007:
    the build plane grants no runtime authority.
-2. **Sign (keyless, identity-only).** cosign signs the immutable
-   digest with the build's OIDC identity. Signing PROVES the build
-   happened; it is never an approval (the #52 verifier enforces
-   signer identity; the signature alone authorizes nothing).
+2. **Sign (keyless, identity-only, PUSH-ONLY).** cosign signs the
+   immutable digest with the build's OIDC identity — granted ONLY on
+   the push path: a fork pull_request build never mints the
+   repository's OIDC identity (the standard PR footgun), and the #52
+   verifier MUST pin the signer identity to the full workflow ref
+   ("...@refs/heads/main") so PR-minted signatures cannot verify
+   regardless. Signing PROVES the build happened; it is never an
+   approval (the #52 verifier enforces signer identity; the signature
+   alone authorizes nothing).
 3. **SBOM (scanner-emitted).** The SBOM binds to the exact digest
    (#51 semantics: only scanner-emitted packages, never a
    complete-inventory claim).
@@ -29,7 +34,12 @@ this text is the contract any CI implementation must satisfy.
    records the approval for the change's content digest (#61/#066
    shape) OUTSIDE the CI build context. The build identity has no
    path to self-approval: no workflow token, action, or event can
-   mint an approval record.
+   mint an approval record. THE ENVIRONMENT GATE IS TRANSPORT
+   AUTHORIZATION ONLY (the platform's required-reviewers gate
+   authorizes a RUN, not a digest): the workflow validates the
+   #61/#066 approval receipt against the artifact digest BEFORE any
+   canonical-API call — a deploy of a digest without a matching
+   receipt fails that step.
 6. **Deploy (digest-only, environment-gated).** The deploy consumes
    the immutable digest through the canonical deployment API
    (#58 admission and #66 Terraform semantics). Mutable tags are
@@ -73,7 +83,10 @@ The reference implementation lives at
 - Sign/SBOM/validate tool operation: ENFORCED by the repo's verifier
   modules when run (050-054).
 - The independent approval: ENFORCED outside CI (the approver's own
-  surfaces); CI holds no approval path (INV-007).
+  surfaces); CI holds no approval path.
+- INV-007 (build plane grants no runtime authority): DECLARED as this
+  pipeline's architecture — the build job's scopes and the digest-only
+  deploy are the mechanism.
 - Live environment behavior: UNKNOWN until a consumer adopts the
   reference (this repository's CI never reads this file).
 - UNSUPPORTED: CI self-approval, CI-held deployment secrets in PR

@@ -26,8 +26,17 @@ fn the_stage_chain_is_present_and_ordered() {
     // The ordered chain build -> sign -> sbom -> validate -> approve ->
     // deploy (the heading orders the stages).
     let mut positions = Vec::new();
-    for stage in ["**Build (", "**Sign (", "**SBOM (", "**Validate (", "**Approve (", "**Deploy ("] {
-        let position = doc.find(stage).unwrap_or_else(|| panic!("stage {stage:?} missing from the contract"));
+    for stage in [
+        "**Build (",
+        "**Sign (",
+        "**SBOM (",
+        "**Validate (",
+        "**Approve (",
+        "**Deploy (",
+    ] {
+        let position = doc
+            .find(stage)
+            .unwrap_or_else(|| panic!("stage {stage:?} missing from the contract"));
         positions.push(position);
     }
     let mut sorted = positions.clone();
@@ -45,9 +54,15 @@ fn the_reference_workflow_carries_the_stage_chain() {
         "Validate provenance",
         "Deploy the approved digest",
     ] {
-        assert!(workflow.contains(stage), "stage {stage:?} missing from the reference");
+        assert!(
+            workflow.contains(stage),
+            "stage {stage:?} missing from the reference"
+        );
     }
-    // The digest output is an immutable sha256 (no tags).
+    // The digest output is an immutable sha256 (no tags); the job
+    // defines its IMAGE (the fresh-review MEDIUM-2: the earlier
+    // undefined ${IMAGE}/${DIGEST} references).
+    assert!(workflow.contains("IMAGE: registry.acme.example/payments"));
     assert!(workflow.contains("sha256sum"));
     assert!(workflow.contains("artifact_digest"));
 }
@@ -63,11 +78,20 @@ fn the_approval_gate_separates_build_from_deploy() {
     // and deploys only on pushes to main (never on pull_request).
     assert!(workflow.contains("needs: verify"));
     assert!(workflow.contains("name: production"));
-    assert!(workflow.contains("if: github.event_name == 'push' && github.ref == 'refs/heads/main'"));
-    // The sign/provenance commentary states signing is NOT an approval.
-    assert!(workflow.contains("keyless signing"));
+    assert!(
+        workflow.contains("if: github.event_name == 'push' && github.ref == 'refs/heads/main'")
+    );
+    // The sign/provenance commentary states signing is NOT an approval,
+    // and keyless signing is PUSH ONLY (the fresh-review MEDIUM-1: no
+    // fork-PR OIDC identity mint).
+    assert!(workflow.contains("PUSH ONLY"));
+    assert!(workflow.contains(
+        "if: github.event_name == 'push'
+"
+    ));
+    assert!(workflow.contains("@refs/heads/main"));
     let doc = read("docs/enterprise/ci-deployment.md");
-    assert!(doc.contains("never an approval"));
+    assert!(doc.contains("never an\n   approval"));
     assert!(doc.contains("path to self-approval: no workflow token"));
     // Signing signs the DIGEST — an immutable identity, not a "done"
     // verdict.
@@ -76,10 +100,47 @@ fn the_approval_gate_separates_build_from_deploy() {
 #[test]
 fn least_privilege_permissions_per_job_never_top_level() {
     let workflow = read("docs/enterprise/github-actions-deploy.reference.yml");
-    // No top-level default permissions block (permission text appears
-    // only inside jobs, in the permissions: stanzas).
-    let top_level_only = "permissions:\njobs:";
-    assert!(!workflow.contains(top_level_only));
+    // No top-level default permissions block EXISTS (the fresh-review
+    // HIGH-1 structural pin): strip comments; the header (everything
+    // before the first column-0 `jobs:` line) contains NO
+    // `^permissions:` line, and `permissions:` occurs exactly TWICE —
+    // once per job, always indented inside a job.
+    let code: Vec<&str> = workflow
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect();
+    let jobs_index = code
+        .iter()
+        .position(|line| *line == "jobs:")
+        .expect("a jobs section");
+    for header_line in &code[..jobs_index] {
+        assert!(
+            !header_line.starts_with("permissions:"),
+            "a top-level permissions block regressed into the header"
+        );
+    }
+    let permission_lines: Vec<&str> = code
+        .iter()
+        .filter_map(|line| {
+            if line.trim() == "permissions:" {
+                Some(*line)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        permission_lines.len(),
+        2,
+        "exactly two per-job permissions blocks (no top-level, no extra)"
+    );
+    // And both are INDENTED inside a job (never column zero).
+    for line in &permission_lines {
+        assert!(
+            line.starts_with(' '),
+            "the permissions block must be indented"
+        );
+    }
     // The verify job's scopes are exactly the three named ones.
     let verify = workflow
         .split("jobs:")
@@ -89,11 +150,7 @@ fn least_privilege_permissions_per_job_never_top_level() {
         .next()
         .expect("verify job")
         .to_owned();
-    for scope in [
-        "contents: read",
-        "id-token: write",
-        "packages: write",
-    ] {
+    for scope in ["contents: read", "id-token: write", "packages: write"] {
         assert!(verify.contains(scope), "verify missing {scope:?}");
     }
     // The deploy job carries ONLY contents:read (the credential is the
@@ -128,6 +185,17 @@ fn untrusted_prs_never_reach_deployment_or_its_credentials() {
     // surface, and never echoed.
     let workflow_secret = read("docs/enterprise/github-actions-deploy.reference.yml");
     assert!(workflow_secret.contains("secrets.CANONICAL_DEPLOY_TOKEN"));
+    // The digest-approval VALIDATION step exists before the deploy and
+    // compares the receipt to the artifact digest (the fresh-review
+    // HIGH-2: an environment click alone never approves a digest).
+    assert!(
+        workflow_secret.contains("Validate the INDEPENDENT approval binds EXACTLY this digest")
+    );
+    assert!(workflow_secret.contains("APPROVER_RECEIPT_FOR_DIGEST"));
+    // The deploy step's digest is passed by env (never interpolated
+    // into run:), so the injection-prone ${...} form appears nowhere
+    // in a run: line.
+    assert!(!workflow_secret.contains("./scripts/ci/deploy-reference.sh \"${{"));
     // Count: the token is referenced EXACTLY ONCE (only the deploy
     // job's env).
     assert_eq!(
@@ -145,7 +213,10 @@ fn digest_only_deployment_and_honest_classification() {
     // INV-014 classification present: DECLARED / ENFORCED / UNKNOWN /
     // UNSUPPORTED all named, with live behavior UNKNOWN.
     for classification in ["DECLARED", "ENFORCED", "UNKNOWN", "UNSUPPORTED"] {
-        assert!(doc.contains(classification), "classification {classification:?} missing");
+        assert!(
+            doc.contains(classification),
+            "classification {classification:?} missing"
+        );
     }
     assert!(doc.contains("UNKNOWN until a consumer adopts the"));
     // INV-015: the shell pipeline is the generic twin (no provider
