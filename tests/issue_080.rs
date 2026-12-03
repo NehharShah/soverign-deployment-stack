@@ -49,21 +49,24 @@ fn weakened_prefix_skip(request_bytes: Option<u64>, limit: u64, trusted: bool) -
 #[test]
 fn the_exhaustive_control_pins_the_mirror_on_the_bounded_domain() {
     let mut checked = 0usize;
-    for bytes in 0u64..=255 {
+    for session_bytes in 0u64..=255 {
         for limit in 0u64..=255 {
             // The reference semantics: an upper bound is an upper
-            // limit; an absent field DENIES.
-            let Some(present) = bytes.checked_sub(0) else { continue };
-            let reference = (bytes as u128) <= (limit as u128);
+            // limit; an absent field DENIES. LIMIT-0 rows are toy-
+            // domain rows the production constraint can't express
+            // (NonZeroU64) — counted, but the mirror rule is uniform.
+            let reference = (session_bytes as u128) <= (limit as u128);
             assert_eq!(
-                admitted(Some(present), limit),
+                admitted(Some(session_bytes), limit),
                 reference,
-                "the mirror drifted at bytes={bytes} limit={limit}"
+                "the mirror drifted at bytes={session_bytes} limit={limit}"
             );
             checked += 1;
         }
     }
-    // The None arm: absent ALWAYS denies for every limit.
+    // The None arm: absent ALWAYS denies for every limit (the
+    // DECLARATION semantics — out of scope for the connector layer's
+    // None polarity, per the layer disclosure in the spike crate).
     for limit in 0u64..=255 {
         assert!(!admitted(None, limit), "absent denied at limit={limit}");
         checked += 1;
@@ -78,17 +81,19 @@ fn the_exhaustive_control_pins_the_mirror_on_the_bounded_domain() {
 #[test]
 fn the_weakened_variants_produce_counterexamples() {
     // Variant A (absent auto-passes): counterexamples are ALL the
-    // None cases.
-    let counterexamples: Vec<(u64, u64)> = (0u64..=255)
+    // None cases, recorded in their real shape (the absent request,
+    // the limit).
+    let counterexamples: Vec<(Option<u64>, u64)> = (0u64..=255)
         .flat_map(|limit| {
             if weakened_absent_passes(None, limit) != admitted(None, limit) {
-                vec![(u64::MAX, limit)]
+                vec![(None, limit)]
             } else {
                 vec![]
             }
         })
         .collect();
     assert_eq!(counterexamples.len(), 256, "variant A diverges everywhere on None");
+    assert_eq!(counterexamples[0], (None, 0));
     // Variant B (strict <): the boundary counterexample is EXACTLY
     // bytes == limit — one per limit value.
     let boundary_counterexamples: Vec<u64> = (0u64..=255)
@@ -118,7 +123,7 @@ fn the_weakened_variants_produce_counterexamples() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn the_kani_harness_ships_guated_and_disclosed() {
+fn the_kani_harness_ships_gated_and_disclosed() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/research/kani");
     // The harness crate exists with the mirror and the weakened
     // variants.
