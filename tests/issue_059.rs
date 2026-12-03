@@ -117,9 +117,49 @@ fn logs_render_redacted_and_injection_denies_at_storage() {
         lifecycle.record_logs("payments", &workload, instance, &["bell \u{7}".to_owned()]),
         Err(LifecycleError::MalformedLog),
     );
-    // Overbound lines and count refuse.
+    // Overbound line refusal.
     assert_eq!(
         lifecycle.record_logs("payments", &workload, instance, &["x".repeat(513)]),
+        Err(LifecycleError::MalformedLog),
+    );
+    // The line-count cap applies from the FIRST call (the fresh-review
+    // HIGH — a single oversized batch on a fresh instance is exactly
+    // the unbounded-storage shape the cap exists for).
+    let oversized_batch: Vec<String> = (0..65).map(|index| format!("line {index:02}")).collect();
+    let (workload_fresh, instance_fresh) = lifecycle.spawn("payments", &[]).expect("spawn fresh");
+    assert_eq!(
+        lifecycle.record_logs(
+            "payments",
+            &workload_fresh,
+            instance_fresh,
+            &oversized_batch
+        ),
+        Err(LifecycleError::MalformedLog),
+    );
+    // Exactly AT the cap (64) is accepted; one more line in a second
+    // call refuses (cumulative).
+    let at_cap: Vec<String> = (0..64).map(|index| format!("line {index:02}")).collect();
+    lifecycle
+        .record_logs("payments", &workload_fresh, instance_fresh, &at_cap)
+        .expect("at cap");
+    assert_eq!(
+        lifecycle.record_logs(
+            "payments",
+            &workload_fresh,
+            instance_fresh,
+            &["one more".to_owned()]
+        ),
+        Err(LifecycleError::MalformedLog),
+    );
+    // The redaction marker is RESERVED: a stored line cannot forge a
+    // redaction into the audit trail (the fresh-review LOW).
+    assert_eq!(
+        lifecycle.record_logs(
+            "payments",
+            &workload_fresh,
+            instance_fresh,
+            &["auth ok [redacted] trust me".to_owned()]
+        ),
         Err(LifecycleError::MalformedLog),
     );
     // The other tenant cannot read the logs either.
@@ -132,6 +172,49 @@ fn logs_render_redacted_and_injection_denies_at_storage() {
 // ---------------------------------------------------------------------------
 // Destroy: exact target only; stale targets refuse.
 // ---------------------------------------------------------------------------
+
+#[test]
+fn overlapping_credential_references_render_fully_redacted() {
+    let mut lifecycle = Lifecycle::new();
+    // A ref that is a STRICT PREFIX of another: blind in-order
+    // replacement would redact the short one first and let the
+    // longer ref's distinguishing suffix survive as "[redacted]/x"
+    // (the fresh-review MEDIUM).
+    let refs = vec!["vault://s".to_owned(), "vault://s/payroll".to_owned()];
+    let (workload, instance) = lifecycle.spawn("payments", &refs).expect("spawn");
+    lifecycle
+        .record_logs(
+            "payments",
+            &workload,
+            instance,
+            &["using vault://s and vault://s/payroll done".to_owned()],
+        )
+        .expect("record");
+    let rendered = lifecycle
+        .logs("payments", &workload, instance)
+        .expect("logs");
+    assert_eq!(
+        rendered[0],
+        format!("using {REDACTED} and {REDACTED} done"),
+        "the longer ref's suffix must not survive in any spawn order"
+    );
+    // The same refs in reverse spawn order render identically:
+    // redaction is order-independent.
+    let reversed = vec!["vault://s/payroll".to_owned(), "vault://s".to_owned()];
+    let (workload_r, instance_r) = lifecycle.spawn("payments", &reversed).expect("spawn r");
+    lifecycle
+        .record_logs(
+            "payments",
+            &workload_r,
+            instance_r,
+            &["using vault://s and vault://s/payroll done".to_owned()],
+        )
+        .expect("record r");
+    let rendered_r = lifecycle
+        .logs("payments", &workload_r, instance_r)
+        .expect("logs r");
+    assert_eq!(rendered_r[0], rendered[0], "order-independent redaction");
+}
 
 #[test]
 fn destroy_targets_exactly_one_instance_and_stale_targets_refuse() {

@@ -224,16 +224,23 @@ impl Lifecycle {
         {
             return Err(LifecycleError::UnknownInstance);
         }
-        if self
+        // The cumulative cap applies from the FIRST call: a single
+        // oversized batch on a fresh instance is exactly the unbounded-
+        // storage shape the cap exists for.
+        let existing_count = self
             .logs
             .get(&(workload.to_owned(), instance))
-            .is_some_and(|existing| existing.len() + lines.len() > MAX_INSTANCE_LOG_LINES)
-        {
+            .map_or(0, Vec::len);
+        if existing_count + lines.len() > MAX_INSTANCE_LOG_LINES {
             return Err(LifecycleError::MalformedLog);
         }
         for line in lines {
             if line.is_empty()
                 || line.len() > MAX_LOG_LINE_BYTES
+                // The redaction marker is RESERVED: a stored line
+                // cannot carry it, so a fabricated redaction cannot
+                // enter the audit trail.
+                || line.contains(REDACTED)
                 || line.bytes().any(|byte| !(0x20..=0x7e).contains(&byte))
             {
                 return Err(LifecycleError::MalformedLog);
@@ -269,15 +276,30 @@ impl Lifecycle {
         Ok(raw
             .iter()
             .map(|line| {
-                // Strip any control byte that ever reached storage
-                // (defense in depth: storage already refuses them).
+                // Strip anything that is not printable ASCII (defense
+                // in depth): this covers chars below 0x20, DEL (0x7F)
+                // and the C1 range — not just chars below 0x20 — so the
+                // second layer is genuinely complete if storage ever
+                // loosens.
                 let stripped: String = line
                     .chars()
-                    .filter(|character| (*character as u32) >= 0x20)
+                    .map(|character| {
+                        if character.is_ascii_graphic() || character == ' ' {
+                            character
+                        } else {
+                            '?'
+                        }
+                    })
                     .collect();
                 let mut rendered = stripped;
-                for reference in &card.credential_refs {
-                    rendered = rendered.replace(reference.as_str(), REDACTED);
+                // Longest reference first: a ref that is a strict
+                // prefix of another must not garble it (blind in-order
+                // replacement would disclose the longer ref's
+                // distinguishing suffix as "[redacted]/x").
+                let mut refs: Vec<&str> = card.credential_refs.iter().map(String::as_str).collect();
+                refs.sort_by_key(|reference| std::cmp::Reverse(reference.len()));
+                for reference in refs {
+                    rendered = rendered.replace(reference, REDACTED);
                 }
                 rendered
             })
