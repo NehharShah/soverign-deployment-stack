@@ -33,27 +33,43 @@ procedure is exactly what `src/airgate.rs` enforces:
    mutable tag or malformed reference as MISSING TRUST METADATA —
    `MissingTrustMetadata`), the trust-bundle generation the evidence
    was produced under, and the expiry tick.
-2. **Generation check**: a claim under a bundle generation OLDER than
-   the ledger's current generation is stale — re-verify under the
-   newer bundle (`StaleBundleGeneration`); rotation is explicit and
-   strictly forward (`rotate`).
-3. **Expiry check**: expired evidence refuses (`ExpiredEvidence`)
-   even if every other field is perfect.
-4. **Audit check**: a duplicate digest refuses (it is already in the
-   audited ledger); a BULK import without per-artifact evidence is
-   recorded in the refusal accounting (`refuse_unaudited_bulk`) —
-   unaudited quantities NEVER enter the audited set.
+2. **Generation EQUALITY**: the ledger accepts evidence produced
+   under EXACTLY its current generation — an older generation is
+   stale and a newer (pre-rotation) one is unrotated; both refuse
+   with the same named class (`StaleOrExpiredEvidence`).
+   `rotate` is the ONLY way a generation becomes current, strictly
+   forward (the fresh-review H3 fix — the one-directional check
+   previously admitted future-generation relabeling).
+3. **Expiry check**: an expired claim refuses
+   (`StaleOrExpiredEvidence{reason: expiry}`) even if every other
+   field is perfect.
+4. **Audit check**: the audit key is (digest, GENERATION) — re-
+   verification under a NEW generation audits as a NEW record, so the
+   rotation procedure ALWAYS completes for already-imported artifacts
+   and expired artifacts renew (the fresh-review C1 fix: the old
+   duplicate-digest refusal made the procedure structurally
+   impossible). Re-verifying under the SAME (digest, generation) only
+   extends the expiry FORWARD; anything else refuses
+   `DuplicateRefused` with its own counter (the fresh-review H2 fix —
+   duplicate, unaudited, stale and rotations each carry SEPARATE
+   counters). A BULK import without per-artifact evidence is recorded
+   in the unaudited count — unaudited quantities NEVER enter the
+   audited set.
 5. **NO FALLBACK**: at every refusal there is no "fetch online", no
    unsigned import, no temporary-trust path. The acceptance suite
-   pins the refusal accounting and the empty audited set after
-   refusals.
+   pins the per-class refusal accounting and the empty audited set
+   after refusals. THE GENERATION CEILING (4096) is enforced and
+   disclosed: past it, rotation refuses and reaching the ceiling is
+   an operator procedure concern, not a silent failure.
 
 ## Rotation, expiry and update procedure
 
 - **Root rotation**: rotate() to the new generation; re-verify every
-  future import under it. Past-generation evidence goes stale — the
-  ledger names it; silently accepting old-generation evidence is
-  impossible.
+  still-active artifact under it (a NEW audited record per (digest,
+  generation) — the procedure always completes, the fresh-review C1
+  fix). Past-generation evidence goes stale — the ledger names it and
+  FUTURE generations refuse equally; silently accepting old- or
+  future-generation evidence is impossible.
 - **Expiry**: every import claims an expiry; expired evidence refuses
   at the ledger, and the downstream gates (#052 freshness) run at
   import time on top.
