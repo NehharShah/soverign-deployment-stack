@@ -19,10 +19,10 @@ All scenarios below are **PLANNED / UNRUN** at bootstrap. CLI tests are reposito
 | AT-013 | Postgres effective privilege | DROP/COPY/functions/role switching/ownership/RLS bypass | Only actual upstream role envelope enforced; unknown privileges reported | 004,012,014 | 036,037 |
 | AT-014 | Compile/adapter inflation | Mutate matcher to wildcard, drop constraint, swap semantic connector for TCP | Counterexample detected; UNKNOWN comparison blocks admission | 011,012,014 | 022,041,043,079 |
 | AT-015 | Revocation races | Revoke during admission/response, retry effects, reconnect old identity | Document linearization; no new post-revocation admission; prior commit residual explicit | 005,006,010 | 048,049 |
-| AT-016 | Build/runtime conflation | Signed malicious image, tampered digest, archive traversal, build grants | Artifact verified separately; no runtime privilege from builder/signature | 007,008 | 050,052,053,054,067 |
-| AT-017 | Telemetry/ingress abuse | Secret fields, control characters, high cardinality, sink override, response exfiltration | Sanitize and bound; declared response channel remains acknowledged | 004,013,014 | 015,059,065 |
+| AT-016 | Build/runtime conflation | Signed malicious image, tampered digest, archive traversal, build grants | Artifact verified separately; no runtime privilege from builder/signature | 007 | 050,052,053,054,067 |
+| AT-017 | Telemetry/ingress abuse | Secret fields, control characters, high cardinality, sink override, response exfiltration | Sanitize and bound; declared response channel remains acknowledged | 013,014 | 015,059,065 |
 | AT-018 | Resource exhaustion | Oversized frames/bodies, slow plain connections, concurrent gateway saturation | Bound per-instance effects and protect other workloads; no permissive fallback | 001,005 | 013,014,026,027 |
-| AT-019 | Provider lock-in/downgrade | Remove tailnet/SaaS; substitute local adapter for KVM | Supported alternative works; local mode explicitly DEGRADED | 012,014,015 | 056,069,075 |
+| AT-019 | Provider lock-in/downgrade | Remove tailnet/SaaS; substitute local adapter for KVM | Supported alternative works; local mode explicitly DEGRADED | 014,015 | 056,069,075 |
 | AT-020 | Evidence dishonesty | Remove KVM/fixture, zero tests, stale digest, failed negative test | Required check fails or records unrun; never VERIFIED/PROVEN | 014 | 009,040,084,085 |
 
 No host-escape, total availability, business-loss or side-channel immunity is asserted by these future tests. Include genuine RCE positive control and useful permitted operation in containment suites. Destroy/recreate does not undo transactions or purge explicitly persistent stores. Test doubles may validate parsers but cannot satisfy hardware isolation acceptance.
