@@ -24,7 +24,12 @@
 //! - **Fail closed, no fallback.** Endpoint-ACL evidence expires into
 //!   a refusing route exactly like the 068 layer; renewal requires
 //!   the SAME policy digest and a strictly forward bound; no
-//!   public-internet fallback surface exists (INV-002).
+//!   public-internet fallback surface exists (INV-002). RENEWAL
+//!   DISCLOSURE (mirroring 068): the evidence is CALLER-ASSERTED in
+//!   this layer — authenticity and live state are the provider
+//!   control plane's job (the trusted base when the provider is
+//!   enabled); the module enforces only the digest binding and the
+//!   forward bound.
 //! - **Honest status** (INV-014): the same DECLARED record and
 //!   coverage discipline as 068, tagged with the provider identity by
 //!   the caller.
@@ -149,7 +154,16 @@ fn same_neighborhood(a: &str, b: &str) -> bool {
         }
         parts
             .iter()
-            .map(|part| part.parse::<u32>().ok().filter(|octet| *octet <= 255))
+            .map(|part| {
+                // Digits only: u32::from_str also accepts a leading
+                // '+' (and near-tautologies like leading zeros are
+                // harmless, but '+10' would classify an invalid literal
+                // into the widening class).
+                if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return None;
+                }
+                part.parse::<u32>().ok().filter(|octet| *octet <= 255)
+            })
             .collect()
     };
     match (octets(a), octets(b)) {
@@ -210,8 +224,10 @@ impl HostVpcRoute {
         self.evidence_bound
     }
 
-    /// Renew the endpoint-ACL evidence: same policy digest required,
-    /// strictly forward bound required.
+    /// Renew the endpoint-ACL evidence. RENEWAL DISCLOSURE: the
+    /// evidence is CALLER-ASSERTED here — authenticity lives in the
+    /// provider control plane (the trusted base); the module enforces
+    /// the SAME policy digest and a strictly forward bound only.
     pub fn renew(
         &mut self,
         policy: &TailnetPolicy,
@@ -258,15 +274,30 @@ impl HostVpcRoute {
         (self.attempts, self.allowed)
     }
 
-    /// The parity record against the 068 layer: same approval means
-    /// same destination, same scopes, same digest. A caller comparing
-    /// two providers gets THREE independent equality facts.
+    /// The parity FACTS against the 068 layer: same approval means
+    /// same destination, same scopes, same digest. Three independent
+    /// equality facts a caller MUST compare — this module does not
+    /// refuse on a false fact by itself (nothing here consumes it
+    /// silently); callers that require parity assert on it, as the
+    /// acceptance harness does.
     pub fn parity_with(&self, policy: &TailnetPolicy) -> (bool, bool, bool) {
         (
             self.service == *policy.service(),
             self.scopes == *policy.scopes(),
             self.policy_digest == *policy.policy_digest(),
         )
+    }
+
+    /// Require parity with the approved policy: refuses with
+    /// `PolicyDriftDenied` when ANY of the three facts (destination,
+    /// scopes, digest) differ. This is the consuming path for parity —
+    /// callers that need the comparison to ENFORCE use this instead of
+    /// discarding `parity_with` facts.
+    pub fn require_parity(&self, policy: &TailnetPolicy) -> Result<(), VpcRouteError> {
+        if self.parity_with(policy) != (true, true, true) {
+            return Err(VpcRouteError::PolicyDriftDenied);
+        }
+        Ok(())
     }
 
     /// The honest run record (INV-014).

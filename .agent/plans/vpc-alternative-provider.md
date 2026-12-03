@@ -15,10 +15,11 @@ semantic authorization. INV-001/002/005/008/009/010/014. Blocker #63
   equivalent consuming THE SAME provider-neutral policy artifacts
   (`tailscale::TailnetPolicy` via `PrivateService` + `HostScopes`,
   the same approved digest), tagged with a provider identity.
-- **Parity is enforced, not hoped for**: the comparison harness drives
-  the SAME approved operation through both routes and requires equal
-  records (same approved destination, same scopes, same policy
-  digest) — actual network scopes compared, per the integrations doc.
+- **Parity is comparable and enforceable**: the comparison harness
+  drives the SAME approved operation through both routes and requires
+  equal records (same approved destination, same scopes, same policy
+  digest); require_parity is the consuming enforcement path, actual
+  network scopes compared, per the integrations doc.
 - **No silent widening**: a destination inside the approved service's
   CIDR neighborhood but not the approved host denies
   (`CidrWideningDenied`); any non-approved destination denies

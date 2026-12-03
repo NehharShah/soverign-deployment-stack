@@ -66,7 +66,7 @@ fn the_same_approved_operation_works_through_both_providers() {
     assert_eq!(vpc_route.scopes().claims(), policy.scopes().claims());
     assert_eq!(vpc_route.service().host(), "10.77.4.10");
     assert_eq!(vpc_route.service().port(), 5432);
-    // The two records state the same discpline for different providers.
+    // The two records state the same discipline for different providers.
     let record = vpc_route.run_record();
     assert!(record.starts_with("status: DECLARED\n"));
     assert!(record.contains("provider: native-vpc (verbatim tag)"));
@@ -131,10 +131,26 @@ fn cidr_widening_and_management_exposure_refuse() {
         );
     }
     // Node management: the other provider's scopes are the SAME
-    // reviewed claims; no API exists to mint a wider management claim
-    // through a replacement (compile-fail gate on forged route fields;
-    // parity pins the scope equality).
-    assert!(route.parity_with(&policy).1);
+    // reviewed claims; the ENFORCING comparison (require_parity)
+    // refuses drift, and no API exists to mint a wider management
+    // claim through a replacement (compile-fail gate on forged route
+    // fields).
+    route
+        .require_parity(&policy)
+        .expect("parity holds for the true policy");
+    let drifted_policy = TailnetPolicy::approve(
+        PrivateService::new("payments-postgres", "10.77.4.10", 5432).expect("s"),
+        HostScopes::new(vec![(
+            "management".to_owned(),
+            "host-node-metrics-wider".to_owned(),
+        )])
+        .expect("scopes"),
+    );
+    assert_eq!(
+        route.require_parity(&drifted_policy),
+        Err(VpcRouteError::PolicyDriftDenied),
+        "a drifted policy refuses the enforcing comparison"
+    );
     // Semantic authorization drift: a cross-provider renewal with a
     // different policy digest refuses.
     let drifted = TailnetPolicy::approve(
