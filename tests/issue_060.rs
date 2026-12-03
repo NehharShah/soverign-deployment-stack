@@ -39,8 +39,12 @@ fn observed_development_usage_reports_observed_candidates_with_provenance() {
     let report = log.report();
     assert!(report.starts_with(&format!("status: {OBSERVED_STATUS}\n")));
     // Every row is literal and observed, sourced by session.
-    assert!(report.contains("candidate[/v1/payment_intents]: verb=POST observed=3x sessions=1"));
-    assert!(report.contains("candidate[/v1/health]: verb=GET observed=1x sessions=1"));
+    assert!(
+        report.contains(
+            "candidate: path[19]=/v1/payment_intents verb[4]=POST observed=3x sessions=1"
+        )
+    );
+    assert!(report.contains("candidate: path[10]=/v1/health verb[3]=GET observed=1x sessions=1"));
     // Never completeness, never permission, never production.
     assert!(
         report.contains(
@@ -54,6 +58,49 @@ fn observed_development_usage_reports_observed_candidates_with_provenance() {
     // the rows).
     let report_again = log.report();
     assert_eq!(report, report_again);
+    // The digest is INJECTIVE over distinct observation sets (the
+    // fresh-review HIGH: the space-joined serialization collided a
+    // path with a trailing verb token against a split decomposition).
+    // Now verbs are tokens (no spaces) and both serialized fields are
+    // length-prefixed; the criminal path case is just another literal.
+    let mut other = ObservationLog::new("payments").expect("log");
+    other
+        .record(
+            UsageObservation::observe(
+                "/v1/x POST",
+                "GET",
+                "a space is just part of this path",
+                Provenance::new("payments", "session-9", 0).expect("provenance"),
+            )
+            .expect("observation"),
+        )
+        .expect("record");
+    let mut anchor = ObservationLog::new("payments").expect("log");
+    anchor
+        .record(
+            UsageObservation::observe(
+                "/v1/x",
+                "GET",
+                "the plain path",
+                Provenance::new("payments", "session-9", 0).expect("provenance"),
+            )
+            .expect("observation"),
+        )
+        .expect("record");
+    let report_other = other.report();
+    let d1 = report_other
+        .lines()
+        .find(|line| line.starts_with("candidate-digest:"))
+        .unwrap();
+    let report_anchor = anchor.report();
+    let d2 = report_anchor
+        .lines()
+        .find(|line| line.starts_with("candidate-digest:"))
+        .unwrap();
+    assert_ne!(
+        d1, d2,
+        "distinct observation sets must have distinct digests"
+    );
 }
 
 #[test]
@@ -62,23 +109,24 @@ fn unseen_paths_never_appear_and_generalization_is_a_named_denial() {
     for ordinal in 0..2u64 {
         log.record(observation(ordinal)).expect("record");
     }
-    // A path arriving with a SECOND verb is a merge-invention attempt:
-    // named denial, and it consumes NOTHING.
-    let hijack = UsageObservation::observe(
+    // Multi-verb usage on the same path is normal reality: each
+    // (path, verb) pair is its own literal row — nothing merges into
+    // an invented single row.
+    let delete = UsageObservation::observe(
         "/v1/payment_intents",
         "DELETE",
-        "not an observation of this path",
+        "the dev delete path",
         Provenance::new("payments", "session-1", 2).expect("provenance"),
     )
     .expect("observation");
-    assert_eq!(log.record(hijack), Err(LearnError::GeneralizationDenied));
-    // The legit flow still works after the refusal (nothing consumed).
-    log.record(observation(2)).expect("record");
+    log.record(delete).expect("record");
     assert_eq!(log.total_observations(), 3);
-    // The report contains ONLY observed paths: an unseen path
-    // (/v1/refunds) is absent.
+    // The report contains ONLY observed paths and pairs: an unseen
+    // path (/v1/refunds) is absent, and every row is length-prefixed
+    // (unambiguous).
     let report = log.report();
-    assert!(report.contains("candidate[/v1/payment_intents]"));
+    assert!(report.contains("path[19]=/v1/payment_intents verb[4]=POST observed=2x"));
+    assert!(report.contains("path[19]=/v1/payment_intents verb[6]=DELETE observed=1x"));
     assert!(!report.contains("refunds"));
     // Wildcards refuse at RECORD time — a wildcard is a
     // generalization, not an observation.
@@ -106,6 +154,11 @@ fn malicious_observations_cannot_customize_or_forge_the_report() {
         ("status: VERIFIED", "POST", "note"),
         ("/v1/x\nstatus: GRANTED", "POST", "note"),
         ("/v1/x", "GET", "granted"),
+        // CASE VARIANTS refuse too (the fresh-review MEDIUM: the pin
+        // was lowercase-only, so uppercase vocabulary rode into rows).
+        ("/v1/x", "VERIFIED", "note"),
+        ("/v1/x", "GRANTED", "note"),
+        ("/v1/x", "post", "PRODUCTION-EQUIVALENT"),
     ] {
         assert!(
             UsageObservation::observe(

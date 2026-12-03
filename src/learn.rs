@@ -44,8 +44,6 @@ pub enum LearnError {
     ProvenanceMismatch,
     /// The observation log is full.
     LogFull,
-    /// The report was asked to generalize (forbidden surface).
-    GeneralizationDenied,
     /// The accumulator was reused across workloads without isolation.
     WorkloadMismatch,
 }
@@ -64,10 +62,6 @@ impl fmt::Display for LearnError {
                 )
             }
             Self::LogFull => write!(f, "the observation log is at its bound"),
-            Self::GeneralizationDenied => write!(
-                f,
-                "the report cannot generalize; only observed paths appear"
-            ),
             Self::WorkloadMismatch => {
                 write!(
                     f,
@@ -81,12 +75,27 @@ impl fmt::Display for LearnError {
 impl Error for LearnError {}
 
 /// The #56-style record-surface contract: bounded printable ASCII, and
-/// neither record-line prefixes nor assurance vocabulary.
+/// neither record-line prefixes nor assurance vocabulary — matched
+/// CASE-INSENSITIVELY (an uppercase form of assurance vocabulary must
+/// not ride into a row).
 fn usable(value: &str, reserved: &[&str]) -> bool {
     !value.is_empty()
         && value.len() <= MAX_NOTE_BYTES
         && value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
-        && !reserved.iter().any(|prefix| value.contains(prefix))
+        && !reserved
+            .iter()
+            .any(|prefix| value.to_ascii_lowercase().contains(prefix))
+}
+
+/// A verb is a TOKEN (no spaces, no delimiters): multi-token verbs
+/// would make the row serialization ambiguous between the path and the
+/// verb field.
+fn is_verb(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
 const RESERVED: [&str; 6] = [
@@ -122,6 +131,9 @@ impl UsageObservation {
             if !usable(field, &RESERVED) {
                 return Err(LearnError::MalformedObservation);
             }
+        }
+        if !is_verb(verb) {
+            return Err(LearnError::MalformedObservation);
         }
         const WILDCARD: [&str; 2] = ["*", "{"];
         if WILDCARD
@@ -195,8 +207,11 @@ impl Provenance {
     }
 }
 
+/// One observation set row: keyed by the exact (path, verb) pair —
+/// multi-verb usage is normal reality and every pair is its own
+/// literal row; nothing merges, so the report never invents.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct ObservedRow {
+pub struct ObservedRow {
     verb: String,
     count: u64,
     provenance_sessions: Vec<String>,
@@ -207,7 +222,7 @@ struct ObservedRow {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObservationLog {
     workload: String,
-    rows: BTreeMap<String, ObservedRow>,
+    rows: BTreeMap<(String, String), ObservedRow>,
     // Per-session next-ordinal expectations (provenance continuity).
     expected: BTreeMap<String, u64>,
     total: u64,
@@ -238,29 +253,23 @@ impl ObservationLog {
         if self.total >= MAX_OBSERVATIONS as u64 {
             return Err(LearnError::LogFull);
         }
-        // A path that arrives with a SECOND verb is a generalization
-        // attempt — the report would have to merge or invent, so the
-        // record refuses BEFORE consuming the ordinal or the count
-        // (only observed paths appear, exactly as observed).
-        if let Some(existing) = self.rows.get(&observation.path)
-            && existing.verb != observation.verb
-        {
-            return Err(LearnError::GeneralizationDenied);
-        }
         // Provenance continuity: each session's ordinals arrive in
-        // sequence; a forged or replayed ordinal refuses without
-        // consuming anything.
+        // sequence; a forged or replayed ordinal refuses WITHOUT
+        // consuming anything — and the expected map is read-only
+        // until every check passes, so refused records cannot grow it
+        // (the fresh-review MEDIUM: an entry inserted before the
+        // checks made refused records accumulate invisible state).
         let expected_next = self
             .expected
-            .entry(observation.provenance.session.clone())
-            .or_insert(0);
-        if observation.provenance.ordinal != *expected_next {
+            .get(&observation.provenance.session)
+            .copied()
+            .unwrap_or(0);
+        if observation.provenance.ordinal != expected_next {
             return Err(LearnError::ProvenanceMismatch);
         }
-        *expected_next += 1;
         let row = self
             .rows
-            .entry(observation.path.clone())
+            .entry((observation.path.clone(), observation.verb.clone()))
             .or_insert_with(|| ObservedRow {
                 verb: observation.verb.clone(),
                 count: 0,
@@ -271,6 +280,8 @@ impl ObservationLog {
             row.provenance_sessions.push(session);
         }
         row.count += 1;
+        self.expected
+            .insert(observation.provenance.session, expected_next + 1);
         self.total += 1;
         Ok(())
     }
@@ -292,11 +303,14 @@ impl ObservationLog {
     pub fn report(&self) -> String {
         let digest_text = {
             let mut hasher = Sha256::new();
-            for (path, row) in &self.rows {
-                hasher.update(path.as_bytes());
-                hasher.update(b" ");
-                hasher.update(row.verb.as_bytes());
-                hasher.update(b" ");
+            // Length-prefixed fields: the serialization over the
+            // (path, verb) key is INJECTIVE — no two distinct
+            // observation sets can share a digest (the fresh-review
+            // HIGH: space-joined fields collided a path with a
+            // trailing verb token against a split decomposition).
+            for ((path, verb), row) in &self.rows {
+                hasher.update(format!("{}:{}|", path.len(), path).as_bytes());
+                hasher.update(format!("{}:{}|", verb.len(), verb).as_bytes());
                 hasher.update(row.count.to_string().as_bytes());
                 hasher.update(b"\n");
             }
@@ -306,11 +320,13 @@ impl ObservationLog {
             "status: {OBSERVED_STATUS}\nworkload: {}\nobservations: {}\ncandidate-digest: {}\n",
             self.workload, self.total, digest_text
         );
-        for (path, row) in &self.rows {
+        for ((path, verb), row) in &self.rows {
             report.push_str(&format!(
-                "candidate[{}]: verb={} observed={}x sessions={}\n",
+                "candidate: path[{}]={} verb[{}]={} observed={}x sessions={}\n",
+                path.len(),
                 path,
-                row.verb,
+                verb.len(),
+                verb,
                 row.count,
                 row.provenance_sessions.len(),
             ));
