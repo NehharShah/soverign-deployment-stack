@@ -26,6 +26,7 @@ import platform
 import signal
 import socket
 import subprocess
+import time
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -158,7 +159,17 @@ class ReplacementTests(containment.ContainmentTests):
         self.grant_parities(self.a)
         # The neighbour observed nothing: its request counter moved by the
         # recorded pre-replacement delta only, and its sinks are untouched.
-        neighbor = self.app(self.b)
+        # Poll the counter twice with no suite action between: a delta on
+        # an idle counter is guest-intrinsic (retry or polling code), not
+        # suite traffic, and the failure record names it as such.
+        idle_probe = self.app(self.b)
+        time.sleep(1.0)
+        idle_after = self.app(self.b)
+        self.assertEqual(idle_after['requests'], idle_probe['requests'],
+                         f'neighbor counter moved while idle: '
+                         f'{idle_probe["requests"]} -> {idle_after["requests"]}, '
+                         f'last={idle_after["last"]!r}')
+        neighbor = idle_after
         self.assertEqual(neighbor['requests'], beta_requests,
                          f'neighbor moved: last={neighbor["last"]!r} '
                          f'at {neighbor["requests"]} vs {beta_requests}')
