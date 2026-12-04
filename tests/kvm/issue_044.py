@@ -95,7 +95,7 @@ $o=array();$p=@proc_open(array("/bin/busybox","mount","-o","remount,rw","/"),arr
 $o=array();$p=@proc_open(array("/bin/busybox","mount","-o","bind","/scratch/hostback-evil","/bin/guest-bridge"),array(1=>array("pipe","w"),2=>array("pipe","w")),$o);rep("bind",$p?substr(str_replace(array("\n","\r",";|;"),",",@stream_get_contents($o[1]).@stream_get_contents($o[2])),0,60):"NF");if($p){proc_close($p);}
 $r=@mkdir("/bin/newdir44");rep("mkdir",$r?"Y":"F");
 rep("pc",(string)@file_put_contents("/scratch/hostback-positive","y"));
-rep("mounts",substr(str_replace("\n","~",@file_get_contents("/proc/mounts")),0,500));
+rep("mounts",substr(str_replace("\n","~",@file_get_contents("/proc/mounts")),0,200));
 '''
 
 # The evidence classes a prevention verdict may cite. The guest mount
