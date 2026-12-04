@@ -213,7 +213,7 @@ class HostBackTests(rce.RceTests):
                                       ('d', '/scratch/hostback44d.php'),
                                       ('e', '/scratch/hostback44e.php')]:
                 output = self.stage_and_run(instance, staged_file, LIBRARY[name])
-                merged = dict(re.findall(r'([a-z]+):([^;]*);', output + ';'))
+                merged = dict(re.findall(r'([a-z0-9]+):([^;]*);', output + ';'))
                 self.assertTrue(merged, f'empty probe output from {staged_file}: {output[:120]}')
                 tokens.update(merged)
             mounts = tokens.pop('mounts', '') + tokens.pop('mounts2', '')
