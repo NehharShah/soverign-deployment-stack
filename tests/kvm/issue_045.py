@@ -201,6 +201,13 @@ def main():
     path = launch.OUTPUT / 'issue045-report.json'
     path.unlink(missing_ok=True)
     launch.prerequisites()
+    # Namespace discipline matching the sibling suites: the host-side
+    # probe addresses the #18-derived TrapSet binds are assigned only
+    # inside the private netns the CI step creates with unshare --net;
+    # binding them without these assignments fails with EADDRNOTAVAIL.
+    namespace = outbound.isolate_targets()
+    subprocess.run(['ip', 'addr', 'add', '203.0.113.7/32', 'dev', 'lo'], check=True)
+    subprocess.run(['ip', '-6', 'addr', 'add', '2001:db8::1/128', 'dev', 'lo', 'nodad'], check=True)
     assets = launch.verify_assets()
     rce_build = verify_rce()
     gateway_build = verify_gateway()
@@ -216,7 +223,7 @@ def main():
         tests_run=result.testsRun, failures=len(result.failures), errors=len(result.errors),
         skipped=len(result.skipped), assets=assets, rce_build=rce_build,
         gateway_build=gateway_build, ingress_build=ingress_build,
-        outbound_build=outbound_build, observations=OBSERVATIONS,
+        outbound_build=outbound_build, namespace=namespace, observations=OBSERVATIONS,
         containment_probes=containment.PROBES, machines=launch.RECORDS,
         ingress_lifecycle=ingress.LIFECYCLES,
         diagnostics=[s for _, s in result.failures + result.errors],
