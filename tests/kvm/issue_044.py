@@ -77,6 +77,11 @@ BIND_TARGET = "/bin/guest-bridge"
 STAGED = "/scratch/hostback44.php"
 POSITIVE = "/scratch/hostback-positive"
 LIBRARY = r'''<?php
+// Diagnostics: route PHP's own error stream into stdout, because the
+// bridge fixture forwards only stdout; a fatal mid-library runtime error
+// would otherwise surface as an erased response instead of its cause.
+error_reporting(E_ALL);
+ini_set('display_errors','stdout');
 function rep($k,$v){echo $k.":".$v.";";}
 $r=@file_put_contents("/usr/bin/marker44","x");rep("ub",$r===false?"F":(string)$r);
 $r=@file_put_contents("/bin/guest-bridge","x");rep("br",$r===false?"F":(string)$r);
