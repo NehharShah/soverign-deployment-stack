@@ -72,11 +72,11 @@ the reporter of any incident.
 This Code of Conduct is adapted from the
 [Contributor Covenant](https://www.contributor-covenant.org), version 2.1,
 available at
-https://www.contributor-covenant.org/version/2/1/code_of_conduct.html.
+<https://www.contributor-covenant.org/version/2/1/code_of_conduct.html>.
 
-Community impact guidelines were inspired by Mozilla's coc of conduct
+Community impact guidelines were inspired by Mozilla's code of conduct
 enforcement ladder.
 
 For answers to common questions about this code of conduct, see
-https://www.contributor-covenant.org/faq/. Translations are available at
-https://www.contributor-covenant.org/translations/.
+<https://www.contributor-covenant.org/faq/>. Translations are available at
+<https://www.contributor-covenant.org/translations/>.

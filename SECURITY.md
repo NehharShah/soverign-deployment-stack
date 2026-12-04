@@ -35,11 +35,17 @@ host gateway and transport, authority and policy semantics, credential
 lease and injection boundaries, identity mapping, artifact verification,
 and the CI/deployment workflow definitions.
 
-Out of scope: anything inside a compromised guest (residential
-confidentiality, tampering with guest-owned state), denial of service by
-an authorized workload, and attacks against the host operator or host
-kernel, which are outside the threat model
-([THREAT_MODEL.md](THREAT_MODEL.md)).
+Out of scope: confidentiality or integrity of data inside an already
+compromised guest, and attacks that are premised on a host operator or
+hypervisor that is already malicious or compromised, which the threat model
+excludes by design ([THREAT_MODEL.md](THREAT_MODEL.md)).
+
+Explicitly in scope: any escape or compromise across the guest-to-host
+boundary, including the Firecracker/jailer split, the vsock transport, and
+the trusted host gateway itself, since that boundary is exactly what the
+threat model protects. Abuse that stays inside a workload's approved effect
+budgets is a design condition rather than a report; bypassing the budget,
+ceiling, or approval controls is in scope.
 
 ## Design discussion
 

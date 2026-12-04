@@ -13,9 +13,10 @@ runtime, not an isolation product, and not an agent-security library. The
 bootstrap CLI demonstrates the authority workflow but cannot yet deploy
 workloads. The guest-containment experiments execute on Linux/KVM hosts only.
 Every claim below carries its recorded evidence status
-([INV-014](SECURITY_INVARIANTS.md)): `ENFORCED` where host-side tests prove the
-behavior, `OBSERVED` where a KVM fixture demonstrated it, `DECLARED` or
-`UNKNOWN` where the evidence does not yet exist. Distinctions are not collapsed.
+([INV-014](SECURITY_INVARIANTS.md)): `VERIFIED` where host-side test suites
+validate the behavior, `OBSERVED` where a KVM fixture demonstrated it,
+`DECLARED` or `UNKNOWN` where the evidence does not yet exist. Distinctions are
+not collapsed.
 
 ## Why Sovereign exists
 
@@ -52,7 +53,7 @@ The core decision is where authority lives. The guest is presumed hostile, so
 no credential, identity string, policy judgment, or network route may originate
 from it:
 
-```
+```text
 client ──> host ingress ──> per-instance vsock ──> hostile guest app + bridge
                                                         │ capability requests
                                                         ▼
@@ -89,19 +90,19 @@ Manifest of the primitives, each with its recorded evidence status in the
 
 | Primitive | State |
 | --- | --- |
-| Authority/evidence types, opaque capability names, claim scoping | ENFORCED host-side; API-level compile-fail gates prevent forged evidence states |
-| Normalized authority graph, subset-verified policy compiler, revision diffs | ENFORCED host-side; property suite pins constraint-tightening monotonicity |
-| Host gateway with deny-before-side-effect ordering; bounded vsock transport | ENFORCED host-side; OBSERVED in KVM suites (launch, vsock, ingress, outbound) |
-| Restricted HTTP connector; S3 bucket/prefix/operation gate; PostgreSQL compatibility endpoint with effective-role verification | ENFORCED host-side with official-vector signing (AWS SigV4) and negative suites |
-| Fail-closed external decision adapter; credential injection only into explicit approved locations | ENFORCED host-side; confused-deputy harness runs adversarial cases |
-| Vault-scoped credential leases under explicit TTL/approval | ENFORCED host-side ([evidence 029](docs/evidence/029.md)) |
-| Deployment-grant budget ledger: durable reservations, idempotent tokens, fail-closed leases | ENFORCED host-side; modeled in TLA+ and property/fuzz suites |
-| OCI digest-only ingestion, cosign verification-policy evaluation, SLSA provenance allow-lists, SPDX SBOM association | ENFORCED host-side; absence of verification evidence denies |
-| Identity: SPIFFE-style host-facts SVID mapping, OIDC web-identity federation broker, instance-binding ledger | ENFORCED host-side; guest identity strings are never trusted ([INV-010](SECURITY_INVARIANTS.md)) |
-| Private-connectivity policy (Tailscale optional) and native-VPC alternative provider consuming the same approved policy | ENFORCED host-side; provider replaceability pinned ([INV-015](SECURITY_INVARIANTS.md)) |
-| OTLP telemetry emission policy with no redirect or fallback surface; single collector bound at construction | ENFORCED host-side |
-| Single-node deploy gate, lifecycle replace operations, `sovereign prove` authority-report renderers (human + versioned JSON) | ENFORCED host-side via library and integration tests |
-| Guest image recipe (read-only root), guest bridge, Rust transport harness, jailed Firecracker fixtures | OBSERVED on KVM for launch, transport, replacement, eviction, persistence and revocation suites |
+| Authority/evidence types, opaque capability names, claim scoping | VERIFIED host-side; API-level compile-fail gates prevent forged evidence states |
+| Normalized authority graph, subset-verified policy compiler, revision diffs | VERIFIED host-side; property suite pins constraint-tightening monotonicity |
+| Host gateway with deny-before-side-effect ordering; bounded vsock transport | VERIFIED host-side; OBSERVED in the KVM suites (launch, vsock, gateway, ingress, outbound) |
+| Restricted HTTP connector; S3 bucket/prefix/operation gate; PostgreSQL compatibility endpoint with effective-role verification | VERIFIED host-side with official-vector signing (AWS SigV4); live PostgreSQL behavior UNKNOWN ([evidence 036](docs/evidence/036.md)) |
+| Fail-closed external decision adapter; credential injection only into explicit approved locations | VERIFIED host-side; confused-deputy harness runs adversarial cases |
+| Vault-scoped credential leases under explicit TTL/approval | VERIFIED at the host fixture level; live Vault behavior UNKNOWN ([evidence 029](docs/evidence/029.md)) |
+| Deployment-grant budget ledger: durable reservations, idempotent tokens, fail-closed leases | VERIFIED host-side; modeled in TLA+ within recorded bounds; KVM revocation leg pending ([evidence 048](docs/evidence/048.md)) |
+| OCI digest-only ingestion, cosign verification-policy evaluation, SLSA provenance allow-lists, SPDX SBOM association | VERIFIED host-side; absence of verification evidence denies |
+| Identity: SPIFFE-style host-facts SVID mapping, OIDC web-identity federation broker, instance-binding ledger | VERIFIED at the policy layer; mapping records DECLARED per invocation, live SPIRE attestation UNKNOWN ([evidence 064](docs/evidence/064.md)) |
+| Private-connectivity policy (Tailscale optional) and native-VPC alternative provider consuming the same approved policy | VERIFIED host-side; end-to-end remote-provider sweep needs the KVM limb; provider replaceability pinned ([INV-015](SECURITY_INVARIANTS.md)) |
+| OTLP telemetry emission policy with no redirect or fallback surface; single collector bound at construction | VERIFIED at the policy layer; live collector round not recorded ([evidence 065](docs/evidence/065.md)) |
+| Single-node deploy gate, lifecycle replace operations, `sovereign prove` authority-report renderers (human + versioned JSON) | VERIFIED on this host through the integration suites; no live deployment round |
+| Guest image recipe (read-only root), guest bridge, Rust transport harness, jailed Firecracker fixtures | OBSERVED on KVM in the launch, transport, gateway, ingress and outbound suites; replacement, immutable-root, persistence and revocation suites are DECLARED/UNKNOWN until the consolidated hardware round ([release-gates rows 6 and 7](docs/release-gates.md)) |
 | End-to-end post-RCE containment demonstration (real PHP RCE, retained allowed capability, 26 denial probes) | OBSERVED in the KVM suite ([evidence 018](docs/evidence/018.md), [062](docs/evidence/062.md)); consolidated re-run pending CI |
 
 `DECLARED`/`UNKNOWN` statuses in the evidence, including the 2026 CI-run
@@ -132,8 +133,8 @@ backlog (GitHub Actions minutes exhausted), are itemized in
 ## Quick start
 
 Prerequisites: any Unix-like host with a C toolchain and Rustup. Network access
-to crates.io. No live services are needed for the bootstrap; KVM/`/dev/kvm`
-stuff below requires Linux x86_64.
+to crates.io. No live services are needed for the bootstrap; the KVM steps
+below require a disposable Linux x86_64 host with `/dev/kvm`.
 
 ```sh
 git clone https://github.com/NehharShah/sovereign-deployment-stack.git
@@ -147,12 +148,14 @@ just deps                       # cargo-deny (licenses, sources, bans) + RustSec
 cargo run --locked -- --help
 ```
 
-`just check` succeeds with no live services. On this development host the
-workspace currently executes 634 unit/library tests and 552 integration tests,
-with 68 compile-fail (rustdoc) API gates recording on top; execute
-[verification.md](docs/verification.md) for the per-category commands. Names
-and counts drift; the commit that produced an evidence document is the record,
-not the README.
+`just check` succeeds with no live services. On this development host, at the
+current tree, the workspace executes 4 unit tests, 552 integration tests in the
+root evidence suites plus 146 in crate-suite integration tests, and 68
+compile-fail (rustdoc) API gates, all passing; [verification.md](docs/verification.md)
+records the per-category commands and what each category does and does not
+evidence. Names and counts drift; the commit that produced an evidence document
+is the record, not the README. `just demo` intentionally exits 2 with its named
+blocking issue until its runner exists; it does not skip or pretend.
 
 ### The candidate-policy walk-through
 
@@ -206,16 +209,20 @@ explicitly; skipping a guest fixture in CI is an error, not a "PASS".
 
 ## Adversarial testing and attack matrix
 
-The [attack matrix](docs/security/attack-matrix.md) maps 20 attack classes to
-the exact suites, guest-fixture counts, and invariant IDs that cover them: raw
-guest socket bypass, credential reflection, CID/instance-identity spoofing,
-metadata-service retrieval, approval-peak replay, budget-amplification on
-restart, OIDC replay, admission-window races.
+The [attack matrix](docs/security/attack-matrix.md) defines 20 stable attack
+classes (AT-001 through AT-020) with their invariant IDs, and maps each class
+to the exact suites that try to falsify it: guest kernel compromise (AT-001),
+metadata and private egress (AT-002), cross-workload identity spoofing
+(AT-003), credential reflection through allowed endpoints (AT-005), replica
+and restart amplification (AT-009), revocation races (AT-015), resource
+exhaustion (AT-018), and evidence dishonesty (AT-020) among them. The
+aggregating harness ([evidence 084](docs/evidence/084.md)) links every row to
+its runnable suite and its derived evidence class; guest-fixture counts per
+suite live there and in [verification.md](docs/verification.md).
 
-Reproducing an experiment from CI means checkout of the tagged commit, a KVM
-host with the documented preparation steps, and running the suite command on
-the right target: KVM targets can be reproduced from
-[verification.md](docs/verification.md) rows.
+Reproducing an experiment means a checkout of the recorded commit, a KVM host
+with the documented preparation steps, and running the suite command from the
+matching [verification.md](docs/verification.md) row.
 
 ## Project maturity and honest limitations
 
@@ -229,9 +236,11 @@ The bootstrap research is deep but narrow. To calibrate expectations:
   mitigation, not a current guarantee.
 - **Policy subset larger than support.** The subset gate guarantees
   `Authority(compiled) ⊆ Authority(source)` for typed resources the models
-  cover; scenarios beyond the modeled connectors (HTTP constructor semantics,
-  arbitrary SQL semantics, exotic reference flags) remain UNKNOWN, stated in
-  the [SCIM/connector boundary doc](docs/enterprise/integrations.md).
+  cover; what lies beyond them stays UNKNOWN on purpose. The database case is
+  recorded concretely in [evidence 036](docs/evidence/036.md) (no SQL parsing,
+  live catalog behavior UNKNOWN, unsupported statement shapes refusing
+  outright), and the per-connector obligations are stated in
+  [ARCHITECTURE.md](ARCHITECTURE.md).
 - **The CI story is currently degraded.** GitHub Actions billing exhaustion
   means main-branch CI has been failing with a 0-step quota signature; local
   `just check` / `just deps` on the recorded commit are the trusted gates. See
@@ -253,7 +262,7 @@ The bootstrap research is deep but narrow. To calibrate expectations:
 | [SECURITY_INVARIANTS.md](SECURITY_INVARIANTS.md) | The 15 normative invariants (INV-001..INV-015) with the test/attack traceability table |
 | [docs/verification.md](docs/verification.md) | Test taxonomy, exact commands, per-category evidence, CI behavior |
 | [docs/release-gates.md](docs/release-gates.md) | The 20 first-release verification gates and their recorded statuses |
-| [docs/security/attack-matrix.md](docs/security/attack-matrix.md) | Attack classes, suites, fixture counts and enforcement evidence |
+| [docs/security/attack-matrix.md](docs/security/attack-matrix.md) | The 20 attack classes, their invariant and suite linkage |
 | [docs/adr/README.md](docs/adr/README.md) | Architecture decision records (accepted decisions, alternatives, gates) |
 | [docs/research/landscape.md](docs/research/landscape.md) | The landscape collision review and the falsified-thesis ledger |
 | [docs/enterprise/integrations.md](docs/enterprise/integrations.md) | Identity, secret, artifact and deployment integration boundaries |
@@ -262,9 +271,26 @@ The bootstrap research is deep but narrow. To calibrate expectations:
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for the repository-specific workflow.
 Security-sensitive contributions default to `#![forbid(unsafe_code)]`, fail
-closed, and carry fresh adversarial review before merging. The backend
-maintainers PR gate keeps CRITICAL/HIGH review findings open until resolved or
-explicitly accepted.
+closed, and carry fresh adversarial review before merging. CRITICAL and HIGH
+review findings block merge until they are fixed or the maintainers explicitly
+accept them as out-of-scope risk.
+
+## Comparison with existing approaches
+
+The honest framing is in the research doc: several existing tools already
+overlap parts of this problem space, and the landscape review explicitly
+falsified the weaker versions of Sovereign's thesis. Firecracker, gVisor, and
+Kata Containers are complementary infrastructure: they isolate the guest
+boundary (gVisor and Kata more deeply than Firecracker alone), but none of
+them decides which business operations a compromised workload may perform or
+keeps broker credentials out of its reach. Secretless Broker, srt-proxy and
+agent sandboxing tools cover part of the same territory; the research verdict
+commits Sovereign to reusing them where their contracts fit and to treating
+"composition satisfies the contract" as a stop condition. Policy engines
+(Cedar, OPA) are complementary request evaluators, not egress-enforcement
+boundaries. See the
+[collision analysis](docs/research/landscape.md#falsification-first) for the
+per-project comparison and its recorded evidence gaps.
 
 ## Security disclosures
 
