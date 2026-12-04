@@ -93,6 +93,12 @@ class ReplacementTests(containment.ContainmentTests):
         new = self.instance(principal, cid)
         self.assertNotEqual(new[0].process.pid, old_pid,
                             'a stale process identity claims to be the new instance')
+        # The fresh guest boots the plain echo fixture (bridge-fixture
+        # default): re-select the vulnerable PHP fixture so the staged
+        # probes exercise real evaluation, matching the initial
+        # compromise() state without its nonce ceremony.
+        status, data = new[2].exchange(b'php-vuln', opcode=7)
+        self.assertEqual((status, data), (0, b'OK'))
         # Rebind the caller's attribute (the 047 pattern): every call
         # site addresses self.a/self.b after a replacement.
         for key in ('a', 'b'):
