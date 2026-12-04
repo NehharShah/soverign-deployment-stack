@@ -1,7 +1,49 @@
 # Security policy
 
-Sovereign is pre-alpha research. No version is supported for production isolation. The bootstrap CLI does not sandbox applications.
+Sovereign is pre-alpha research. No version is supported for production
+isolation, and the bootstrap CLI does not sandbox applications.
 
-Do not put exploitable vulnerabilities, credentials or customer data in public issues. Use the repository's GitHub “Report a vulnerability” private advisory flow if enabled; availability is not confirmed at bootstrap. If that flow is unavailable, ask the maintainer to enable a private reporting channel without including exploit details. No monitored security email or response SLA has been established; release readiness issue 085 must establish both reporting and response ownership before a release.
+## Reporting a vulnerability
 
-Public design questions and sanitized test descriptions are welcome. Scope reports using immutable invariant IDs, affected commit/configuration, prerequisites, expected/actual behavior, impact and a local reproduction. Do not test third-party infrastructure. See THREAT_MODEL.md for residual trust and limitations.
+Use GitHub's private vulnerability reporting on this repository (the
+"Report a vulnerability" button under the repository Security tab). If the
+channel has not been enabled yet, ask the maintainer to enable a private
+reporting channel before including exploit details, so the report never
+passes through a public surface.
+
+Vulnerability reports go to the project maintainer, who owns triage and
+response. There is no monitored security email or paid bounty program. The
+maintainer's working commitment is an initial triage response within one
+week and a public advisory (or a rationale for no advisory) for confirmed
+vulnerabilities once the project makes its first proper release.
+
+## What to include
+
+- The immutable invariant ID(s) from SECURITY_INVARIANTS.md that the report
+  bears on, if known.
+- The affected commit, configuration and build inputs.
+- Prerequisites, including any KVM hardware the reproduction needs.
+- Expected versus actual behavior, impact assessment, and a local
+  reproduction. All adversarial fixtures must target locally controlled
+  destinations. Do not probe third-party systems.
+- Any environment assumptions that the claim depended on for testing.
+
+## Scope
+
+In scope: the trusted Rust core under `src/` and `crates/`, the
+host gateway and transport, authority and policy semantics, credential
+lease and injection boundaries, identity mapping, artifact verification,
+and the CI/deployment workflow definitions.
+
+Out of scope: anything inside a compromised guest (residential
+confidentiality, tampering with guest-owned state), denial of service by
+an authorized workload, and attacks against the host operator or host
+kernel, which are outside the threat model
+([THREAT_MODEL.md](THREAT_MODEL.md)).
+
+## Design discussion
+
+Public design questions are welcome as regular issues. Sanitized attack
+descriptions (without working exploit paths against real credentials) are
+also acceptable in issues. The record of systematic adversarial
+experimentation is [docs/security/attack-matrix.md](docs/security/attack-matrix.md).

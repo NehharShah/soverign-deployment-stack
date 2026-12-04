@@ -1,0 +1,7 @@
+{
+  "name": "payments",
+  "dependencies": {
+    "bcrypt": "^5.1.0",
+    "pg": "^8.11.0"
+  }
+}
