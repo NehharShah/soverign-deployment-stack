@@ -1,0 +1,13 @@
+program,channel,class,status,next_action,note
+E2B for Startups,form,POTENTIALLY ELIGIBLE,blocked-on-questionnaire,"wait for consolidated questionnaire answers; form at e2b.dev/startups/apply","highest technical fit; capacity-limited program"
+NLnet,email then form,ELIGIBLE-BY-PUBLISHED-RULES,blocked-on-flags,"re-verify nlnet.nl/propose URL live; maintainer must clear the H-1B income flag before any acceptance","no cash is accepted without professional review"
+JetBrains OSS,form,POTENTIALLY ELIGIBLE,verify-first,"re-fetch the program page body (JS-rendered) and confirm criteria before applying"
+AWS Activate Founders,form,POTENTIALLY ELIGIBLE,blocked-on-questionnaire,"needs Builder ID email + paid-tier account decision (card verification)","card is verification; no spend is committed by the credits"
+RunPod Starter,form,POTENTIALLY ELIGIBLE,blocked-on-questionnaire,"needs business email + live website + LinkedIn; decide email and site","only after the maintainer confirms the presence question"
+Civo,form,POTENTIALLY ELIGIBLE,queued,"apply once the questionnaire and the nested-KVM-on-VM experiment are both answered","GPU excluded; core compute only"
+Crusoe Intelligence Foundry,form,POTENTIALLY ELIGIBLE,queued,"apply only with a concrete 30-day spendable plan (their required timing window)"
+Google Cloud Start tier,form,NEEDS CONFIRMATION,verify-first,"fetch the live page and confirm the no-partner tier and its wording"
+Grafana Startup Program,typeform,POTENTIALLY ELIGIBLE,queued,"OSS-migration framing; low technical priority","observability story in-repo does not need this; keep effort low"
+Hetzner,outreach,NEEDS CONFIRMATION,draft-ready,"send the outreach letter on maintainer approval","clearest bare-metal KVM fit"
+Denvr/Crusoe/CoreWeave,outreach,NEEDS CONFIRMATION,draft-ready,"send after the research roadmap R3 is frozen into a one-round commitment"
+Sovereign Tech Agency,n/a,BLOCKED,excluded,"EU/EEA residency required; record stands"
