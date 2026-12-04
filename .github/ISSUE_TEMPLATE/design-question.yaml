@@ -1,0 +1,16 @@
+name: Design question
+description: A question or proposal touching architecture, invariants, or the threat model.
+labels: ["design"]
+body:
+  - type: textarea
+    id: question
+    validations:
+      required: true
+    attributes:
+      label: Question or proposal
+      description: Reference the affected ADR, invariant (INV-001..INV-015), or threat-model boundary.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence or prior work
+      description: Upstream documentation, specifications, or existing repository evidence documents.
