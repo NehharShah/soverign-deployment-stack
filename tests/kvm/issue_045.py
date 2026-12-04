@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 import issue_010 as launch
 import issue_011 as transport
 import issue_015 as ingress
+import issue_016 as outbound
 import issue_018 as containment
 
 from prepare_gateway import verify as verify_gateway
