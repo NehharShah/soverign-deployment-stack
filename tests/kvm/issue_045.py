@@ -141,6 +141,8 @@ class ReplacementTests(containment.ContainmentTests):
         pre_alpha = self.app(self.a)
         beta_requests = self.app(self.b)['requests']
         replaced = self.replacement(self.a, 'alpha', 3)
+        mid_beta = self.app(self.b)
+        replaced['beta_checkpoint_after_replacement'] = mid_beta['requests']
         self.assertTrue(replaced['generation_reallocated'])
         # The old connection/CID stack is gone and the process is dead:
         # a stale exchange cannot even be framed (control was closed) and
@@ -178,6 +180,7 @@ class ReplacementTests(containment.ContainmentTests):
                        principal='beta', cid=4, verdict='D', guard=('alpha',))
         self.permitted(self.a)
         pre_alpha = self.app(self.a)
+        pre_alpha['checkpoint'] = 'pre'
         replaced = self.replacement(self.b, 'beta', 4)
         self.assertEqual(self.app(self.b, b'sentinel'), b'')
         self.scratch_is_empty(self.b, ['/scratch/l'])
