@@ -125,7 +125,7 @@ class HostBackTests(rce.RceTests):
         # Stage an arbitrary-length probe through the 128-byte bounded
         # exploit channel (#18 technique), verify the staged bytes by
         # digest, run it, and return its token output.
-        bodies = rce.staging_bodies(path, source.encode())
+        bodies = staging_bodies(path, source.encode())
         for body in bodies[:-1]:
             launch.require(len(body) <= rce.MAX_BODY, 'staging body exceeds the app bound')
             self.assertEqual(self.exploit(instance, body)[0], b'HTTP/1.1 200 OK')

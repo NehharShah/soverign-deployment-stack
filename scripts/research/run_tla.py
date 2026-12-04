@@ -35,7 +35,8 @@ MODELS = [dict(name='strong', cfg='GrantLifecycleStrong.cfg', expect='invariants
 
 def run_tlc(cfg: str) -> tuple[int, str, str]:
     completed = subprocess.run(
-        ['java', '-cp', str(TLC), 'tlc2.TLC', '-deadlock', str(TLA_DIR / cfg)],
+        ['java', '-cp', str(TLC), 'tlc2.TLC', '-deadlock',
+         '-config', cfg, 'GrantLifecycle.tla'],
         capture_output=True, text=True, timeout=900, cwd=str(TLA_DIR))
     return completed.returncode, completed.stdout, completed.stderr
 

@@ -5,8 +5,7 @@
 Issue #44 (area: runtime, risk: high, phase 4): guest filesystem changes
 must not mutate the host-backed executable state that subsequent
 instances boot from — enforced and evidenced through the whole launch,
-run and stop lifecycle. INV-001/002/005/008/009/010/014. Blockers
-#18/#24 closed.
+run and stop lifecycle. INV-001/002/005/008/009/010/014. Blockers #18/#24 closed.
 
 ## Context
 

@@ -5,8 +5,7 @@
 Issue #42 (area: verification, risk: high, phase 4): report the authority
 changes **between two deployment-revision manifests** so a reviewer sees
 newly granted operations, relaxed limits and changed provider mappings
-before approval. INV-001/004/005/011/012/014. Blocker #41 closed (PR
-#130).
+before approval. INV-001/004/005/011/012/014. Blocker #41 closed (PR#130).
 
 ## Context
 

@@ -13,6 +13,7 @@ origin/main eaf6a58. Findings merged by id; every resolution re-verified.
 ## Findings, severity, evidence, disposition
 
 ### R1 HIGH — a fabricated executed-count in release evidence
+
 **Evidence:** docs/evidence/077.md:54 claimed "197 regression shapes";
 tests/issue_077.rs's regression_corpus() contains exactly 8 named
 shapes ("197" appears in no commit ever, `git log -S 197` empty).
@@ -21,6 +22,7 @@ The AT-020/INV-014 evidence-dishonesty class. **Disposition:** RESOLVED
 per-shape assertion semantics.
 
 ### R2 HIGH — the suite's own text contradicted its behavior
+
 **Evidence:** two dead assertions: the release replay loop asserted
 only the over-frame branch, and the manifest-overflow case ended in the
 tautology `assert!(parse.is_err() || parse.is_ok())` (true under any
@@ -32,6 +34,7 @@ unwired shape), the tautology now pins the concrete refusal, and the
 fuzz asserts embed seed/iteration/input in every failure context.
 
 ### R3 HIGH — a vacuous "monotonicity" property (self-referential arithmetic)
+
 **Evidence:** tests/issue_079.rs property 1 computed `loose = v <= L`
 and `tight = v <= L-1` from the same integers, then asserted the
 unsatisfiable difference — 0.00s runtime, green under ANY mutation of
@@ -43,6 +46,7 @@ manifest (the limit substituted in the source, uniqueness-asserted);
 a mutation of the compiler's comparison semantics now fails it.
 
 ### R4 HIGH — four bypass shapes across the supply-chain pins
+
 **Evidence (each demonstrated with a port of the scanner or a live
 `cargo metadata` probe):** (a) a section header with a trailing comment
 desynchronized the header classifier, hiding following entries; (b)
@@ -51,7 +55,7 @@ desynchronized the header classifier, hiding following entries; (b)
 (c) a symlinked `.cargo -> /outside` left the override scan clean while
 cargo honored the redirected registry; (d) the deny.toml record parser
 missed `id="RUSTSEC-…"` (no space) and counted a quoted id inside a
-comment as a record. **Disposition:** RESOLVED in tests/issue_081.rs — 
+comment as a record. **Disposition:** RESOLVED in tests/issue_081.rs —
 comment-stripped header classification, family-token-based
 section/child-table routing ([workspace.dependencies.*],
 [target.'cfg(..)'.dependencies.*], [dependencies.*] in entry AND child
@@ -64,6 +68,7 @@ comment-stripped and spacing-insensitive — each shape added to the
 canary suite.
 
 ### R5 HIGH — the attack-matrix corrections dropped an enforced invariant / linked a phantom one
+
 **Evidence:** (a) AT-019's INV-012 drop removed the row's only real
 authority-inflation denial — tests/issue_069.rs's require_parity
 refusals ARE INV-012 semantics, invisible to both authorities only
@@ -83,6 +88,7 @@ AT-016/INV-007 (the row's other invariant) links through the inventory
 (050-054,067) as intended.
 
 ### R6 HIGH — the consolidated matrix leg has no working execution vehicle
+
 **Evidence:** every CI job at HEAD fails at startup (billing:
 "The job was not started because recent account payments have
 failed..."); the 084 evidence marks the consolidated hardware leg
@@ -95,6 +101,7 @@ necessity acceptance is NOT claimed by this review; the condition is
 surfaced for maintainer action.
 
 ### R7 MEDIUM — the attack-matrix guest verdict was returncode-only
+
 **Evidence:** a suite exiting 0 with ZERO executed tests (or failing
 open on absent hardware with no skip vocabulary — the disclosed
 aliased-skip limit only covers a subset) would still report
@@ -104,6 +111,7 @@ a zero-test or non-unittest runner fails the matrix with the
 GUEST-LEG-FAILED fragment.
 
 ### R8 MEDIUM — a stale report could survive a failed run
+
 **Evidence:** on an early linkage failure the report file was untouched,
 so a previous OBSERVED-ON-HARDWARE/GUEST-LEG-FAILED fragment (different
 matrix digest) survived unchanged. **Disposition:** RESOLVED — every
@@ -112,6 +120,7 @@ terminal state writes its own fragment (LINKAGE-FAILED / UNVERIFIED-
 WITHOUT-HARDWARE / OBSERVED-ON-HARDWARE).
 
 ### R9 MEDIUM — scan-scope and regex gaps
+
 **Evidence:** the skip-mechanics scan was non-recursive (nested
 modules escaped the "whole tests/kvm directory" claim); the INV id
 vocabulary regex had no digit boundary ("INV-0065" declared INV-006).
@@ -119,12 +128,14 @@ vocabulary regex had no digit boundary ("INV-0065" declared INV-006).
 binary, not .py) and the group-level digit boundary.
 
 ### R10 MEDIUM — a stale taxonomy count
+
 **Evidence:** docs/verification.md's KVM HARNESS row claimed 44
 hardware-independent checks; the same command (unittest discovery,
 now including the #084 corpus) runs 57. **Disposition:** RESOLVED —
 corrected to 57 (verified by execution).
 
 ### R11 LOW — stale normative wording
+
 **Evidence:** THREAT_MODEL.md called the implemented-and-enforced
 budget-persistence obligations "design obligations, not implemented
 guarantees"; the root Cargo.toml chrono comment implied the feature
@@ -136,9 +147,11 @@ obligations; the Cargo.toml note now matches the measured record and
 names the live control; the comment marker repaired.
 
 ### R12 INFO — disclosed residual limits (recorded, accepted as limits)
+
 **Evidence:** the aggregator docstring/plan/evidence disclose the static
 scan's scope; the Kani spike's own disclosure covers its proof domain.
 The residual classes as the reviewers demonstrated them:
+
 - The skip-mechanics scan is static: runtime-aliased dispatch
   (demonstrated) remains a review-level residual, disclosed in the
   aggregator, plan and evidence.

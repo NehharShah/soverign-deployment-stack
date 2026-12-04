@@ -1,0 +1,4 @@
+# Force LF line endings for CI text formats. Windows checkouts otherwise
+# get CRLF, breaking exact-text pins over workflow files.
+*.yml text eol=lf
+*.yaml text eol=lf

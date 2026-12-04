@@ -5,8 +5,7 @@
 Issue #77 / work item **077**: bounded reproducible fuzz SMOKE over
 the untrusted-input parsers — truncation, length overflow, unknown
 version and PARSER DIFFERENTIALS must not panic and must not change
-authorization meaning. INV-001/004/005/011/012/014. Blockers
-#14/#19/#25 closed.
+authorization meaning. INV-001/004/005/011/012/014. Blockers #14/#19/#25 closed.
 
 ## Decisions
 

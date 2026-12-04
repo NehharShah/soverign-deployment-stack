@@ -1,4 +1,4 @@
-MODULE GrantLifecycle
+---- MODULE GrantLifecycle ----
 
 (***************************************************************************)
 (* Issue #49: a bounded TLA+ model of the #48 grant lifecycle - durable    *)
@@ -39,21 +39,25 @@ VARIABLES
   spent,          \* durable cumulative committed effects
   reserved,       \* currently held reservation slots
   rev,            \* the revocation marker
-  leases,         \* per token: "none" | "settled" | expiry tick (live)
+  leases,         \* per token: 0 (none) | 1 (settled) | expiry tick + 2 (live)
   committed,      \* tokens that ever settled
   committedTotal, \* the cumulative settlement count over all epochs
   tick            \* the host monotonic tick
 
-LiveExpiry == 1..(MAX_TICK + LEASE_TTL)
+\* Lease codes: 0 = none, 1 = settled, t + 2 = a live lease expiring at
+\* tick t (kept all-numeric: TLC fingerprinting refuses mixed-type sets).
+LeaseNone == 0
+Settled == 1
+LiveExpiry == 2..(MAX_TICK + LEASE_TTL + 1)
 
 TypeOk ==
   /\ epoch \in {0} \cup (1..MAX_TICK + 2)
   /\ epochSe \subseteq 1..MAX_TICK + 2
-  /\ Cardinality(epochSe) <= MAX_RENEWALS
+  /\ Cardinality(epochSe) <= MAX_RENEWALS + 1 \* renewal-retired epochs plus the revoke-retired current epoch
   /\ rev \in BOOLEAN
   /\ spent + reserved <= BUDGET_TOTAL
   /\ spent >= 0 /\ reserved >= 0
-  /\ leases \in [TOKENS -> {"none", "settled"} \union LiveExpiry]
+  /\ leases \in [TOKENS -> ({LeaseNone, Settled} \union LiveExpiry)]
   /\ committed \subseteq TOKENS
   /\ committedTotal \in Nat
   /\ tick \in 0..MAX_TICK
@@ -64,7 +68,7 @@ Init ==
   /\ rev = FALSE
   /\ spent = 0
   /\ reserved = 0
-  /\ leases = [t \in TOKENS |-> "none"]
+  /\ leases = [t \in TOKENS |-> LeaseNone]
   /\ committed = {}
   /\ committedTotal = 0
   /\ tick = 0
@@ -75,7 +79,7 @@ Reserve(t, now) ==
   /\ ~rev
   /\ now <= MAX_TICK
   /\ ~t \in committed
-  /\ leases[t] = "none"
+  /\ leases[t] = LeaseNone
   /\ spent + reserved + 1 <= BUDGET_TOTAL
   /\ reserved' = reserved + 1
   /\ leases' = [leases EXCEPT ![t] = now + LEASE_TTL]
@@ -89,7 +93,7 @@ Commit(t, now) ==
   /\ now <= leases[t]
   /\ spent' = spent + 1
   /\ reserved' = reserved - 1
-  /\ leases' = [leases EXCEPT ![t] = "settled"]
+  /\ leases' = [leases EXCEPT ![t] = Settled]
   /\ committed' = committed \cup {t}
   /\ committedTotal' = committedTotal + 1
   /\ UNCHANGED <<epoch, epochSe, rev, tick>>
@@ -102,7 +106,7 @@ Expire(t, now) ==
   /\ leases[t] \in LiveExpiry
   /\ now > leases[t]
   /\ reserved' = reserved - 1
-  /\ leases' = [ leases EXCEPT ![t] = "none" ]
+  /\ leases' = [ leases EXCEPT ![t] = LeaseNone ]
   /\ UNCHANGED <<epoch, epochSe, spent, rev, committed, committedTotal, tick>>
 
 \* Revoke the grant: terminal in the strong model. epoch 0 is the marker
@@ -116,7 +120,7 @@ Revoke ==
   /\ rev' = TRUE
   /\ epoch' = 0
   /\ reserved' = 0
-  /\ leases' = [t \in TOKENS |-> "none"]
+  /\ leases' = [t \in TOKENS |-> LeaseNone]
   /\ epochSe' = epochSe \cup {epoch}
   /\ UNCHANGED <<spent, committed, committedTotal, tick>>
 
@@ -132,8 +136,8 @@ Tick ==
 \* settlement count and the committed-token set stay as history. In the
 \* weakened model it also accepts a revoked grant, REWINDS the epoch and
 \* zeroes the ledger - the reviewed defect.
-Retired == CHOOSE e \in SomeRetired : TRUE
 SomeRetired == {e \in epochSe : \A o \in epochSe : o <= e}
+Retired == CHOOSE e \in SomeRetired : TRUE
 
 Renew(now) ==
   /\ now <= MAX_TICK
@@ -151,7 +155,7 @@ Renew(now) ==
   /\ epochSe' = IF (WEAK_RENEW /\ rev) THEN epochSe ELSE epochSe \cup {epoch}
   /\ spent' = 0
   /\ reserved' = 0
-  /\ leases' = [t \in TOKENS |-> "none"]
+  /\ leases' = [t \in TOKENS |-> LeaseNone]
   /\ committed' = committed
   /\ committedTotal' = IF WEAK_RENEW THEN 0 ELSE committedTotal
   /\ tick' = now
@@ -177,4 +181,6 @@ NoResurrect ==
   (rev = TRUE) => (epoch = 0 \/ WEAK_RENEW)
 
 \* The full specification: every step is an action or a stutter.
-Spec == Init /\ [][Next]<<epoch, epochSe, spent, reserved, rev, leases, committed, committedTotal, tick>>
+Spec == Init /\ [][Next]_<<epoch, epochSe, spent, reserved, rev, leases, committed, committedTotal, tick>>
+====
+

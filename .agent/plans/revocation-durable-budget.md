@@ -80,4 +80,3 @@ Fresh critical review complete: the HIGH revocation-is-terminal fix
 alignment and hygiene items resolved; 8/8 host-crate tests. Harness
 DECLARED/UNKNOWN pending its KVM-host execution (CI job). Ready for
 merge at the verified head SHA.
-
