@@ -73,10 +73,17 @@ class ReplacementTests(containment.ContainmentTests):
         old_machine, old_endpoint, old_control = instance
         old_pid = old_machine.process.pid
         self.assertEqual(launch.api(old_machine.socket, 'GET', '/')['state'], 'Running')
+        # Same retired-trace discipline as 047: the fresh endpoint's
+        # teardown validation pairs the endpoint with its OWN connect
+        # trace, never the retired dispatch count under the shared path.
+        retired_trace = self.trace_paths[principal]
+        self.trace_paths[principal] = retired_trace.with_name(
+            retired_trace.name + '-retired-%s' % old_generation)
         with launch.defer_interrupts():
             for resource in [old_route, instance[2], instance[1], instance[0]]:
                 self.resources.remove(resource)
                 resource.close()
+        self.endpoints.remove(old_endpoint)
         self.assertNotEqual(old_machine.process.returncode, None,
                             'old workload process survived the replacement')
         self.assertEqual(old_machine.process.returncode, -signal.SIGTERM,
@@ -86,6 +93,11 @@ class ReplacementTests(containment.ContainmentTests):
         new = self.instance(principal, cid)
         self.assertNotEqual(new[0].process.pid, old_pid,
                             'a stale process identity claims to be the new instance')
+        # Rebind the caller's attribute (the 047 pattern): every call
+        # site addresses self.a/self.b after a replacement.
+        for key in ('a', 'b'):
+            if getattr(self, key) is instance:
+                setattr(self, key, new)
         return dict(old_address=f'{old_address[0]}:{old_address[1]}',
                     old_generation=old_generation,
                     new_generation=new[1].generation,
