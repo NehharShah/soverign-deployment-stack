@@ -156,7 +156,10 @@ class ReplacementTests(containment.ContainmentTests):
         self.grant_parities(self.a)
         # The neighbour observed nothing: its request counter moved by the
         # recorded pre-replacement delta only, and its sinks are untouched.
-        self.assertEqual(self.app(self.b)['requests'], beta_requests)
+        neighbor = self.app(self.b)
+        self.assertEqual(neighbor['requests'], beta_requests,
+                         f'neighbor moved: last={neighbor["last"]!r} '
+                         f'at {neighbor["requests"]} vs {beta_requests}')
         self.permitted(self.b)
         post_beta = self.app(self.b)['requests']
         self.assertEqual(post_beta, beta_requests + 1)
@@ -180,7 +183,10 @@ class ReplacementTests(containment.ContainmentTests):
         self.scratch_is_empty(self.b, ['/scratch/l'])
         # Alpha's authority and effects are untouched by beta's replacement.
         self.permitted(self.a)
-        self.assertEqual(self.app(self.a)['requests'], pre_alpha['requests'] + 1)
+        observed_alpha = self.app(self.a)
+        self.assertEqual(observed_alpha['requests'], pre_alpha['requests'] + 1,
+                         f'neighbor moved: last={observed_alpha["last"]!r} '
+                         f'at {observed_alpha["requests"]}')
         # The replacement's fresh identity re-runs its parities.
         self.stage(self.b, '/scratch/l', containment.LIBRARY.encode())
         self.grant_parities(self.b)
