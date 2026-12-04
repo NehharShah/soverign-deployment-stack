@@ -183,6 +183,14 @@ class HostBackTests(rce.RceTests):
         # positive control. Outcomes are recorded, not asserted: the
         # host-side digest is the verdict.
         for index, instance in enumerate([self.a, self.b]):
+            # Discriminator: a minimal staged file with a trivial include.
+            # If this fails, the include path itself is broken on this
+            # image; if it passes, the failing input is the library body.
+            MINI = '<?php echo "ok44";'
+            self.stage_and_run(instance, '/scratch/mini44.php', MINI)
+            self.assertEqual(
+                self.exploit(instance, b'include "/scratch/mini44.php";')[1],
+                b'ok44', 'minimal staged include failed: the include path itself')
             output = self.stage_and_run(instance, STAGED, LIBRARY)
             # The mounts value carries colons and newlines of its own: it is
             # the last probe output and splits off verbatim.
