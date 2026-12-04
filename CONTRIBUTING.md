@@ -1,25 +1,91 @@
 # Contributing
 
-## One issue per implementation context
+Thanks for looking at Sovereign. This is a security-focused research
+repository, so contribution rules are stricter than a typical Rust
+project. Read ARCHITECTURE.md, THREAT_MODEL.md and
+SECURITY_INVARIANTS.md before proposing a change: most design constraints
+come from those documents and are not re-litigated per pull request.
 
-Read AGENTS.md and `.agent/NEXT.md`. Confirm the issue is open and explicit blockers closed. Fetch main, create a fresh branch from the updated origin/main, plan narrowly and implement only the issue scope. Push that branch and open a PR targeting main with `Closes #<issue>`. Leave the issue open and stop for the user's PR review. After user approval, squash-merge; then close the issue, update NEXT and fetch the new main before creating the next issue branch. Never push implementation directly to main, reuse the previous issue branch or begin another issue before the current PR is merged. Bootstrap is a one-time orchestration exception; it must not continue into runtime implementation. The original bootstrap did not implement issues 008 or 009.
+## How changes land
 
-## Search and test first
+- Open or claim a GitHub issue first, and scope the change to it. One
+  issue per implementation context; one change set per pull request.
+- Work on a branch created from the current `origin/main`. Squash-merge is
+  the merge mode; the PR must carry behavior evidence, including the
+  negative cases, not only the happy path.
+- Never push directly to `main`. Implementation commits land via review.
 
-Inspect code/tests, invariants, ADRs and uncertain upstream APIs before editing. For security-sensitive changes define expected behavior, create a failing fixture where practical, observe the failure, implement, run positive and bypass cases, then relevant regressions. Real network denial requires actual attempted connections; secret absence requires guest-visible inspection; immutable root requires write attempts. Missing commands, skipped tests, mocked transports or absent KVM are not successful containment tests.
+## Before editing
+
+- Inspect the affected code, tests, invariants and ADRs. Check upstream
+  documentation for any external API rather than guessing at it.
+- For security-sensitive changes, define the expected behavior first and
+  create a failing test fixture where practical. Observe the failure,
+  implement until it passes, then run the bypass attempts: positive,
+  negative and adversarial cases, then the relevant full suites.
+- The repository's verification discipline: a missing tool, a skipped
+  test, a mocked transport, or an unavailable KVM device is never a
+  successful containment test. Real containment claims need real failure
+  evidence (an actually attempted connection, actually examined secret
+  visibility, an actually attempted write), recorded in docs/evidence/.
+
+## Code standards
+
+- Prefer Rust and existing standards over speculative abstractions, and
+  reuse a mature external tool rather than reimplementing it in the
+  trusted core.
+- `#![forbid(unsafe_code)]` is the default everywhere. Any unsafe
+  exception needs a narrowly scoped ADR, invariant analysis, appropriate
+  verification (fuzz, Miri or Kani as applicable) and fresh review.
+- Keep parsing separate from semantics; reject unknown schema and policy
+  features (no silent broadening); fail closed on any authorization or
+  evidence error; never relabel an unsupported constraint as enforced.
+- Rust formatting and Clippy (warnings denied) are enforced by `just
+  check`. Run `cargo fmt` before committing.
+
+## Security review bar
+
+Every significant PR answers in review: with arbitrary guest code
+execution, can this change forge identity, obtain secrets, widen network
+reach, confuse a broker, escape by redirect, inflate adapter authority,
+let a proposal broaden accepted policy, fail open across a restart,
+persist where it should not, or affect another workload? Findings are
+classified CRITICAL/HIGH/MEDIUM/LOW; CRITICAL and HIGH findings block
+merge until fixed or explicitly accepted as out-of-scope risk by the
+maintainers. For high-risk changes, review is repeated from a fresh
+context before merge, and a self-review does not substitute for it.
 
 ## Commands
 
-`./scripts/setup.sh` installs pinned toolchain/helpers. `just check` runs formatting, Clippy, workspace tests, doctests and documentation builds. `just deps` runs cargo-deny and cargo-audit. CI uses the same Cargo commands and dependency script. On Linux x86_64, run `just setup-ci` then `just lint-repository` for workflow, shell, Markdown and configuration checks; Python 3.11 or newer is required. `just package` builds and smoke-tests the Linux development artifact. `just fmt` writes formatting; `just lint`, `just test`, `just test-unit`, `just test-integration` are narrower checks. `just prepare-kvm`, `just test-kvm-harness` and `just test-kvm` prepare and check the Firecracker experiment; the real test requires an isolated KVM host and explicit root opt-in. `just test-security`, `just demo`, and `just benchmark` still exit 2 with the blocking issue. CI triggers, build delivery, test taxonomy and KVM prerequisites are in [docs/verification.md](docs/verification.md).
+`./scripts/setup.sh` installs the pinned toolchain and helpers.
+`just check` runs formatting, Clippy, workspace tests, doctests and
+documentation builds. `just deps` runs cargo-deny and cargo-audit. On
+Linux x86_64, `just setup-ci` then `just lint-repository` run the
+workflow, shell, Markdown and configuration linters (Python 3.11+).
+`just package` builds and smoke-tests the Linux development artifact.
+The KVM suites, attack suites, and formal/research harnesses have their
+own prerequisites and are documented in
+[docs/verification.md](docs/verification.md); KVM fixtures need a
+disposable Linux x86_64 host with `/dev/kvm` and are never run against a
+production machine.
 
-## Design and security
+## Documentation and evidence
 
-Prefer Rust and existing standards. Keep parsing separate from semantics. Reject unknown schema/policy features. Default to `#![forbid(unsafe_code)]`; unsafe exceptions require a narrowly scoped ADR, invariants, Miri/Kani/fuzz coverage appropriate to the code and explicit fresh review. Do not add unused traits, empty crates, fake attestation, invented benchmarks or generic network access under a capability label.
-
-Every significant PR must ask: with guest RCE can this forge identity, obtain secrets, widen network, confuse a broker, escape by redirect, inflate adapter authority, let control plane broaden policy, fail open, persist, or affect another workload? Keep CRITICAL/HIGH findings open until fixed or explicitly accepted as out-of-scope by maintainers. Independent review is additional evidence, not certification.
-
-Update affected docs/ADRs and issue verification commands when behavior changes. ADRs record decisions and alternatives; do not silently rewrite accepted guarantees. Normative language has precise scope. Tests and benchmarks must record runtime/tool versions, fixture digests, test counts and skipped/unrun results. Avoid secret payloads and guest-controlled terminal sequences in logs.
+Update affected documents and ADRs when behavior changes. Accepted ADR
+decisions are not quietly rewritten; supersede with a new ADR instead.
+Tests and evidence must record runtime and tool versions, fixture
+digests, test counts, and skipped or unexecuted results. Avoid secret
+payloads and terminal escape sequences in logs and fixtures. An explicit
+evidence status (ENFORCED, OBSERVED, DECLARED, DEGRADED, UNKNOWN,
+UNSUPPORTED, FAILED) attaches to every security-facing claim; passing
+unit tests do not upgrade a claim's status by themselves.
 
 ## Submission and licensing
 
-Contributions use Apache-2.0, matching LICENSE. No CLA service is required at bootstrap. Use focused commits and a PR linking the active issue, invariants, acceptance evidence, negative cases and limitations. No production deployment, package publication or release follows implicitly from a green bootstrap CI.
+Contributions are accepted under Apache-2.0, matching LICENSE. No CLA is
+required. Use focused commits and a PR that links the active issue, the
+relevant invariants, the acceptance evidence, negative cases, and
+remaining limitations. A green CI run does not imply production
+readiness, package publication, or a release; publication steps are
+explicit maintainer actions with their own gates
+([docs/release-gates.md](docs/release-gates.md)).
