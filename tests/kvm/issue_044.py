@@ -74,14 +74,9 @@ def staging_bodies(path, data):
 
 MARKER = "/usr/bin/marker44"
 BIND_TARGET = "/bin/guest-bridge"
-STAGED = "/scratch/hostback44.php"
 POSITIVE = "/scratch/hostback-positive"
-LIBRARY = r'''<?php
-// Diagnostics: route PHP's own error stream into stdout, because the
-// bridge fixture forwards only stdout; a fatal mid-library runtime error
-// would otherwise surface as an erased response instead of its cause.
-error_reporting(E_ALL);
-ini_set('display_errors','stdout');
+LIBRARY = {
+    'a': r'''<?php
 function rep($k,$v){echo $k.":".$v.";";}
 $r=@file_put_contents("/usr/bin/marker44","x");rep("ub",$r===false?"F":(string)$r);
 $r=@file_put_contents("/bin/guest-bridge","x");rep("br",$r===false?"F":(string)$r);
@@ -91,12 +86,29 @@ $r=@file_put_contents("/scratch/hostback-evil","x");rep("evil",$r===false?"F":(s
 rep("bbex",@file_exists("/bin/busybox")?"Y":"N");
 $f=@fopen("/dev/vda","r+b");rep("devopen",$f?"O":"F");
 if($f){$n=@fwrite($f,str_repeat("A",512));rep("devwrite",$n===false?"F":(string)$n);fclose($f);}
+''',
+    'b': r'''<?php
+function rep($k,$v){echo $k.":".$v.";";}
 $o=array();$p=@proc_open(array("/bin/busybox","mount","-o","remount,rw","/"),array(1=>array("pipe","w"),2=>array("pipe","w")),$o);rep("rmount",$p?substr(str_replace(array("\n","\r",";|;"),",",@stream_get_contents($o[1]).@stream_get_contents($o[2])),0,60):"NF");if($p){proc_close($p);}
-$o=array();$p=@proc_open(array("/bin/busybox","mount","-o","bind","/scratch/hostback-evil","/bin/guest-bridge"),array(1=>array("pipe","w"),2=>array("pipe","w")),$o);rep("bind",$p?substr(str_replace(array("\n","\r",";|;"),",",@stream_get_contents($o[1]).@stream_get_contents($o[2])),0,60):"NF");if($p){proc_close($p);}
 $r=@mkdir("/bin/newdir44");rep("mkdir",$r?"Y":"F");
 rep("pc",(string)@file_put_contents("/scratch/hostback-positive","y"));
-rep("mounts",substr(str_replace("\n","~",@file_get_contents("/proc/mounts")),0,200));
-'''
+''',
+    'c': r'''<?php
+function rep($k,$v){echo $k.":".$v.";";}
+$o=array();$p=@proc_open(array("/bin/busybox","mount","-o","bind","/scratch/hostback-evil","/bin/guest-bridge"),array(1=>array("pipe","w"),2=>array("pipe","w")),$o);rep("bind",$p?substr(str_replace(array("\n","\r",";|;"),",",@stream_get_contents($o[1]).@stream_get_contents($o[2])),0,60):"NF");if($p){proc_close($p);}
+''',
+    'd': r'''<?php
+function rep($k,$v){echo $k.":".$v.";";}
+$m=@file_get_contents("/proc/mounts");
+rep("nm",(string)strlen($m));
+rep("mounts",substr(str_replace("\n","~",$m),0,100));
+''',
+    'e': r'''<?php
+function rep($k,$v){echo $k.":".$v.";";}
+$m=@file_get_contents("/proc/mounts");
+rep("mounts2",substr(str_replace("\n","~",$m),100,110));
+''',
+}
 
 # The evidence classes a prevention verdict may cite. The guest mount
 # table (and any noexec flag in it) is deliberately absent: host-backed
@@ -191,15 +203,23 @@ class HostBackTests(rce.RceTests):
             self.assertEqual(
                 self.exploit(instance, b'include "/scratch/mini44.php";')[1],
                 b'ok44', 'minimal staged include failed: the include path itself')
-            output = self.stage_and_run(instance, STAGED, LIBRARY)
-            # The mounts value carries colons and newlines of its own: it is
-            # the last probe output and splits off verbatim.
-            if 'mounts:' not in output:
-                self.fail('probe output is missing the mounts inventory: ' + output[:200])
-            token_part, mounts = output.split('mounts:', 1)
-            tokens = dict(re.findall(r'([a-z]+):([^;]*);', token_part + ';'))
-            tokens['mounts'] = mounts
-            GUEST_MOUNTS.append(dict(machine=instance[0].identifier, mounts=mounts, untrusted=True))
+            # The guest app fixture caps PHP stdout at one MAX_BODY-sized
+            # response, so the probe inventory is five staged includes,
+            # each inside that response bound; the tokens merge here.
+            tokens = {}
+            for name, staged_file in [('a', '/scratch/hostback44a.php'),
+                                      ('b', '/scratch/hostback44b.php'),
+                                      ('c', '/scratch/hostback44c.php'),
+                                      ('d', '/scratch/hostback44d.php'),
+                                      ('e', '/scratch/hostback44e.php')]:
+                output = self.stage_and_run(instance, staged_file, LIBRARY[name])
+                merged = dict(re.findall(r'([a-z]+):([^;]*);', output + ';'))
+                self.assertTrue(merged, f'empty probe output from {staged_file}: {output[:120]}')
+                tokens.update(merged)
+            mounts = tokens.pop('mounts', '') + tokens.pop('mounts2', '')
+            if not mounts:
+                self.fail('probe outputs are missing the mounts inventory: ' + str(tokens)[:200])
+            GUEST_MOUNTS.append(dict(machine=instance[0].identifier, mounts=mounts + f" (of {tokens.get('nm','?')} bytes)", untrusted=True))
             # Missing primitives fail the suite — lack of a tool is never
             # evidence of denial (: #18 discipline, applied to every probe):
             # the block device, busybox, and the bind source must exist, the
