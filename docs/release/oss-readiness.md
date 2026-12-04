@@ -50,12 +50,15 @@ No history rewrite was needed.
 
 ## Release blockers (maintainer-owned)
 
-1. **Private vulnerability reporting is not enabled on this repository.**
-   Enabling it is a normal repository-settings action for the repository
-   admin (Settings, Security, Private vulnerability reporting). Until it
-   is on, SECURITY.md's disclosure path does not exist as written. Do not
-   publish, promote, or announce the repository before this flips. The
-   same is true, at minimum, for the response ownership commitment in
+1. **Private vulnerability reporting cannot be enabled yet.** It is
+   available only for public repositories, and this repository is
+   private. Enabling it is therefore the first step at the moment of
+   publishing: Settings, Security and quality, Advanced Security,
+   Private vulnerability reporting, Enable, immediately after the
+   repository visibility flip. Until the repository is public with the
+   toggle on, SECURITY.md's disclosure path does not exist as written,
+   and the repository should not be promoted or announced. The same is
+   true, at minimum, for the response ownership commitment in
    SECURITY.md, which needs the maintainer to accept it explicitly.
 2. **No CI minutes.** GitHub Actions has been quota-exhausted since
    December 2026, and main-branch and PR runs are refusing to start
