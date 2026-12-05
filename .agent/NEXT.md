@@ -1,22 +1,14 @@
 # Next issue
 
-- Issue #192 (open): repair the 045 replacement-suite evidence
-  arithmetic revealed by the first hosted-KVM execution. Instrument
-  (fixture-app `trail` control + `permitted()` request plans) and the
-  corrected arithmetic are staged on `fix-ci-hygiene`, stacked after
-  head 567850c; the hosted-KVM CI dispatch on that branch is the
-  verification vehicle. PR #190 carries the whole post-publication
-  CI-repair stack and stays unmerged until the KVM leg is green; PR
-  #191 (non-dilutive research) is queued behind it.
-- Natural follow-on after a green round: docs/evidence/045.md records
-  the OBSERVED transition with the trail result, then merge #190 at
-  the verified head SHA, then #191.
+- The 045 replacement-suite evidence arithmetic (issue #192) is
+  OBSERVED and the whole hosted-KVM job is green (run 47492644500 and
+  the closing SHA-pinned dispatch on this branch): 045 3/3 scenarios
+  with machines complete, 046/047/048/062 green on their first-ever
+  executions. PR #190 (this branch) carries the full post-publication
+  CI-repair stack and closes #192; PR #191 (non-dilutive research)
+  queues behind it; the maintainer-owned release blockers remain in
+  docs/release/oss-readiness.md (release label; consolidated KVM round
+  is now runnable by anyone on the public repository).
 - Standing conditions carried forward from the completed loop:
-  - The release readiness blockers live in
-    `docs/release/oss-readiness.md` (private vulnerability reporting
-    is now ENABLED with the repository public; consolidated KVM round
-    and release label remain maintainer-owned).
-  - The R6 billing condition from the completed loop is resolved in
-    practice by the public repository using free hosted runners.
-- KVM/TLC/cross-platform legs run only on CI dispatch for non-PR
+  KVM/TLC/cross-platform legs run only on CI dispatch for non-PR
   branches; ordinary PR CI intentionally skips them.

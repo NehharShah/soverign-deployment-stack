@@ -158,6 +158,12 @@ Verified rounds (CI repair attempts, loop cap 3):
   for the first time, exposing its stub-include design flaw (op()
   undefined at the first permitted => 502). Fixed by staging the
   full library pre-phase (c75043d).
+- Round 10 (c75043d, run 47492644500): FULL GREEN - the KVM job
+  passed end to end: 045 (3/3, machines complete), 046, 047, 048 and
+  062 all green on the first fully-green round; evidence 045 records
+  the OBSERVED transition. The closing dispatch at the exact merge
+  head (this commit's tree) re-executes the round for the SHA-pinned
+  merge gate.
 - Round 6 (45d36b0, run 47487903614): the 045 suite itself is GREEN:
   3/3 scenarios, machines complete, the corrected neighbour windows
   and the fail-closed raw lane all pass on hosted KVM. The job then
@@ -180,7 +186,10 @@ Verified rounds (CI repair attempts, loop cap 3):
 
 ## Outcome
 
-Fresh review complete: two CRITICALs (retired-tuple assertions; missing
-netns fixture) and all other findings resolved with rebinds, trace
-retirement and gated accounting. Harness DECLARED/UNKNOWN pending its
-KVM-host execution (CI job). Ready for merge at the verified head SHA.
+Fresh reviews complete (three independent contexts: the 045 draft, the
+issue-#192 instrument/arithmetic, and the 047/048 first-execution
+sweep), every finding resolved with executed verification, and the
+suite OBSERVED green on hosted KVM (3/3, machines complete; the whole
+KVM job green including the first-execution suites 046/047/048/062).
+Merge gate: the closing dispatch at the exact head SHA this tree
+carries, then --match-head-commit.
