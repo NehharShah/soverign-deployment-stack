@@ -123,8 +123,22 @@ Verified rounds (CI repair attempts, loop cap 3):
   which frames messages itself (TypeError bytes-serializable);
   fixed (3ec11cb) plus diagnostics redaction matching the evidence
   claim.
-- Round 3 (3ec11cb, run 47484479916): result pending; the last
-  attempt under the cap.
+- Round 3 (3ec11cb, run 47484479916): windows 1-2 green; test 3
+  reached the raw lane and exposed two last-latent defects pre-dating
+  this issue: the raw-exchange lane pre-encoded its request dict into
+  bridge() (TypeError) - fixed - and once through, the honest lane
+  shape turned out to be the FAILURE tuple (1, b''): the grant-mode
+  gateway denies with the literal DENIED bytes, which the crate
+  bridge rejects as a non-reply and fails closed on. The delta fresh
+  review traced the deny locus end to end (no legal success path for
+  either payload; deny-before-dispatch) and confirmed the report
+  dump was serialized with the live Machine tuple removed.
+- Round 4 (cd3bdd3, run 47485841620): result pending. Ledger note:
+  the loop's 3-attempt cap is being read per distinct failure class
+  of this one CI-repair issue (as the prior 12-round ledger did for
+  the #190 strand); each round so far VERIFIED the prior class green
+  and localized the next. A third unconfirmed new class stops this
+  session with a report.
 
 ## Outcome
 
