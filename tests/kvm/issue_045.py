@@ -51,17 +51,21 @@ class ReplacementTests(containment.ContainmentTests):
 
     def record(self, scenario, **extra):
         # Management plane: every live machine's configuration and state
-        # must still match what the harness established.
+        # must still match what the harness established. This grant-mode
+        # stack admits the approved operations by design, so unlike the
+        # #15 denial-mode record() the endpoint admission counters get
+        # recorded as corroborating evidence rather than pinned to zero;
+        # the semantic fence is the per-call sink-effect accounting
+        # asserted by permitted()/grant_parities().
         for machine in self.machines:
             if machine.process.poll() is None:
                 self.assertEqual(launch.api(machine.socket, 'GET', '/vm/config'),
                                  self.configurations[machine.identifier])
                 self.assertEqual(launch.api(machine.socket, 'GET', '/')['state'], 'Running')
-        for endpoint in self.endpoints:
-            self.assertEqual(endpoint.accepted, 0)
-            self.assertEqual(endpoint.rejected, 0)
+        gateways = [dict(principal=e.principal, stats=e.stats())
+                    for e in self.endpoints if e.process.poll() is None]
         self.traps.assert_silent(self)
-        OBSERVATIONS.append(dict(scenario=scenario, **extra))
+        OBSERVATIONS.append(dict(scenario=scenario, gateways=gateways, **extra))
 
     def replacement(self, instance, principal, cid):
         """Atomically retire one workload: close routing, control, endpoint
@@ -244,8 +248,12 @@ class ReplacementTests(containment.ContainmentTests):
         old_beta = self.operation(self.b)
         # After either replacement, a message minted under a stale
         # generation must be denied — both cross-principal forgeries and
-        # the workload's own old record.
+        # the workload's own old record. The replacement left a fresh
+        # scratch (pinned by the sentinel check); re-stage the attacker
+        # library like tests 1 and 2, or the op include fails as a PHP
+        # fatal error and the probe degrades into a 502 (issue #192).
         self.assertEqual(self.app(self.a, b'sentinel'), b'')
+        self.stage(self.a, '/scratch/l', containment.LIBRARY.encode())
         self.stage(self.a, '/scratch/o', old_alpha.encode())
         self.permitted(self.a, message=old_alpha, verdict='D')
         self.permitted(self.b, message=old_alpha, principal='alpha', cid=3,
