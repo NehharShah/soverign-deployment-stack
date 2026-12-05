@@ -139,7 +139,11 @@ Verified rounds (CI repair attempts, loop cap 3):
   accepted/rejected are top-level endpoint stats - KeyError only.
   Not a new failure class (same raw-lane block, mechanical nesting
   slip, 54d74e0).
-- Round 5 (54d74e0, run 47486849656): result pending. Ledger note:
+- Round 5 (54d74e0, run 47486849656): all behavioural probes green
+  through the raw lane; the tuple's dispatched member was keyed at
+  the top level instead of under gateway - same mechanical nesting
+  class, fixed offline-verified (45d36b0).
+- Round 6 (45d36b0, run 47487903614): result pending. Ledger note:
   the loop's 3-attempt cap is being read per distinct failure class
   of this one CI-repair issue (as the prior 12-round ledger did for
   the #190 strand); each round so far VERIFIED the prior class green
