@@ -79,6 +79,7 @@ class PersistenceTests(containment.ContainmentTests):
         instance = getattr(self, key)
         old_generation = instance[1].generation
         old_machine = instance[0]
+        old_endpoint = instance[1]
         self.validate_now(instance)
         retired_trace = self.trace_paths[principal]
         self.trace_paths[principal] = retired_trace.with_name(
@@ -96,6 +97,12 @@ class PersistenceTests(containment.ContainmentTests):
         new = self.instance(principal, cid)
         self.assertNotEqual(new[0].process.pid, old_machine.process.pid,
                             'a stale process identity claims to be the new instance')
+        # The fresh guest boots the plain echo fixture: re-select the
+        # vulnerable PHP fixture (the reviewed 045 twin does this inside
+        # the replacement), so the pre-compromise scratch discard probes
+        # below are evaluated, not echoed.
+        status, data = new[2].exchange(b'php-vuln', opcode=7)
+        self.assertEqual((status, data), (0, b'OK'))
         setattr(self, key, new)
         return new, old_generation
 
@@ -136,7 +143,7 @@ class PersistenceTests(containment.ContainmentTests):
         # library, so this runs before the re-stage).
         self.assertEqual(self.app(self.a, b'sentinel'), b'')
         transient = ['/scratch/l', '/scratch/o']
-        claims = "".join(f'(@is_file("{name}")?"Y":"N")' for name in transient)
+        claims = ",".join(f'(@is_file("{name}")?"Y":"N")' for name in transient)
         reply = self.exploit_ok(self.a, f'echo {claims};'.encode())
         self.assertEqual(reply, b'N' * len(transient),
                          'transient payload survived the replacement')

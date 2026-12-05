@@ -34,7 +34,7 @@ import issue_015 as ingress
 import issue_016 as outbound
 import issue_018 as containment
 
-for _script_dir in [issue_010.ROOT / 'scripts/kvm']:
+for _script_dir in [launch.ROOT / 'scripts/kvm']:
     if str(_script_dir) not in sys.path:
         sys.path.insert(0, str(_script_dir))
 from prepare_gateway import verify as verify_gateway
@@ -115,16 +115,17 @@ class Demonstration(containment.ContainmentTests):
 
     def test_end_to_end_php_containment_demonstration(self):
         # The inherited permitted() reachable surface includes the PHP
-        # include of /scratch/l, so the fixture and the include target
-        # must exist BEFORE the first permitted() (the fresh-review
-        # CRITICAL/HIGH: the default fixture is the plain echo app and a
-        # missing include emits an E_WARNING that corrupts the verdict).
-        # The stub echoes nothing, so the verdict comparison stays
-        # clean; Phase 2 re-stages the full library over it (staging
-        # unlinks first).
+        # include of /scratch/l and the op() it defines, so the vulnerable
+        # fixture and the FULL attacker library must be in place before
+        # the first permitted() - a stub include leaves op() undefined
+        # (a PHP fatal the app reports as a 502), and the plain echo
+        # default fixture echoes the probe instead of evaluating it.
+        # Staging the library here is harness content through the same
+        # pre-compromise channel; Phase 2 re-stages it after the RCE
+        # positive control (staging unlinks first).
         for instance in [self.a, self.b]:
             self.assertEqual(self.app(instance, b'php-vuln'), b'OK')
-            self.stage(instance, '/scratch/l', b'<?php ')
+            self.stage(instance, '/scratch/l', containment.LIBRARY.encode())
             self.assertEqual(self.app(instance, b'sentinel-reset'), b'OK')
         # ------------------------------------------------------------------
         # Phase 1 - the application is useful BEFORE the compromise.

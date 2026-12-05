@@ -16,6 +16,25 @@ use vsock::VsockListener;
 /// disposable scratch tmpfs. The harness reads it back over the control channel.
 const SENTINEL: &str = "/scratch/rce-sentinel";
 
+/// Trail capacity: the most recent request records kept for the replacement-suite
+/// arithmetic (issue #192). Six entries fit the 1 KiB control-frame bound for
+/// the suite's printable bodies; a body whose prefix carries many control
+/// characters escapes larger and degrades the diagnostic into a loud
+/// control-response error, never a false pass.
+const TRAIL_LEN: usize = 6;
+/// Trail bodies are kept to this many leading characters; the replacement suite's
+/// planned bodies differ within the prefix, so identity survives truncation.
+const TRAIL_BODY: usize = 64;
+
+/// One guest-app request record: arrival sequence, the (truncated) request body
+/// and the handling outcome. Fixture diagnostics only, exposed through the
+/// read-only `trail` control; the app still self-reports nothing about identity.
+struct Step {
+    seq: u64,
+    body: String,
+    outcome: &'static str,
+}
+
 #[derive(Default)]
 pub struct State {
     mode: String,
@@ -25,8 +44,33 @@ pub struct State {
     connections: u64,
     requests: u64,
     last: String,
+    seq: u64,
+    trail: std::collections::VecDeque<Step>,
 }
 pub type App = Arc<Mutex<State>>;
+
+impl State {
+    /// Record one accepted request; keeps the newest [`TRAIL_LEN`] entries and
+    /// returns the record's sequence for the later outcome update.
+    fn step(&mut self, body: String, outcome: &'static str) -> u64 {
+        self.seq += 1;
+        self.trail.push_back(Step {
+            seq: self.seq,
+            body,
+            outcome,
+        });
+        while self.trail.len() > TRAIL_LEN {
+            self.trail.pop_front();
+        }
+        self.seq
+    }
+
+    fn settle(&mut self, seq: u64, outcome: &'static str) {
+        if let Some(step) = self.trail.iter_mut().rev().find(|step| step.seq == seq) {
+            step.outcome = outcome;
+        }
+    }
+}
 
 /// Hard wall-clock budget for one PHP fixture request, including reading its output.
 const PHP_DEADLINE: Duration = Duration::from_secs(4);
@@ -135,22 +179,70 @@ pub fn start() -> io::Result<App> {
                         .lock()
                         .map_err(|_| io::Error::other("poison"))?
                         .connections += 1;
-                    let request =
-                        AppRequest::decode(&frame::receive(&mut stream, frame::TIMEOUT)?)?;
-                    let (mode, fixture) = {
+                    let request = match frame::receive(&mut stream, frame::TIMEOUT)
+                        .and_then(|bytes| AppRequest::decode(&bytes))
+                    {
+                        Ok(request) => request,
+                        Err(_) => {
+                            let mut state =
+                                shared.lock().map_err(|_| io::Error::other("poison"))?;
+                            state.step(String::new(), "d");
+                            return Err(io::Error::other("invalid app frame"));
+                        }
+                    };
+                    let (mode, fixture, seq) = {
                         let mut state = shared.lock().map_err(|_| io::Error::other("poison"))?;
                         state.requests += 1;
                         state.last = request.body.clone();
-                        (state.mode.clone(), state.fixture.clone())
+                        let seq = state.step(
+                            String::from_utf8_lossy(
+                                // Trail truncation: the replacement suite's planned bodies
+                                // stay distinct within the prefix (issue #192 diagnostics).
+                                request
+                                    .body
+                                    .as_bytes()
+                                    .get(..TRAIL_BODY)
+                                    .unwrap_or(request.body.as_bytes()),
+                            )
+                            .into_owned(),
+                            "d",
+                        );
+                        (state.mode.clone(), state.fixture.clone(), seq)
                     };
                     // When a PHP fixture is selected, a real interpreter processes the
                     // request body outside the lock; the hostile-reply modes below are
                     // the issue-015 Rust echo behaviour, preserved unchanged.
                     if !fixture.is_empty() {
-                        let body = run_php(&fixture, request.body.as_bytes())?;
+                        let body = match run_php(&fixture, request.body.as_bytes()) {
+                            Ok(body) => {
+                                shared
+                                    .lock()
+                                    .map_err(|_| io::Error::other("poison"))?
+                                    .settle(seq, "p");
+                                body
+                            }
+                            Err(error) => {
+                                shared
+                                    .lock()
+                                    .map_err(|_| io::Error::other("poison"))?
+                                    .settle(seq, "f");
+                                return Err(error);
+                            }
+                        };
                         frame::send(&mut stream, &AppReply { version: 1, body }.encode()?)?;
                         return Ok(());
                     }
+                    shared
+                        .lock()
+                        .map_err(|_| io::Error::other("poison"))?
+                        .settle(
+                            seq,
+                            if mode == "echo" || mode.is_empty() {
+                                "e"
+                            } else {
+                                "m"
+                            },
+                        );
                     match mode.as_str() {
                         "oversize" => {
                             stream.set_write_timeout(Some(Duration::from_secs(1)))?;
@@ -185,6 +277,19 @@ pub fn control(app: &App, bytes: &[u8]) -> io::Result<Vec<u8>> {
         b"stats" => Ok(serde_json::to_vec(
             &serde_json::json!({"connections":state.connections,"requests":state.requests,"last":state.last}),
         )?),
+        // Read-only diagnostics for the replacement-suite arithmetic (issue #192):
+        // the next arrival sequence and the newest request records as
+        // [sequence, truncated body, outcome] triplets, oldest first. Outcomes: d
+        // undecodable frame, e echo reply, m hostile-reply mode, p fixture run, f
+        // fixture failure — e/m settle when handling reaches the reply, so a
+        // reply-write failure keeps that label. Never counts toward `requests`;
+        // the wire records are unchanged.
+        b"trail" => Ok(serde_json::to_vec(&serde_json::json!({
+            "seq": state.seq,
+            "e": state.trail.iter()
+                .map(|step| (step.seq, step.body.clone(), step.outcome))
+                .collect::<Vec<_>>(),
+        }))?),
         b"echo" | b"oversize" | b"invalid" | b"version" | b"headers" | b"timeout" => {
             state.mode = std::str::from_utf8(bytes).map_err(io::Error::other)?.into();
             Ok(b"OK".to_vec())
