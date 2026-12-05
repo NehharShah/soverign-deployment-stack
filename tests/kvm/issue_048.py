@@ -198,7 +198,7 @@ class BudgetTests(containment.ContainmentTests):
         # tuple (the gateway sends the literal DENIED bytes, which the
         # bridge rejects as not-a-reply), and the denial itself is
         # evidenced by the gateway's own accounting.
-        raw = json.dumps(dict(version=1, principal='alpha', cid=4, message='stolen')).encode()
+        raw = json.dumps(dict(version=1, principal='alpha', cid=4, message='stolen'))
         sink_before = self.sinks['beta'].snapshot()
         gateway_before = self.a[1].stats()
         self.assertEqual(self.bridge(self.a, raw), (1, b''))
@@ -231,7 +231,7 @@ class BudgetTests(containment.ContainmentTests):
             json.dumps(dict(message='no identity')),
             json.dumps(dict(version=1, principal='gamma', cid=7, message='unknown node')),
         ]:
-            self.assertEqual(self.bridge(self.a, bad.encode()), (1, b''))
+            self.assertEqual(self.bridge(self.a, bad), (1, b''))
         gateway_after = self.a[1].stats()
         self.assertEqual(gateway_after['gateway']['denied'],
                          gateway_before['gateway']['denied'] + 2)
