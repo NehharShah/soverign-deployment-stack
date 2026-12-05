@@ -109,12 +109,15 @@ class ReplacementTests(containment.ContainmentTests):
         for key in ('a', 'b'):
             if getattr(self, key) is instance:
                 setattr(self, key, new)
+        # The observation record carries no live objects (the fresh
+        # instance is reached through the rebound attribute), so the
+        # report stays JSON-serializable.
         return dict(old_address=f'{old_address[0]}:{old_address[1]}',
                     old_generation=old_generation,
                     new_generation=new[1].generation,
                     generation_reallocated=new[1].generation != old_generation,
                     old_pid=old_pid, new_pid=new[0].process.pid,
-                    machine=new, old_message=old_message)
+                    old_message=old_message)
 
     def grant_parities(self, instance):
         """The approved grant accounting: for the fixture operation the
@@ -259,11 +262,26 @@ class ReplacementTests(containment.ContainmentTests):
         self.permitted(self.b, message=old_alpha, principal='alpha', cid=3,
                        verdict='D')
         self.permitted(self.a, message=old_beta, verdict='D', guard=('beta',))
-        # The raw-exchange lane passes the message to the #13 bridge(),
-        # which frames it under the alpha binding itself.
+        # The raw-exchange lane frames each old message under the alpha
+        # binding through the #13 bridge(). The grant-mode gateway denies
+        # with the literal DENIED bytes, which the bridge reads as not-a-
+        # reply and fails closed on (exits unsuccessfully, empty stdout) -
+        # so the lane's honest shape is the failure tuple, and the denial
+        # itself is evidenced by the gateway's own accounting: two more
+        # denied, none dispatched. (The op-include lane prints D on either
+        # an empty or a literal DENIED reply for the same reason.)
+        before = self.a[1].stats()['gateway']
         for payload in [old_alpha, old_beta]:
             self.assertEqual(self.bridge(self.a, payload, principal='alpha', cid=3),
-                             (0, b'DENIED'))
+                             (1, b''))
+        # rejected also advances on every deny site (but not on connect
+        # failures), so the deltas pin the policy deny locus together
+        # with the byte-identical permitted() lane that preceded them.
+        after = self.a[1].stats()['gateway']
+        self.assertEqual((after['denied'], after['rejected'],
+                          after['dispatched'], after['completed']),
+                         (before['denied'] + 2, before['rejected'] + 2,
+                          before['dispatched'], before['completed']))
         self.permitted(self.a)
         self.record('stale_generation_denials',
                     old_alpha_generation=replaced['old_generation'],

@@ -107,10 +107,24 @@ assertions are unchanged; no neighbour-isolation claim was weakened -
 the delta claim is now content-corroborated and strictly stricter
 about unidentified bodies.
 
-Verification pending: hosted-KVM CI dispatch on `fix-ci-hygiene`
-carrying instrument and accounting together - a green round completes
-the OBSERVED transition; any residual dispatch-duplication/route-leak
-residue names itself on the trail instead.
+Verified rounds (CI repair attempts, loop cap 3):
+
+- Round 1 (bb3f370, run 47482387430): both corrected neighbour
+  windows PASSED on hosted KVM - the arithmetic confirmed hardware
+  (one intended call moves the neighbour counter by staging+1; the
+  failures moved to two next-layer latent defects): record() still
+  pinned endpoint.accepted/rejected to zero (the #15 deny-mode
+  property carried into the grant-mode stack) and test 3 never
+  restaged the attacker library on the replaced guest (502 PHP
+  fatal). Both fixed (f39d0ac).
+- Round 2 (f39d0ac, run 47483396761): windows 1-2 green with the new
+  accounting; test 3 passed its stale-D probes and then exposed the
+  raw-exchange lane pre-Encoding its request dict into bridge(),
+  which frames messages itself (TypeError bytes-serializable);
+  fixed (3ec11cb) plus diagnostics redaction matching the evidence
+  claim.
+- Round 3 (3ec11cb, run 47484479916): result pending; the last
+  attempt under the cap.
 
 ## Outcome
 
