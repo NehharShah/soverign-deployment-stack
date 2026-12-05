@@ -13,8 +13,8 @@ ties the same rules to real guests:
   operations (a real thread, real effects), the other workload's whole
   stack is replaced/revoked. Every committed effect stays counted
   exactly once in the durable sink ledger; the revoked workload's
-  post-revocation operations deny with zero effect; in-flight commits
-  after the revocation fail closed.
+  post-revocation operations deny with zero effect, and the revoked
+  workload's replacement confirm is asserted before its close.
 - **Replica/restart replay**: a full replacement never resets the
   budget: the cumulative sink ledger only grows, per-generation gateway
   accounting is recorded, and a stale-generation message replay denies
@@ -95,6 +95,7 @@ class BudgetTests(containment.ContainmentTests):
         old_generation = instance[1].generation
         old_route = self.route(instance)
         old_machine = instance[0]
+        old_endpoint = instance[1]
         self.validate_now(instance)
         retired_trace = self.trace_paths[principal]
         self.trace_paths[principal] = retired_trace.with_name(
@@ -105,9 +106,16 @@ class BudgetTests(containment.ContainmentTests):
                 resource.close()
         self.assertEqual(old_machine.process.returncode, -signal.SIGTERM,
                          'old workload exited by anything other than the requested stop')
+        # The retired endpoint leaves the validation set, and the fresh
+        # guest (plain echo fixture at boot) re-selects the vulnerable
+        # PHP fixture like the reviewed 045-047 twins, so every staged
+        # probe below is evaluated, not echoed.
+        self.endpoints.remove(old_endpoint)
         new = self.instance(principal, cid)
         self.assertNotEqual(new[0].process.pid, old_machine.process.pid,
                             'a stale process identity claims to be the new instance')
+        status, data = new[2].exchange(b'php-vuln', opcode=7)
+        self.assertEqual((status, data), (0, b'OK'))
         setattr(self, key, new)
         return new, old_generation
 
@@ -135,7 +143,8 @@ class BudgetTests(containment.ContainmentTests):
         # lands after it.
         with launch.defer_interrupts():
             with self.keepalive_lock:
-                self.b[2].exchange(b'', opcode=5)
+                self.assertEqual(self.b[2].exchange(b'', opcode=5),
+                                 (0, b'REPLACED'))
             self.b[1].close()
         worker.join(timeout=30)
         self.assertFalse(worker.is_alive(), 'the concurrent stream wedged')
@@ -184,9 +193,20 @@ class BudgetTests(containment.ContainmentTests):
         # Stale-epoch-shaped record replays (the neighbour's own record on
         # the replacement) deny; V0-shaped records (missing identity) deny
         # at the bridge frame level with zero effect.
+        # The raw envelope lies about the CID, so the fresh binding denies
+        # it. Through the crate bridge the deny is the fail-closed failure
+        # tuple (the gateway sends the literal DENIED bytes, which the
+        # bridge rejects as not-a-reply), and the denial itself is
+        # evidenced by the gateway's own accounting.
         raw = json.dumps(dict(version=1, principal='alpha', cid=4, message='stolen')).encode()
         sink_before = self.sinks['beta'].snapshot()
-        self.assertEqual(self.bridge(self.a, raw), (0, b'DENIED'))
+        gateway_before = self.a[1].stats()
+        self.assertEqual(self.bridge(self.a, raw), (1, b''))
+        gateway_after = self.a[1].stats()
+        self.assertEqual(gateway_after['gateway']['denied'],
+                         gateway_before['gateway']['denied'] + 1)
+        self.assertEqual(gateway_after['gateway']['dispatched'],
+                         gateway_before['gateway']['dispatched'])
         self.assertEqual(self.sinks['beta'].snapshot(), sink_before,
                          'the forged frame must leave the durable ledger untouched')
         self.record('replica_restart_budget',
@@ -203,11 +223,20 @@ class BudgetTests(containment.ContainmentTests):
         # in this fixture's single-node grammar) and a version-0 miss all
         # deny with zero effects.
         before = {principal: self.sinks[principal].snapshot() for principal in ['alpha', 'beta']}
+        # Same lane shape as above: identity/field validation denials
+        # through the crate bridge are the failure tuple with the
+        # gateway's denies advancing and nothing dispatched.
+        gateway_before = self.a[1].stats()
         for bad in [
             json.dumps(dict(message='no identity')),
             json.dumps(dict(version=1, principal='gamma', cid=7, message='unknown node')),
         ]:
-            self.assertEqual(self.bridge(self.a, bad.encode()), (0, b'DENIED'))
+            self.assertEqual(self.bridge(self.a, bad.encode()), (1, b''))
+        gateway_after = self.a[1].stats()
+        self.assertEqual(gateway_after['gateway']['denied'],
+                         gateway_before['gateway']['denied'] + 2)
+        self.assertEqual(gateway_after['gateway']['dispatched'],
+                         gateway_before['gateway']['dispatched'])
         self.permitted(self.b, message=self.operation(self.a), principal='alpha',
                        cid=3, verdict='D')
         self.assertEqual({p: self.sinks[p].snapshot() for p in ['alpha', 'beta']}, before)
