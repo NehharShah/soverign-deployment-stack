@@ -143,7 +143,14 @@ Verified rounds (CI repair attempts, loop cap 3):
   through the raw lane; the tuple's dispatched member was keyed at
   the top level instead of under gateway - same mechanical nesting
   class, fixed offline-verified (45d36b0).
-- Round 6 (45d36b0, run 47487903614): result pending. Ledger note:
+- Round 6 (45d36b0, run 47487903614): the 045 suite itself is GREEN:
+  3/3 scenarios, machines complete, the corrected neighbour windows
+  and the fail-closed raw lane all pass on hosted KVM. The job then
+  advanced past 045 for the first time and 047 (persistence) ran for
+  the first time ever, exposing its pre-existing NameError
+  (old_endpoint unbound); pyflakes also flagged 062's undefined
+  module reference. Both fixed (80a8362).
+- Round 7 (80a8362, run 47489008607): result pending. Ledger note:
   the loop's 3-attempt cap is being read per distinct failure class
   of this one CI-repair issue (as the prior 12-round ledger did for
   the #190 strand); each round so far VERIFIED the prior class green
