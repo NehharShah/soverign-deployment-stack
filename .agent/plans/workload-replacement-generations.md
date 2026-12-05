@@ -149,6 +149,10 @@ Verified rounds (CI repair attempts, loop cap 3):
   retired-endpoint handoff, two raw lanes expecting a success-shaped
   token through the crate bridge, and an unasserted revocation
   confirm. All fixed per the green 045-047 twin discipline (4c01d54).
+- Round 8 (4c01d54, run 47490560338): 047 fully GREEN (both tests);
+  048 test 1 green, tests 2-3 errored on the same double-encode class
+  045's raw lane had: the lane payloads passed bytes into bridge(),
+  which frames message strings itself (87543a4).
 - Round 6 (45d36b0, run 47487903614): the 045 suite itself is GREEN:
   3/3 scenarios, machines complete, the corrected neighbour windows
   and the fail-closed raw lane all pass on hosted KVM. The job then
