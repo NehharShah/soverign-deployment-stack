@@ -1,15 +1,22 @@
 # Next issue
 
-- None. The backlog is empty as of 2026-12-04: all open issues
-  (#1 through #93) are closed and no open PRs remain. This reconciliation
-  was verified against live GitHub state (`gh issue list`, `gh pr list`).
-- Autonomous loop terminal state; do not treat this file as pointing at
-  pending work.
+- Issue #192 (open): repair the 045 replacement-suite evidence
+  arithmetic revealed by the first hosted-KVM execution. Instrument
+  (fixture-app `trail` control + `permitted()` request plans) and the
+  corrected arithmetic are staged on `fix-ci-hygiene`, stacked after
+  head 567850c; the hosted-KVM CI dispatch on that branch is the
+  verification vehicle. PR #190 carries the whole post-publication
+  CI-repair stack and stays unmerged until the KVM leg is green; PR
+  #191 (non-dilutive research) is queued behind it.
+- Natural follow-on after a green round: docs/evidence/045.md records
+  the OBSERVED transition with the trail result, then merge #190 at
+  the verified head SHA, then #191.
 - Standing conditions carried forward from the completed loop:
-  - GitHub Actions minutes are exhausted (user-consented 2026-12-02): CI
-    fails with the 0-step quota signature unrelated to any diff. KVM,
-    policy-comparison and cross-platform legs remain DECLARED/UNKNOWN
-    until CI runs again; hardware legs carry that honest classification
-    in docs/evidence/.
-  - The maintainer-owned release blocker (the R6 billing condition) must
-    be cleared before the release-readiness gates can execute in CI.
+  - The release readiness blockers live in
+    `docs/release/oss-readiness.md` (private vulnerability reporting
+    is now ENABLED with the repository public; consolidated KVM round
+    and release label remain maintainer-owned).
+  - The R6 billing condition from the completed loop is resolved in
+    practice by the public repository using free hosted runners.
+- KVM/TLC/cross-platform legs run only on CI dispatch for non-PR
+  branches; ordinary PR CI intentionally skips them.

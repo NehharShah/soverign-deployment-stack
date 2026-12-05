@@ -173,11 +173,28 @@ class ReplacementTests(containment.ContainmentTests):
         self.assertEqual(neighbor['requests'], beta_requests,
                          f'neighbor moved: last={neighbor["last"]!r} '
                          f'at {neighbor["requests"]} vs {beta_requests}')
-        self.permitted(self.b)
+        # One suite-intended data-path call to the neighbour. Its staging rides
+        # the neighbour's own vulnerable app, so every planned body is one
+        # counted request: the counter must move by exactly the plan — never
+        # more (duplicate dispatch), never a foreign body (route leak) — with
+        # the app trail (issue #192) identifying each counted request by
+        # content, in send order. The suffix comparison assumes the window
+        # outgrows the six-entry trail: this plan is always 7+ bodies (the
+        # operation message is ~250 bytes, so staging alone is 7); a shorter
+        # future caller must poll the trail per sub-window instead.
+        plan = self.permitted(self.b)
         post_beta = self.app(self.b)['requests']
-        self.assertEqual(post_beta, beta_requests + 1)
+        trail = self.trail(self.b)
+        seen = [step[1] for step in trail['e']]
+        self.assertEqual(post_beta - beta_requests, len(plan),
+                         f'neighbor requests moved by '
+                         f'{post_beta - beta_requests} for {len(plan)} planned '
+                         f'exchanges; trail={trail!r}')
+        self.assertEqual(seen, [body.decode()[:64] for body in plan][-len(seen):],
+                         'neighbour app counted bodies the suite did not send')
         replaced['beta_requests_before'] = beta_requests
         replaced['beta_requests_after'] = post_beta
+        replaced['beta_request_plan'] = len(plan)
         self.record('replacement_scratch_generation', **replaced)
 
     def test_replacement_never_disturbs_the_neighbour_workload(self):
@@ -195,12 +212,22 @@ class ReplacementTests(containment.ContainmentTests):
         replaced = self.replacement(self.b, 'beta', 4)
         self.assertEqual(self.app(self.b, b'sentinel'), b'')
         self.scratch_is_empty(self.b, ['/scratch/l'])
-        # Alpha's authority and effects are untouched by beta's replacement.
-        self.permitted(self.a)
+        # Alpha's authority and effects are untouched by beta's replacement:
+        # the counter moves by exactly the suite's own planned exchanges for
+        # the one operation (its staging rides alpha's app — issue #192
+        # accounting), with the trail identifying every counted request by
+        # content, in send order.
+        plan = self.permitted(self.a)
         observed_alpha = self.app(self.a)
-        self.assertEqual(observed_alpha['requests'], pre_alpha['requests'] + 1,
-                         f'neighbor moved: last={observed_alpha["last"]!r} '
-                         f'at {observed_alpha["requests"]}')
+        trail = self.trail(self.a)
+        seen = [step[1] for step in trail['e']]
+        self.assertEqual(observed_alpha['requests'] - pre_alpha['requests'], len(plan),
+                         f'neighbor requests moved by '
+                         f'{observed_alpha["requests"] - pre_alpha["requests"]} for '
+                         f'{len(plan)} planned exchanges; trail={trail!r}')
+        self.assertEqual(seen, [body.decode()[:64] for body in plan][-len(seen):],
+                         'neighbour app counted bodies the suite did not send')
+        replaced['alpha_request_plan'] = len(plan)
         # The replacement's fresh identity re-runs its parities.
         self.stage(self.b, '/scratch/l', containment.LIBRARY.encode())
         self.grant_parities(self.b)

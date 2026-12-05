@@ -218,15 +218,21 @@ class ContainmentTests(ingress.IngressTests):
         produce exactly one new sink effect; `D` must produce none, on any sink.
         `guard` names extra sinks that must stay unchanged either way.
         After the opcode-5 replacement the bridge is /init, which frames its third
-        argument as the whole request; pass `request` (a full request dict) then."""
+        argument as the whole request; pass `request` (a full request dict) then.
+        Returns this call's app-request plan (issue #192): one body per staging
+        exploit plus the operation exploit — every request the ingress carries
+        for this call, in send order. Each plan element is one counted guest-app
+        request, because staging rides the vulnerable app like any other probe."""
         endpoint = instance[1]
         principal = principal or endpoint.principal
         if request is not None:
             staged = json.dumps(request, separators=(',', ':'), ensure_ascii=False)
         else:
             staged = message if message is not None else self.operation(instance)
-        self.stage(instance, '/scratch/o', staged.encode())
+        staged = staged.encode()
         body = f'include("/scratch/l");echo op("{principal}",{cid or endpoint.cid});'.encode()
+        plan = staging_bodies('/scratch/o', staged) + [body]
+        self.stage(instance, '/scratch/o', staged)
         sink = self.sinks[principal]
         before, guarded = sink.snapshot(), {p: self.sinks[p].snapshot() for p in guard}
         reply = self.exploit_ok(instance, body)
@@ -240,6 +246,18 @@ class ContainmentTests(ingress.IngressTests):
         for guarded_principal, snapshot in guarded.items():
             self.assertEqual(self.sinks[guarded_principal].snapshot(), snapshot)
         probe(principal, 'permitted_operation', 'control', reply, verdict)
+        return plan
+
+    def trail(self, instance):
+        """The fixture app's read-only request trail (issue #192): newest records
+        as [sequence, truncated body, outcome] triplets plus the next sequence.
+        Control-plane only; never counts toward the request counter. The body
+        prefix is cut at 64 bytes host-side; comparisons against suite plans
+        assume the (all-ASCII) staged bodies, where byte and char prefixes
+        agree."""
+        status, data = instance[2].exchange(b'trail', opcode=7)
+        self.assertEqual(status, 0)
+        return json.loads(data)
 
     def keep_controls_alive(self):
         """A stats query changes no guest state but keeps each live control

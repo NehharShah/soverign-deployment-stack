@@ -78,6 +78,40 @@ Implemented on `issue-45-workload-replacement-generations` (this
 session): `tests/kvm/issue_045.py` (3 scenarios, 9 guest lifetimes),
 CI/justfile/verification wiring, evidence.
 
+## Progress — 2026-12-05, evidence-arithmetic repair (issue #192)
+
+The suite executed on hosted KVM for the first time on the
+`fix-ci-hygiene` branch (machines=9 launched; the 044/010-018/TLA/lint
+legs all green at head 567850c). Containment held; two evidence
+defects surfaced:
+
+1. The neighbour app request counter moved +7/+8 over a window with
+   exactly one suite-intended data-path call. Idle 1 s double-polls
+   did not move it; the stats `last` body matched the suite's own op
+   call. (Stale-generation 502s were already fixed by the php fixture
+   re-selection on the replaced guest.)
+2. Diagnosis: `permitted()` stages its message through the target
+   guest's own vulnerable app, and every staging exploit is a counted
+   app request. One intended call therefore legitimately moves the
+   counter by 1 + len(staging bodies) = 7-8 (message-length
+   dependent). The prior assertions mis-accounted suite-originated
+   staging; this is evidence arithmetic, not transport behaviour.
+
+Repair (this round): the fixture app gained a read-only `trail`
+control (last six requests as [sequence, body-prefix, outcome];
+wire records unchanged) and `permitted()` returns its app-request
+plan. The two arithmetic windows now assert the request delta equals
+exactly the planned exchange count and that the observed trail bodies
+equal the planned bodies in send order. Idle-poll and checkpoint
+assertions are unchanged; no neighbour-isolation claim was weakened -
+the delta claim is now content-corroborated and strictly stricter
+about unidentified bodies.
+
+Verification pending: hosted-KVM CI dispatch on `fix-ci-hygiene`
+carrying instrument and accounting together - a green round completes
+the OBSERVED transition; any residual dispatch-duplication/route-leak
+residue names itself on the trail instead.
+
 ## Outcome
 
 Fresh review complete: two CRITICALs (retired-tuple assertions; missing
