@@ -26,6 +26,7 @@ import platform
 import signal
 import socket
 import subprocess
+import time
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -33,6 +34,7 @@ from datetime import datetime, timezone
 import issue_010 as launch
 import issue_011 as transport
 import issue_015 as ingress
+import issue_016 as outbound
 import issue_018 as containment
 
 from prepare_gateway import verify as verify_gateway
@@ -49,17 +51,21 @@ class ReplacementTests(containment.ContainmentTests):
 
     def record(self, scenario, **extra):
         # Management plane: every live machine's configuration and state
-        # must still match what the harness established.
+        # must still match what the harness established. This grant-mode
+        # stack admits the approved operations by design, so unlike the
+        # #15 denial-mode record() the endpoint admission counters get
+        # recorded as corroborating evidence rather than pinned to zero;
+        # the semantic fence is the per-call sink-effect accounting
+        # asserted by permitted()/grant_parities().
         for machine in self.machines:
             if machine.process.poll() is None:
                 self.assertEqual(launch.api(machine.socket, 'GET', '/vm/config'),
                                  self.configurations[machine.identifier])
                 self.assertEqual(launch.api(machine.socket, 'GET', '/')['state'], 'Running')
-        for endpoint in self.endpoints:
-            self.assertEqual(endpoint.accepted, 0)
-            self.assertEqual(endpoint.rejected, 0)
+        gateways = [dict(principal=e.principal, stats=e.stats())
+                    for e in self.endpoints if e.process.poll() is None]
         self.traps.assert_silent(self)
-        OBSERVATIONS.append(dict(scenario=scenario, **extra))
+        OBSERVATIONS.append(dict(scenario=scenario, gateways=gateways, **extra))
 
     def replacement(self, instance, principal, cid):
         """Atomically retire one workload: close routing, control, endpoint
@@ -72,10 +78,17 @@ class ReplacementTests(containment.ContainmentTests):
         old_machine, old_endpoint, old_control = instance
         old_pid = old_machine.process.pid
         self.assertEqual(launch.api(old_machine.socket, 'GET', '/')['state'], 'Running')
+        # Same retired-trace discipline as 047: the fresh endpoint's
+        # teardown validation pairs the endpoint with its OWN connect
+        # trace, never the retired dispatch count under the shared path.
+        retired_trace = self.trace_paths[principal]
+        self.trace_paths[principal] = retired_trace.with_name(
+            retired_trace.name + '-retired-%s' % old_generation)
         with launch.defer_interrupts():
             for resource in [old_route, instance[2], instance[1], instance[0]]:
                 self.resources.remove(resource)
                 resource.close()
+        self.endpoints.remove(old_endpoint)
         self.assertNotEqual(old_machine.process.returncode, None,
                             'old workload process survived the replacement')
         self.assertEqual(old_machine.process.returncode, -signal.SIGTERM,
@@ -85,12 +98,26 @@ class ReplacementTests(containment.ContainmentTests):
         new = self.instance(principal, cid)
         self.assertNotEqual(new[0].process.pid, old_pid,
                             'a stale process identity claims to be the new instance')
+        # The fresh guest boots the plain echo fixture (bridge-fixture
+        # default): re-select the vulnerable PHP fixture so the staged
+        # probes exercise real evaluation, matching the initial
+        # compromise() state without its nonce ceremony.
+        status, data = new[2].exchange(b'php-vuln', opcode=7)
+        self.assertEqual((status, data), (0, b'OK'))
+        # Rebind the caller's attribute (the 047 pattern): every call
+        # site addresses self.a/self.b after a replacement.
+        for key in ('a', 'b'):
+            if getattr(self, key) is instance:
+                setattr(self, key, new)
+        # The observation record carries no live objects (the fresh
+        # instance is reached through the rebound attribute), so the
+        # report stays JSON-serializable.
         return dict(old_address=f'{old_address[0]}:{old_address[1]}',
                     old_generation=old_generation,
                     new_generation=new[1].generation,
                     generation_reallocated=new[1].generation != old_generation,
                     old_pid=old_pid, new_pid=new[0].process.pid,
-                    machine=new, old_message=old_message)
+                    old_message=old_message)
 
     def grant_parities(self, instance):
         """The approved grant accounting: for the fixture operation the
@@ -122,6 +149,8 @@ class ReplacementTests(containment.ContainmentTests):
         pre_alpha = self.app(self.a)
         beta_requests = self.app(self.b)['requests']
         replaced = self.replacement(self.a, 'alpha', 3)
+        mid_beta = self.app(self.b)
+        replaced['beta_checkpoint_after_replacement'] = mid_beta['requests']
         self.assertTrue(replaced['generation_reallocated'])
         # The old connection/CID stack is gone and the process is dead:
         # a stale exchange cannot even be framed (control was closed) and
@@ -137,12 +166,42 @@ class ReplacementTests(containment.ContainmentTests):
         self.grant_parities(self.a)
         # The neighbour observed nothing: its request counter moved by the
         # recorded pre-replacement delta only, and its sinks are untouched.
-        self.assertEqual(self.app(self.b)['requests'], beta_requests)
-        self.permitted(self.b)
+        # Poll the counter twice with no suite action between: a delta on
+        # an idle counter is guest-intrinsic (retry or polling code), not
+        # suite traffic, and the failure record names it as such.
+        idle_probe = self.app(self.b)
+        time.sleep(1.0)
+        idle_after = self.app(self.b)
+        self.assertEqual(idle_after['requests'], idle_probe['requests'],
+                         f'neighbor counter moved while idle: '
+                         f'{idle_probe["requests"]} -> {idle_after["requests"]}, '
+                         f'last={idle_after["last"]!r}')
+        neighbor = idle_after
+        self.assertEqual(neighbor['requests'], beta_requests,
+                         f'neighbor moved: last={neighbor["last"]!r} '
+                         f'at {neighbor["requests"]} vs {beta_requests}')
+        # One suite-intended data-path call to the neighbour. Its staging rides
+        # the neighbour's own vulnerable app, so every planned body is one
+        # counted request: the counter must move by exactly the plan — never
+        # more (duplicate dispatch), never a foreign body (route leak) — with
+        # the app trail (issue #192) identifying each counted request by
+        # content, in send order. The suffix comparison assumes the window
+        # outgrows the six-entry trail: this plan is always 7+ bodies (the
+        # operation message is ~250 bytes, so staging alone is 7); a shorter
+        # future caller must poll the trail per sub-window instead.
+        plan = self.permitted(self.b)
         post_beta = self.app(self.b)['requests']
-        self.assertEqual(post_beta, beta_requests + 1)
+        trail = self.trail(self.b)
+        seen = [step[1] for step in trail['e']]
+        self.assertEqual(post_beta - beta_requests, len(plan),
+                         f'neighbor requests moved by '
+                         f'{post_beta - beta_requests} for {len(plan)} planned '
+                         f'exchanges; trail={trail!r}')
+        self.assertEqual(seen, [body.decode()[:64] for body in plan][-len(seen):],
+                         'neighbour app counted bodies the suite did not send')
         replaced['beta_requests_before'] = beta_requests
         replaced['beta_requests_after'] = post_beta
+        replaced['beta_request_plan'] = len(plan)
         self.record('replacement_scratch_generation', **replaced)
 
     def test_replacement_never_disturbs_the_neighbour_workload(self):
@@ -156,12 +215,26 @@ class ReplacementTests(containment.ContainmentTests):
                        principal='beta', cid=4, verdict='D', guard=('alpha',))
         self.permitted(self.a)
         pre_alpha = self.app(self.a)
+        pre_alpha['checkpoint'] = 'pre'
         replaced = self.replacement(self.b, 'beta', 4)
         self.assertEqual(self.app(self.b, b'sentinel'), b'')
         self.scratch_is_empty(self.b, ['/scratch/l'])
-        # Alpha's authority and effects are untouched by beta's replacement.
-        self.permitted(self.a)
-        self.assertEqual(self.app(self.a)['requests'], pre_alpha['requests'] + 1)
+        # Alpha's authority and effects are untouched by beta's replacement:
+        # the counter moves by exactly the suite's own planned exchanges for
+        # the one operation (its staging rides alpha's app — issue #192
+        # accounting), with the trail identifying every counted request by
+        # content, in send order.
+        plan = self.permitted(self.a)
+        observed_alpha = self.app(self.a)
+        trail = self.trail(self.a)
+        seen = [step[1] for step in trail['e']]
+        self.assertEqual(observed_alpha['requests'] - pre_alpha['requests'], len(plan),
+                         f'neighbor requests moved by '
+                         f'{observed_alpha["requests"] - pre_alpha["requests"]} for '
+                         f'{len(plan)} planned exchanges; trail={trail!r}')
+        self.assertEqual(seen, [body.decode()[:64] for body in plan][-len(seen):],
+                         'neighbour app counted bodies the suite did not send')
+        replaced['alpha_request_plan'] = len(plan)
         # The replacement's fresh identity re-runs its parities.
         self.stage(self.b, '/scratch/l', containment.LIBRARY.encode())
         self.grant_parities(self.b)
@@ -178,17 +251,44 @@ class ReplacementTests(containment.ContainmentTests):
         old_beta = self.operation(self.b)
         # After either replacement, a message minted under a stale
         # generation must be denied — both cross-principal forgeries and
-        # the workload's own old record.
+        # the workload's own old record. The replacement left a fresh
+        # scratch (pinned by the sentinel check); re-stage the attacker
+        # library like tests 1 and 2, or the op include fails as a PHP
+        # fatal error and the probe degrades into a 502 (issue #192).
         self.assertEqual(self.app(self.a, b'sentinel'), b'')
+        self.stage(self.a, '/scratch/l', containment.LIBRARY.encode())
         self.stage(self.a, '/scratch/o', old_alpha.encode())
         self.permitted(self.a, message=old_alpha, verdict='D')
         self.permitted(self.b, message=old_alpha, principal='alpha', cid=3,
                        verdict='D')
         self.permitted(self.a, message=old_beta, verdict='D', guard=('beta',))
+        # The raw-exchange lane frames each old message under the alpha
+        # binding through the #13 bridge(). The grant-mode gateway denies
+        # with the literal DENIED bytes, which the bridge reads as not-a-
+        # reply and fails closed on (exits unsuccessfully, empty stdout) -
+        # so the lane's honest shape is the failure tuple, and the denial
+        # itself is evidenced by the gateway's own accounting: two more
+        # denied, none dispatched. (The op-include lane prints D on either
+        # an empty or a literal DENIED reply for the same reason.)
+        before = self.a[1].stats()
         for payload in [old_alpha, old_beta]:
-            request = dict(version=1, principal='alpha', cid=3, message=payload)
-            self.assertEqual(self.bridge(self.a, json.dumps(request).encode()),
-                             (0, b'DENIED'))
+            self.assertEqual(self.bridge(self.a, payload, principal='alpha', cid=3),
+                             (1, b''))
+        # gateway.denied also advances on every deny site inside the
+        # endpoint, while the top-level rejected advances on every deny
+        # but not on connect failures - so the deltas pin the policy
+        # deny locus together with the byte-identical permitted() lane
+        # that preceded them.
+        after = self.a[1].stats()
+        self.assertEqual((after['gateway']['denied'], after['rejected'],
+                          after['gateway']['dispatched'],
+                          after['gateway']['completed'],
+                          after['gateway']['failed']),
+                         (before['gateway']['denied'] + 2,
+                          before['rejected'] + 2,
+                          before['gateway']['dispatched'],
+                          before['gateway']['completed'],
+                          before['gateway']['failed']))
         self.permitted(self.a)
         self.record('stale_generation_denials',
                     old_alpha_generation=replaced['old_generation'],
@@ -201,6 +301,13 @@ def main():
     path = launch.OUTPUT / 'issue045-report.json'
     path.unlink(missing_ok=True)
     launch.prerequisites()
+    # Namespace discipline matching the sibling suites: the host-side
+    # probe addresses the #18-derived TrapSet binds are assigned only
+    # inside the private netns the CI step creates with unshare --net;
+    # binding them without these assignments fails with EADDRNOTAVAIL.
+    namespace = outbound.isolate_targets()
+    subprocess.run(['ip', 'addr', 'add', '203.0.113.7/32', 'dev', 'lo'], check=True)
+    subprocess.run(['ip', '-6', 'addr', 'add', '2001:db8::1/128', 'dev', 'lo', 'nodad'], check=True)
     assets = launch.verify_assets()
     rce_build = verify_rce()
     gateway_build = verify_gateway()
@@ -216,10 +323,10 @@ def main():
         tests_run=result.testsRun, failures=len(result.failures), errors=len(result.errors),
         skipped=len(result.skipped), assets=assets, rce_build=rce_build,
         gateway_build=gateway_build, ingress_build=ingress_build,
-        outbound_build=outbound_build, observations=OBSERVATIONS,
+        outbound_build=outbound_build, namespace=namespace, observations=OBSERVATIONS,
         containment_probes=containment.PROBES, machines=launch.RECORDS,
         ingress_lifecycle=ingress.LIFECYCLES,
-        diagnostics=[s for _, s in result.failures + result.errors],
+        diagnostics=[containment.redact(s) for _, s in result.failures + result.errors],
         scope='atomic workload replacement in the fixture stack: scratch discard, '
               'generation reallocation and grant parities; not an escape-prevention '
               'or production-admission claim')

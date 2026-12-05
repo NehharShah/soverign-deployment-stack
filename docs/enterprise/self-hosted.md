@@ -42,7 +42,7 @@ shape under any collector), not by interface names.
 Run with Sovereign-operated domains unavailable AND without
 import/export links: every outside artifact enters through an
 EXPLICIT import step whose OWN verification MUST run the
-#050/#051/#052/#053 gates (digest, signature, SBOM, provenance) from
+import-bound #050/#051/#052/#053 gates (digest, signature, SBOM, provenance) from
 customer-held media — a DECLARED composition of the four gates,
 each enforced at its own acceptance level (the cosign layer is the
 trust-policy evaluator; the cryptographic checks stay with cosign

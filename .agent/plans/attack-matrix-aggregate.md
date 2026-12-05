@@ -6,8 +6,7 @@ Issue #82 / work item **084**: link every attack-matrix row
 (AT-001..AT-020 in docs/security/attack-matrix.md) to the suites that
 actually execute it — real guest (KVM/firecracker), upstream and
 host-side evidence — and automate the whole matrix behind one repeatable
-command. INV-001/004/005/006/007/011/012/014. Blockers #18/#31/#34/
-#37/#43/#47/#48/#77/#78/#79 all closed.
+command. INV-001/004/005/006/007/011/012/014. Blockers #18/#31/#34/#37/#43/#47/#48/#77/#78/#79 all closed.
 
 ## Decisions
 
@@ -40,7 +39,7 @@ command. INV-001/004/005/006/007/011/012/014. Blockers #18/#31/#34/
 ## Verification
 
 Host-runnable here: `python3 tests/kvm/issue_084.py --host-checks` link
-verification report (honest, hardware never counted); 
+verification report (honest, hardware never counted);
 `python3 -m unittest tests/kvm/test_issue_084.py` locally;
 `cargo test --locked --workspace --test issue_084`; `just check`.
 KVM leg (`sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3

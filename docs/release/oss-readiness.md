@@ -1,11 +1,10 @@
 # Open-source readiness audit (2026-12-04)
 
 Findings from the pre-release audit against the release criteria. This
-document accompanies the first public release, and carries only decisions
-that have actually been made on this branch. Release labels, publishing,
-and repository visibility remain explicit maintainer actions, not
-automation actions, and every one of them is gated behind this document's
-open blockers.
+document accompanies the release. The publication itself was an explicit
+maintainer decision recorded here: the repository became public and
+private vulnerability reporting was enabled on 2026-12-04. The release
+label remains the maintainer's call, gated on the open blockers below.
 
 ## What is in place
 
@@ -50,29 +49,26 @@ No history rewrite was needed.
 
 ## Release blockers (maintainer-owned)
 
-1. **Private vulnerability reporting cannot be enabled yet.** It is
-   available only for public repositories, and this repository is
-   private. Enabling it is therefore the first step at the moment of
-   publishing: Settings, Security and quality, Advanced Security,
-   Private vulnerability reporting, Enable, immediately after the
-   repository visibility flip. Until the repository is public with the
-   toggle on, SECURITY.md's disclosure path does not exist as written,
-   and the repository should not be promoted or announced. The same is
-   true, at minimum, for the response ownership commitment in
-   SECURITY.md, which needs the maintainer to accept it explicitly.
-2. **No CI minutes.** GitHub Actions has been quota-exhausted since
-   December 2026, and main-branch and PR runs are refusing to start
-   (0-step quota signature). Release verification in CI remains
-   DECLARED/UNKNOWN. The maintainer must:
-   - re-enable paid action minutes (or allow self-hosted runners) for the
-     repo;
-   - re-run the KVM limbs on a disposable Linux x86_64 host against the
-     release candidate commit, and reclassify the gate table rows;
-   - re-execute the release-gates verification table at
-     docs/release-gates.md at the release commit.
-3. **Unmerged consolidated KVM run.** The end-to-end attacks and
+1. **CLEARED 2026-12-04.** The repository was made public and private
+   vulnerability reporting was enabled through the repository API
+   (verified `{"enabled": true}` on
+   `repos/NehharShah/soverign-deployment-stack/private-vulnerability-reporting`).
+   SECURITY.md's disclosure path now exists as written. The response
+   ownership commitment in SECURITY.md still needs the maintainer's
+   explicit acceptance.
+2. **CI execution restored by publication; results pending.** The
+   repository became public on 2026-12-04, and public repositories
+   execute GitHub Actions on hosted standard runners without consuming
+   private-repo minutes. A workflow_dispatch run was started on main at
+   the publication commit to verify actual execution of every leg,
+   including the Firecracker/KVM job. Until that run is recorded green,
+   the KVM, policy-comparison, cross-platform, and delivery legs remain
+   honestly DECLARED/UNKNOWN in the release gates table.
+3. **Consolidated KVM round pending.** The end-to-end attacks and
    containment suite have not completed on one consolidated round since
-   the latest refactor.
+   the latest refactor. If the post-publication CI run records the KVM
+   job green at this commit, this blocker closes with that run as its
+   evidence; otherwise it stays open for a hardware round.
 4. **Version, release and changelog states are bootstrap artifacts.**
    There is a crate version 0.0.1, a draft release note in
    docs/release/first-public-release-notes.md, and no CHANGELOG.md. The

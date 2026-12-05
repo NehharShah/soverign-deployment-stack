@@ -26,7 +26,8 @@ closed.
 
 `python3 -m unittest tests.research.test_grant_lifecycle_model`
 (executed here); `python3 scripts/research/run_tla.py` (CI, pinned TLC
-+ Java); `./scripts/check.sh` — green.
+
+- Java); `./scripts/check.sh` — green.
 
 ## Security Impact
 
@@ -44,7 +45,8 @@ evidence, plan; no host-crate changes.
 
 Implemented on `issue-49-tla-lifecycle-model` (this session): model+
 cfgs, offline mirror (2 tests, counterexample preserved), TLC runner
-+ pinned prepare, CI job `t-model`, verification row, evidence.
+
+- pinned prepare, CI job `t-model`, verification row, evidence.
 
 ## Outcome
 

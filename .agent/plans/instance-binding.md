@@ -42,4 +42,3 @@ Implemented on `issue-54-artifact-instance-binding` (this session).
 Fresh high-risk review complete: the recorded-vs-launch scope
 substitution and the stovepiped test gate resolved (F76/F77); 5/5
 tests, 401/400 integration. Ready for merge at the verified head SHA.
-
