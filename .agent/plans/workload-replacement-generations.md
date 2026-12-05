@@ -153,6 +153,11 @@ Verified rounds (CI repair attempts, loop cap 3):
   048 test 1 green, tests 2-3 errored on the same double-encode class
   045's raw lane had: the lane payloads passed bytes into bridge(),
   which frames message strings itself (87543a4).
+- Round 9 (87543a4, run 47491571523): 048 fully GREEN; the job
+  advanced past 048 and 062 (the end-to-end PHP demonstration) ran
+  for the first time, exposing its stub-include design flaw (op()
+  undefined at the first permitted => 502). Fixed by staging the
+  full library pre-phase (c75043d).
 - Round 6 (45d36b0, run 47487903614): the 045 suite itself is GREEN:
   3/3 scenarios, machines complete, the corrected neighbour windows
   and the fail-closed raw lane all pass on hosted KVM. The job then
