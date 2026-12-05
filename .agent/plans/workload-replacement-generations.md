@@ -150,7 +150,13 @@ Verified rounds (CI repair attempts, loop cap 3):
   the first time ever, exposing its pre-existing NameError
   (old_endpoint unbound); pyflakes also flagged 062's undefined
   module reference. Both fixed (80a8362).
-- Round 7 (80a8362, run 47489008607): result pending. Ledger note:
+- Round 7 (80a8362, run 47489008607): 045 remains green; 047 test 2
+  now passes and test 1 fails on the fresh guest's plain echo fixture
+  (exploit echoed, not evaluated) - the twin of the defect 045's
+  reviewed replacement() fixed in place. The php-vuln re-selection
+  inside 047's replacement() mirrors the 045 shape; a full static
+  sweep of 047/048 (both first-execution suites) runs before the next
+  dispatch. Ledger note:
   the loop's 3-attempt cap is being read per distinct failure class
   of this one CI-repair issue (as the prior 12-round ledger did for
   the #190 strand); each round so far VERIFIED the prior class green
