@@ -281,7 +281,8 @@ class ReplacementTests(containment.ContainmentTests):
         # that preceded them.
         after = self.a[1].stats()
         self.assertEqual((after['gateway']['denied'], after['rejected'],
-                          after['dispatched'], after['gateway']['completed'],
+                          after['gateway']['dispatched'],
+                          after['gateway']['completed'],
                           after['gateway']['failed']),
                          (before['gateway']['denied'] + 2,
                           before['rejected'] + 2,
