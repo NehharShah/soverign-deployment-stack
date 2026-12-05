@@ -133,7 +133,13 @@ Verified rounds (CI repair attempts, loop cap 3):
   review traced the deny locus end to end (no legal success path for
   either payload; deny-before-dispatch) and confirmed the report
   dump was serialized with the live Machine tuple removed.
-- Round 4 (cd3bdd3, run 47485841620): result pending. Ledger note:
+- Round 4 (cd3bdd3, run 47485841620): windows 1-2 green and the
+  raw-lane fail-closed tuple assertions PASSED; the optional counter
+  tightening keyed rejected inside the gateway sub-dict, but
+  accepted/rejected are top-level endpoint stats - KeyError only.
+  Not a new failure class (same raw-lane block, mechanical nesting
+  slip, 54d74e0).
+- Round 5 (54d74e0, run 47486849656): result pending. Ledger note:
   the loop's 3-attempt cap is being read per distinct failure class
   of this one CI-repair issue (as the prior 12-round ledger did for
   the #190 strand); each round so far VERIFIED the prior class green
