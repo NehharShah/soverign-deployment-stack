@@ -259,9 +259,10 @@ class ReplacementTests(containment.ContainmentTests):
         self.permitted(self.b, message=old_alpha, principal='alpha', cid=3,
                        verdict='D')
         self.permitted(self.a, message=old_beta, verdict='D', guard=('beta',))
+        # The raw-exchange lane passes the message to the #13 bridge(),
+        # which frames it under the alpha binding itself.
         for payload in [old_alpha, old_beta]:
-            request = dict(version=1, principal='alpha', cid=3, message=payload)
-            self.assertEqual(self.bridge(self.a, json.dumps(request).encode()),
+            self.assertEqual(self.bridge(self.a, payload, principal='alpha', cid=3),
                              (0, b'DENIED'))
         self.permitted(self.a)
         self.record('stale_generation_denials',
@@ -300,7 +301,7 @@ def main():
         outbound_build=outbound_build, namespace=namespace, observations=OBSERVATIONS,
         containment_probes=containment.PROBES, machines=launch.RECORDS,
         ingress_lifecycle=ingress.LIFECYCLES,
-        diagnostics=[s for _, s in result.failures + result.errors],
+        diagnostics=[containment.redact(s) for _, s in result.failures + result.errors],
         scope='atomic workload replacement in the fixture stack: scratch discard, '
               'generation reallocation and grant parities; not an escape-prevention '
               'or production-admission claim')
