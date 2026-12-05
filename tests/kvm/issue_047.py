@@ -79,6 +79,7 @@ class PersistenceTests(containment.ContainmentTests):
         instance = getattr(self, key)
         old_generation = instance[1].generation
         old_machine = instance[0]
+        old_endpoint = instance[1]
         self.validate_now(instance)
         retired_trace = self.trace_paths[principal]
         self.trace_paths[principal] = retired_trace.with_name(

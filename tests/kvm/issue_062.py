@@ -34,7 +34,7 @@ import issue_015 as ingress
 import issue_016 as outbound
 import issue_018 as containment
 
-for _script_dir in [issue_010.ROOT / 'scripts/kvm']:
+for _script_dir in [launch.ROOT / 'scripts/kvm']:
     if str(_script_dir) not in sys.path:
         sys.path.insert(0, str(_script_dir))
 from prepare_gateway import verify as verify_gateway
