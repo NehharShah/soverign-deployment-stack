@@ -270,18 +270,24 @@ class ReplacementTests(containment.ContainmentTests):
         # itself is evidenced by the gateway's own accounting: two more
         # denied, none dispatched. (The op-include lane prints D on either
         # an empty or a literal DENIED reply for the same reason.)
-        before = self.a[1].stats()['gateway']
+        before = self.a[1].stats()
         for payload in [old_alpha, old_beta]:
             self.assertEqual(self.bridge(self.a, payload, principal='alpha', cid=3),
                              (1, b''))
-        # rejected also advances on every deny site (but not on connect
-        # failures), so the deltas pin the policy deny locus together
-        # with the byte-identical permitted() lane that preceded them.
-        after = self.a[1].stats()['gateway']
-        self.assertEqual((after['denied'], after['rejected'],
-                          after['dispatched'], after['completed']),
-                         (before['denied'] + 2, before['rejected'] + 2,
-                          before['dispatched'], before['completed']))
+        # gateway.denied also advances on every deny site inside the
+        # endpoint, while the top-level rejected advances on every deny
+        # but not on connect failures - so the deltas pin the policy
+        # deny locus together with the byte-identical permitted() lane
+        # that preceded them.
+        after = self.a[1].stats()
+        self.assertEqual((after['gateway']['denied'], after['rejected'],
+                          after['dispatched'], after['gateway']['completed'],
+                          after['gateway']['failed']),
+                         (before['gateway']['denied'] + 2,
+                          before['rejected'] + 2,
+                          before['gateway']['dispatched'],
+                          before['gateway']['completed'],
+                          before['gateway']['failed']))
         self.permitted(self.a)
         self.record('stale_generation_denials',
                     old_alpha_generation=replaced['old_generation'],
