@@ -143,6 +143,12 @@ Verified rounds (CI repair attempts, loop cap 3):
   through the raw lane; the tuple's dispatched member was keyed at
   the top level instead of under gateway - same mechanical nesting
   class, fixed offline-verified (45d36b0).
+- Pre-round-8: a full static sweep of the two never-executed suites
+  (047 persistence, 048 durable budget) found four guaranteed first-run
+  failures: 047's claims join, 048's missing php-vuln re-selection and
+  retired-endpoint handoff, two raw lanes expecting a success-shaped
+  token through the crate bridge, and an unasserted revocation
+  confirm. All fixed per the green 045-047 twin discipline (4c01d54).
 - Round 6 (45d36b0, run 47487903614): the 045 suite itself is GREEN:
   3/3 scenarios, machines complete, the corrected neighbour windows
   and the fail-closed raw lane all pass on hosted KVM. The job then
