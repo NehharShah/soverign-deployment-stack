@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import tempfile
 import secrets
 import subprocess
 import sys
