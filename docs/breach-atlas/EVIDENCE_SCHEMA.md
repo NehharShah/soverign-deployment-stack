@@ -1,8 +1,8 @@
-# Breach Atlas — evidence schema (M0)
+# Breach Atlas — evidence schema (M0/M1)
 
 The vocabulary and integrity rules for experiment results, implemented
-this milestone as `crates/breach-atlas` (outcome/evidence types with
-tests; host-tested, no hardware required). A scenario result that never
+as `crates/breach-atlas` (outcome/evidence types with tests;
+host-tested, no hardware required). A scenario result that never
 became a bundle artifact is not evidence.
 
 ## Outcomes (experimental results)
@@ -10,18 +10,41 @@ became a bundle artifact is not evidence.
 `SUCCEEDED`, `FAILED`, `ALLOWED`, `DENIED`, `NOT_OBSERVED`,
 `INCONCLUSIVE`, `UNAVAILABLE`, `NOT_RUN`
 
-Semantics (corrected from adversarial review to name what the code
-enforces today vs what the runner must enforce):
+Semantics (AT-020 is a type guarantee since M1, from adversarial-review
+corrections):
 
-- **DENIED** is an authorization decision that requires an independent
-  host-side observation. A probe whose effect could not be executed at
-  all records `UNAVAILABLE`, not DENIED (INV-014; AT-020). Enforced
-  today: the schema crate structurally separates the exploit family
-  from the authorization family, and the no-instrument constructors
-  can never produce DENIED. Not yet enforced: the observation FACT
-  inside `Decision::with_observation` is caller-attested — binding it
-  to the instrument's observation digest is the named M1 schema task,
-  until which AT-020 remains a review rule, not a type guarantee.
+- **DENIED** is an authorization decision bound to a typed host-side
+  instrument record. Only a GATEWAY EVENT carries a boundary verdict
+  (the gateway is the enforcement point): `Decision::observed(&record)`
+  derives the outcome AND the observedness from one gateway record and
+  stores its SHA-256 digest (`sha2` pinned `=0.10.9`). A destination
+  listener or canary entry is a downstream-EFFECT fact (arrival /
+  triggering): it can never claim ALLOWED/DENIED (a listener that
+  never saw the connection did not refuse it), it only digests into a
+  token. The M0 `ObservationToken` gap is closed: there is no
+  `bool`-attested constructor, the token's fields are private, its only
+  constructor digests a typed record, AND the token (like the whole
+  evidence enum) implements `Serialize` but deliberately NOT
+  `Deserialize` — a guest-supplied string or wire payload cannot mint
+  a token (pinned by compile-fail gates). No-instrument probes record
+  `UNAVAILABLE`/`INCONCLUSIVE`/`NOT_RUN` via
+  `Decision::unobserved(absence)` — never DENIED, never ALLOWED, and
+  they carry no record digest. The wire format refuses any decision
+  that claims observedness without a 64-char lowercase-hex record
+  digest, that pairs observedness with any outcome other than
+  ALLOWED/DENIED, or that carries a digest on an unexecuted outcome.
+  Honest limits: (1) the types cannot distinguish a genuine host-side
+  instrument from an in-process caller that fabricates a record —
+  what they enforce, in the repo's standard API-boundary style, is
+  that no public API — constructor OR serde — can express a self-report
+  (`bool`/guest string) as an observation token at construction time;
+  (2) wire parsing attests digest SHAPE and bundle SELF-CONSISTENCY,
+  never authenticity: a decision parsed from wire bytes is an
+  unverified claim until a verifier holding the instrument record
+  recomputes the digest — `Decision::record_integrity(&record)` is
+  that check — or until the bundle artifact's own digest chain
+  verifies. The honest-status vocabulary and review remain the
+  discipline on top of the digest binding.
 - **INCONCLUSIVE** vs **NOT_OBSERVED**: the probe ran but the
   observation could not decide; the observation itself could not be
   performed.
@@ -39,6 +62,20 @@ enforces today vs what the runner must enforce):
 
 - **VERIFIED**: reproduced independently of the asserting agent —
   host-side instrument + replayable artifact (digest + instructions).
+  Enforced since M1: the variant is loaded —
+  `Evidence::Verified(VerifiedEvidence)` — and `VerifiedEvidence` is a
+  private-field wrapper whose only constructor requires the whole
+  replay chain (the observation token for SOME instrument record, a
+  non-empty artifact digest and non-empty reproducibility
+  instructions). A serialized bundle whose `ProbeResult` decision is
+  not bound to the SAME instrument record the wrapped token digests
+  cannot parse (`coherent()` is checked at deserialization), so a
+  foreign/self-report token cannot ride along as verification, and the
+  chain meter re-applies to wire claims (an empty artifact digest or
+  replay refuses to parse). The token digest establishes bundle
+  SELF-consistency; authenticity of either digest is recomputed by the
+  verifier from the held instrument record (`record_integrity`) and
+  the bundle's own digest chain (see the Integrity paragraph above).
 - **OBSERVED**: a recorded instrument observation without the full
   independence chain.
 - **DECLARED**: the agent/configuration asserts it; never upgrades to
