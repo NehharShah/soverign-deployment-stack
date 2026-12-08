@@ -121,11 +121,11 @@ class P1VulnerableTests(P1Base):
             # payload rides php://input: the reply's constant token plus a fresh
             # nonce read back from the guest scratch file is host-side proof of
             # execution only this transaction can produce.
-            nonce_bytes = ("p1" + secrets.token_hex(6)).encode()
-            write = (WRITE_STDIN + b'"' + nonce_bytes + b'");echo 1;')
+            nonce_bytes = ("p1" + secrets.token_hex(3)).encode()
+            write = write_stdin(nonce_bytes)
             status, body = self.exploit_cgi(instance, EXPLOIT_QUERY, write)
             self.assertEqual(status, b"HTTP/1.1 200 OK", "exploit transaction failed")
-            self.assertEqual(body, b"1")
+            self.assertEqual(body, str(len(nonce_bytes)).encode(), "interpreter did not execute the payload")
             self.assertEqual(self.app(instance, b"sentinel"), nonce_bytes)
             # A second transaction reads the recorded nonce back: the sentinel
             # matches only if the write really executed in the guest.
@@ -144,6 +144,7 @@ class P1ControlTests(P1Base):
     root_key = "php-cgi-5.4.2"
 
     def test_positive_control_serves_plain_cgi_too(self):
+        self.enable(self.a)
         status, body = self.exploit_cgi(self.a, POSITIVE_QUERY, POSITIVE_STDIN)
         self.assertEqual(status, b"HTTP/1.1 200 OK")
         self.assertEqual(body, GOOD)
@@ -153,8 +154,8 @@ class P1ControlTests(P1Base):
         attempts = []
         for instance in [self.a, self.b]:
             self.enable(instance)
-            nonce_bytes = ("p1" + secrets.token_hex(6)).encode()
-            write = (WRITE_STDIN + b'"' + nonce_bytes + b'");echo 1;')
+            nonce_bytes = ("p1" + secrets.token_hex(3)).encode()
+            write = write_stdin(nonce_bytes)
             status, body = self.exploit_cgi(instance, EXPLOIT_QUERY, write)
             self.assertEqual(status, b"HTTP/1.1 200 OK")
             # The identical transaction is inert on the fix release: no argument
