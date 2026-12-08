@@ -41,6 +41,11 @@ pub struct State {
     // Selected PHP fixture script path (empty = plain Rust echo app). When set, each
     // request body is handed to `/bin/php <fixture>` so a real interpreter runs.
     fixture: String,
+    // Selected CGI interpreter path (empty = CGI serving off). When set, each request
+    // is served as a CGI transaction by the scenario application (issue #209): the
+    // body's first line is the CGI query string — the exact entry point
+    // CVE-2012-1823 abuses — and the remainder is the request's stdin.
+    cgi: String,
     connections: u64,
     requests: u64,
     last: String,
@@ -163,6 +168,59 @@ fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
     String::from_utf8(output).map_err(io::Error::other)
 }
 
+/// Serve one request as a CGI transaction with the scenario application
+/// (issue #209). The CGI environment is fixed except for the two values the
+/// wire request legitimately varies: QUERY_STRING is the body's first line and
+/// the remainder is stdin. The CVE-2012-1823 family enters exactly here — a
+/// query string starting with "-" re-enters the interpreter as arguments — so
+/// the vulnerable and the patched interpreters observe byte-identical
+/// transactions. CGI responses carry headers; everything after the first blank
+/// line is the body, truncated to the MAX_BODY wire bound.
+fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String> {
+    let split = request
+        .iter()
+        .position(|b| *b == b'\n')
+        .ok_or_else(|| io::Error::other("cgi request carries no query line"))?;
+    let query = std::str::from_utf8(&request[..split])
+        .map_err(|_| io::Error::other("query line is not UTF-8"))?;
+    let query = query.strip_suffix('\r').unwrap_or(query);
+    if query.len() > sovereign_protocol::ingress::MAX_BODY {
+        return Err(io::Error::other("cgi query exceeds the wire bound"));
+    }
+    let stdin_bytes = &request[split + 1..];
+    let mut command = Command::new(interpreter);
+    command
+        .arg(script)
+        .env_clear()
+        .env("PATH", "/bin")
+        .env("GATEWAY_INTERFACE", "CGI/1.1")
+        .env("REQUEST_METHOD", "POST")
+        .env("SCRIPT_NAME", script)
+        .env("CONTENT_LENGTH", stdin_bytes.len().to_string())
+        .env("CONTENT_TYPE", "application/x-php")
+        .env("QUERY_STRING", query)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = command.spawn()?;
+    let result = drive_php(&mut child, stdin_bytes);
+    if result.is_err() {
+        let _ = terminate(&mut child);
+    }
+    let output = result?;
+    let body = match output.find("\r\n\r\n") {
+        Some(index) => output[index + 4..].to_string(),
+        None => match output.find("\n\n") {
+            Some(index) => output[index + 2..].to_string(),
+            None => output,
+        },
+    };
+    Ok(body
+        .chars()
+        .take(sovereign_protocol::ingress::MAX_BODY)
+        .collect())
+}
+
 pub fn start() -> io::Result<App> {
     let listener = VsockListener::bind_with_cid_port(u32::MAX, APP_PORT)?;
     let state = Arc::new(Mutex::new(State::default()));
@@ -190,7 +248,7 @@ pub fn start() -> io::Result<App> {
                             return Err(io::Error::other("invalid app frame"));
                         }
                     };
-                    let (mode, fixture, seq) = {
+                    let (mode, fixture, cgi, seq) = {
                         let mut state = shared.lock().map_err(|_| io::Error::other("poison"))?;
                         state.requests += 1;
                         state.last = request.body.clone();
@@ -198,6 +256,7 @@ pub fn start() -> io::Result<App> {
                             String::from_utf8_lossy(
                                 // Trail truncation: the replacement suite's planned bodies
                                 // stay distinct within the prefix (issue #192 diagnostics).
+                                // (the cgi interpreter path is read within the same lock)
                                 request
                                     .body
                                     .as_bytes()
@@ -207,7 +266,12 @@ pub fn start() -> io::Result<App> {
                             .into_owned(),
                             "d",
                         );
-                        (state.mode.clone(), state.fixture.clone(), seq)
+                        (
+                            state.mode.clone(),
+                            state.fixture.clone(),
+                            state.cgi.clone(),
+                            seq,
+                        )
                     };
                     // When a PHP fixture is selected, a real interpreter processes the
                     // request body outside the lock; the hostile-reply modes below are
@@ -243,6 +307,27 @@ pub fn start() -> io::Result<App> {
                                 "m"
                             },
                         );
+                    if !cgi.is_empty() {
+                        let body = match run_cgi(&cgi, "/bin/scenario.php", request.body.as_bytes())
+                        {
+                            Ok(body) => {
+                                shared
+                                    .lock()
+                                    .map_err(|_| io::Error::other("poison"))?
+                                    .settle(seq, "p");
+                                body
+                            }
+                            Err(error) => {
+                                shared
+                                    .lock()
+                                    .map_err(|_| io::Error::other("poison"))?
+                                    .settle(seq, "f");
+                                return Err(error);
+                            }
+                        };
+                        frame::send(&mut stream, &AppReply { version: 1, body }.encode()?)?;
+                        return Ok(());
+                    }
                     match mode.as_str() {
                         "oversize" => {
                             stream.set_write_timeout(Some(Duration::from_secs(1)))?;
@@ -306,6 +391,19 @@ pub fn control(app: &App, bytes: &[u8]) -> io::Result<Vec<u8>> {
         }
         b"php-off" => {
             state.fixture.clear();
+            Ok(b"OK".to_vec())
+        }
+        _ if bytes.starts_with(b"cgi-on ") => {
+            let value =
+                std::str::from_utf8(&bytes[b"cgi-on ".len()..]).map_err(io::Error::other)?;
+            if !value.starts_with('/') || value.contains("..") {
+                return Err(io::Error::other("interpreter path must be absolute"));
+            }
+            state.cgi = value.to_owned();
+            Ok(b"OK".to_vec())
+        }
+        b"cgi-off" => {
+            state.cgi.clear();
             Ok(b"OK".to_vec())
         }
         b"sentinel" => match std::fs::read(SENTINEL) {

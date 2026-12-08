@@ -54,13 +54,13 @@ def require_outcome(report):
 def build_scenario_image(output):
     """Build one scenario-runtime image through the Rust recipe's manifest path."""
     builder = ROOT / "target/debug/guest-image"
+    musl = ROOT / "target/x86_64-unknown-linux-musl/release"
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
         json.dump(scenario_manifest(), handle)
         manifest_path = handle.name
     subprocess.run([str(builder), "build", str(DEST / "image-tools"), str(DEST / "image-busybox"),
-                    str(ROOT / "target/x86_64-unknown-linux-musl/release/guest-image-probe"),
-                    str(output), str(DEST / "sovereign-guest-bridge"), manifest_path],
-                   check=True, cwd=ROOT)
+                    str(musl / "bridge-fixture"), str(output), str(musl / "sovereign-guest-bridge"),
+                    manifest_path], check=True, cwd=ROOT)
     return json.loads((output / "build.json").read_text())
 
 

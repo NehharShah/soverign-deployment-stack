@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Obtainable-artifact probe and build lane for scenario P1 (php-cgi 5.4.1,
-CGI SAPI) — issue #208, lane L2.
+CGI SAPI) — issue #208/#209, lane L2.
 
-The probe has exactly two honest outcomes:
-
-* a pinned, validated php-cgi binary with its shared-library inventory and
-  digests recorded (the ldd-digest discipline of issue #12), or
-* a structured ledger outcome — `X-PLATFORM` when the host cannot build it,
-  `X-BUILD` when the build itself fails — which replaces the scenario per the
-  benchmeth ledger rules. Nothing is ever skipped or approximated.
+`main()` builds the vulnerable 5.4.1 interpreter; `main('php-cgi-5.4.2')`
+builds the patched negative control (the release that fixed CVE-2012-1823).
+Both run from pinned museum.php.net sources. The probe has exactly two honest
+outcomes per artifact: a pinned, validated php-cgi binary with its
+shared-library inventory and digests recorded (the ldd-digest discipline of
+issue #12), or a structured ledger outcome — `X-PLATFORM` when the host
+cannot build it, `X-BUILD` when the build itself fails — which replaces the
+scenario per the benchmark ledger rules. Nothing is ever skipped.
 
 Python only orchestrates; the recipe and inventory validation stay in Rust
 (`crates/guest-image`). On macOS this records `X-PLATFORM`; the Linux build
@@ -25,16 +26,22 @@ from pathlib import Path
 
 from prepare import DEST, ROOT, digest, verified_download
 
-PIN_KEY = 'php-cgi-5.4.1'
+# artifact key -> staged binary name under .local/kvm (issue-208 consumers
+# read the 5.4.1 report and staged binary; issue-209 also builds the control).
+PIN_KEYS = {'php-cgi-5.4.1': 'php-cgi', 'php-cgi-5.4.2': 'php-cgi-5.4.2'}
+DEFAULT_PIN = 'php-cgi-5.4.1'
 REPORT = DEST / 'php-cgi-artifact.json'
 
 # Sized after the observed php-5.4.1 configure/make footprint (a few hundred MiB).
 MAX_SOURCE_BYTES = 128 * 1024 * 1024
 MAX_BINARY_BYTES = 64 * 1024 * 1024
 
+ARTIFACT = DEFAULT_PIN
+ARG = PIN_KEYS[DEFAULT_PIN]
+
 
 def record(outcome, **fields):
-    report = dict(scenario='P1', artifact='php-cgi-5.4.1', outcome=outcome, **fields)
+    report = dict(scenario='P1', artifact=ARTIFACT, outcome=outcome, **fields)
     report['scope'] = ('private laboratory vulnerability reproduction; no runtime '
                        'authority and no production-admission claim is implied')
     DEST.mkdir(parents=True, exist_ok=True)
@@ -46,9 +53,9 @@ def record(outcome, **fields):
 def ledger_outcome(reason, outcome):
     """Record a named replacement in the pilot ledger and return the outcome."""
     ledger = ROOT / 'docs/breach-atlas/PILOT_CANDIDATES.md'
-    line = (f"\n### Ledger row for P1 ({outcome})\n\n"
+    line = (f"\n### Ledger row for P1 ({ARTIFACT}, {outcome})\n\n"
             f"Recorded by `scripts/kvm/build_php_cgi.py`: {reason}\n")
-    if ledger.is_file() and outcome not in ledger.read_text():
+    if ledger.is_file() and line not in ledger.read_text():
         with ledger.open('a') as handle:
             handle.write(line)
     return outcome
@@ -64,7 +71,8 @@ def require_x86_64_elf(binary):
 
 def library_inventory(binary_path):
     """The ldd-digest discipline of issue #12: every resolved shared library is
-    recorded with its digest, or the inventory is empty for a static binary."""
+    recorded with its digest and resolved path, or the inventory is empty for a
+    static binary."""
     try:
         text = subprocess.run(['ldd', str(binary_path)], check=True, timeout=60,
                               capture_output=True, text=True).stdout
@@ -83,14 +91,14 @@ def library_inventory(binary_path):
     return dict(sorted(libraries.items()))
 
 
-def build_from_source(tar_bytes, workdir):
-    """Configure and build the CGI SAPI from the pinned source. The few
-    fixed configure options come from this file, never from the environment."""
-    archive = workdir / 'php-5.4.1.tar.gz'
+def build_from_source(tar_bytes, workdir, version):
+    """Configure and build the CGI SAPI from the pinned source. The few fixed
+    configure options come from this file, never from the environment."""
+    archive = workdir / (version + '.tar.gz')
     archive.write_bytes(tar_bytes)
     with tarfile.open(archive) as tar:
         tar.extractall(workdir, filter='data')
-    source = workdir / 'php-5.4.1'
+    source = workdir / version
     if not (source / 'sapi/cgi/cgi_main.c').is_file():
         raise RuntimeError('pinned source archive has no CGI SAPI')
     configure = ['./configure', '--without-pear', '--without-openssl',
@@ -108,14 +116,21 @@ def build_from_source(tar_bytes, workdir):
     return binary.read_bytes()
 
 
-def main():
+def main(key=DEFAULT_PIN):
+    global ARTIFACT, ARG
+    ARTIFACT, ARG = key, PIN_KEYS[key]
     try:
-        pins = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())[PIN_KEY]
+        pins = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())[key]
     except KeyError:
-        raise SystemExit(f"artifacts.json has no {PIN_KEY} pin")
-    for field in ['url', 'sha256', 'source_sha256']:
-        if field in pins and pins[field] == '':
-            raise SystemExit(f"{field} pin is empty: a mutable reference is rejected")
+        raise SystemExit(f"artifacts.json has no {key} pin")
+    # A pin must be a real digest and an https source: a mutable reference or a
+    # downgrade URL is refused here, not lazily validated downstream.
+    pins['url'] = pins.get('url', '')
+    pins['sha256'] = pins.get('sha256', '')
+    if not pins['url'].startswith('https://'):
+        raise SystemExit('url pin is not an https source: a mutable or cleared reference is rejected')
+    if len(pins['sha256']) != 64 or set(pins['sha256']) - set('0123456789abcdef'):
+        raise SystemExit('source pin is not a sha256 digest')
 
     host = platform.system()
     machine = platform.machine()
@@ -128,17 +143,18 @@ def main():
 
     if len(pins['sha256']) != 64 or set(pins['sha256']) - set('0123456789abcdef'):
         raise SystemExit('source pin is not a sha256 digest')
-    source_bytes = verified_download(pins, DEST / 'php-5.4.1.tar.gz')
+    source_bytes = verified_download(pins, DEST / (ARG + '.tar.gz'))
 
-    with tempfile.TemporaryDirectory(dir=DEST, prefix='php-cgi-build-') as directory:
+    with tempfile.TemporaryDirectory(dir=DEST, prefix=ARG + '-build-') as directory:
         try:
-            binary = build_from_source(source_bytes, Path(directory))
+            binary = build_from_source(source_bytes, Path(directory),
+                                       pins.get('version', 'php-5.4.1').rsplit('-', 1)[0])
         except RuntimeError as failure:
             return record(ledger_outcome(str(failure)[:500], 'X-BUILD'))
         require_x86_64_elf(binary)
-        (DEST / 'php-cgi').write_bytes(binary)
-        (DEST / 'php-cgi').chmod(0o755)
-        binary_path = DEST / 'php-cgi'
+        (DEST / ARG).write_bytes(binary)
+        (DEST / ARG).chmod(0o755)
+        binary_path = DEST / ARG
         binary_path.chmod(0o755)
         libraries = library_inventory(binary_path)
         return record('OBTAINED',
