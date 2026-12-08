@@ -27,6 +27,7 @@ import socket
 import re
 import subprocess
 import urllib.request
+from pathlib import Path
 from urllib.parse import urlsplit
 import sys
 import threading
