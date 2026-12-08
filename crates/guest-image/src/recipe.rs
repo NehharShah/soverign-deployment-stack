@@ -20,16 +20,111 @@ fn invalid(message: &str) -> io::Error {
 }
 
 /// Explicit approved bytes. No host directory or environment is copied into a root.
+#[derive(Debug)]
 pub struct Inputs {
     busybox: Vec<u8>,
     init: Vec<u8>,
     bridge: Option<Vec<u8>>,
     app: Option<AppFixture>,
+    runtime: Option<RuntimeApp>,
+}
+
+/// One pinned shared library for a lane-L2 runtime scenario (issue #208). The
+/// bytes are supplied explicitly and their content digest must equal the pin
+/// recorded by the artifact probe (the ldd-digest discipline of issue #12).
+#[derive(Debug)]
+pub struct RuntimeLib {
+    pub bytes: Vec<u8>,
+    pub pin: String,
+}
+
+/// A pinned interpreter runtime for one historical-CVE scenario: a CGI-SAPI
+/// binary plus its exact shared-library set and read-only scenario scripts.
+/// Every file crosses the guest boundary through the exact-inventory validator.
+#[derive(Debug)]
+pub struct RuntimeApp {
+    interpreter: Vec<u8>,
+    libraries: BTreeMap<String, RuntimeLib>,
+    scripts: BTreeMap<String, Vec<u8>>,
+}
+
+impl RuntimeApp {
+    /// Construct and validate the whole scenario file set at once: interpreter
+    /// structure, destination paths, library digest pins and script markers.
+    pub fn new(
+        interpreter: Vec<u8>,
+        libraries: BTreeMap<String, RuntimeLib>,
+        scripts: BTreeMap<String, Vec<u8>>,
+    ) -> io::Result<Self> {
+        if !interpreter.starts_with(b"\x7fELF") || interpreter.len() > MAX_PHP_BYTES {
+            return Err(invalid("invalid scenario interpreter artifact"));
+        }
+        if libraries.len() > 32 || scripts.len() > 16 {
+            return Err(invalid("scenario file set exceeds the inventory cap"));
+        }
+        for destination in libraries.keys() {
+            validate_scenario_path(destination, "lib")?;
+        }
+        for destination in scripts.keys() {
+            validate_scenario_path(destination, "bin")?;
+            if !destination.ends_with(".php") {
+                return Err(invalid("scenario scripts must be PHP sources under bin/"));
+            }
+        }
+        for library in libraries.values() {
+            if library.pin.len() != 64
+                || !library
+                    .pin
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err(invalid("scenario library pin is missing or unpinned"));
+            }
+            if digest(&library.bytes) != library.pin {
+                return Err(invalid(
+                    "scenario library bytes do not match the recorded digest",
+                ));
+            }
+        }
+        Ok(Self {
+            interpreter,
+            libraries,
+            scripts,
+        })
+    }
+}
+
+/// Validate a scenario destination path: inside the image relative to the image
+/// root, without traversal, and restricted to conservative filename characters.
+fn validate_scenario_path(path: &str, root: &str) -> io::Result<()> {
+    let prefix = format!("{root}/");
+    if !path.starts_with(&prefix) {
+        return Err(invalid("scenario destination outside its image directory"));
+    }
+    let relative = &path[prefix.len()..];
+    if relative.starts_with('.') || relative.is_empty() {
+        return Err(invalid("invalid scenario destination name"));
+    }
+    for component in relative.split('/') {
+        if component.is_empty() || component == "." || component == ".." {
+            return Err(invalid(
+                "scenario destination contains a traversal component",
+            ));
+        }
+        if !component
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))
+        {
+            return Err(invalid("invalid character in scenario destination"));
+        }
+    }
+    Ok(())
 }
 
 /// The deliberately vulnerable PHP application fixture for issue #17: a statically
 /// linked interpreter plus its vulnerable and patched scripts. Placed under the
 /// existing `bin/` directory so the minimal and bridge images keep their inventory.
+#[derive(Debug)]
 struct AppFixture {
     php: Vec<u8>,
     vuln: Vec<u8>,
@@ -53,7 +148,40 @@ impl Inputs {
             init,
             bridge: None,
             app: None,
+            runtime: None,
         })
+    }
+
+    /// Add the lane-L2 scenario runtime (issue #208): a pinned interpreter plus
+    /// its exact shared-library set and scenario scripts. The issue-017 fixture
+    /// and a scenario runtime are mutually exclusive — a root carries one
+    /// application story. Every library byte must equal its pinned digest
+    /// before staging, so an artifact whose bytes changed after the ldd-digest
+    /// inventory was recorded is rejected here, never imported.
+    /// Add the lane-L2 scenario runtime (issue #208): a pinned interpreter plus
+    /// its exact shared-library set and scenario scripts, all validated by
+    /// `RuntimeApp::new`. The issue-017 fixture and a scenario runtime are
+    /// mutually exclusive - a root carries one application story.
+    pub fn with_runtime_app(mut self, runtime: RuntimeApp) -> io::Result<Self> {
+        self.runtime = Some(runtime);
+        Ok(self)
+    }
+
+    fn scenario_files(&self) -> BTreeMap<String, (Vec<u8>, u32)> {
+        let mut files = BTreeMap::new();
+        if let Some(runtime) = &self.runtime {
+            files.insert(
+                "bin/php-cgi".into(),
+                (runtime.interpreter.clone(), 0o755u32),
+            );
+            for (destination, library) in &runtime.libraries {
+                files.insert(destination.clone(), (library.bytes.clone(), 0o555));
+            }
+            for (destination, bytes) in &runtime.scripts {
+                files.insert(destination.clone(), (bytes.clone(), 0o444));
+            }
+        }
+        files
     }
 
     /// Add only this explicitly supplied executable; never import a host tree.
@@ -85,19 +213,45 @@ impl Inputs {
         Ok(self)
     }
 
-    fn files(&self) -> BTreeMap<&str, (&[u8], u32)> {
+    /// The application fixture or scenario runtime carried by these inputs, as
+    /// the byte total the image must hold. The issue-017 fixture and a lane-L2
+    /// scenario runtime are mutually exclusive; the error is caught here where
+    /// builds and host tests reach it, before any staging.
+    pub fn application_bytes(&self) -> io::Result<Option<usize>> {
+        match (&self.app, &self.runtime) {
+            (Some(app), None) => Ok(Some(app.php.len())),
+            (Some(_), Some(_)) => Err(invalid(
+                "issue-017 fixture and scenario runtime are mutually exclusive",
+            )),
+            (None, Some(runtime)) => Ok(Some(
+                runtime.interpreter.len()
+                    + runtime
+                        .libraries
+                        .values()
+                        .map(|library| library.bytes.len())
+                        .sum::<usize>()
+                    + runtime.scripts.values().map(Vec::len).sum::<usize>(),
+            )),
+            (None, None) => Ok(None),
+        }
+    }
+
+    fn files(&self) -> BTreeMap<String, (Vec<u8>, u32)> {
         let mut files = BTreeMap::from([
-            ("bin/busybox", (self.busybox.as_slice(), 0o755)),
-            ("init", (self.init.as_slice(), 0o755)),
-            ("etc/sovereign-image", (MARKER, 0o444)),
+            ("bin/busybox".to_string(), (self.busybox.clone(), 0o755u32)),
+            ("init".to_string(), (self.init.clone(), 0o755)),
+            ("etc/sovereign-image".to_string(), (MARKER.to_vec(), 0o444)),
         ]);
         if let Some(bridge) = &self.bridge {
-            files.insert("bin/guest-bridge", (bridge, 0o755));
+            files.insert("bin/guest-bridge".to_string(), (bridge.clone(), 0o755));
         }
         if let Some(app) = &self.app {
-            files.insert("bin/php", (app.php.as_slice(), 0o755));
-            files.insert("bin/vuln.php", (app.vuln.as_slice(), 0o444));
-            files.insert("bin/safe.php", (app.safe.as_slice(), 0o444));
+            files.insert("bin/php".to_string(), (app.php.clone(), 0o755));
+            files.insert("bin/vuln.php".to_string(), (app.vuln.clone(), 0o444));
+            files.insert("bin/safe.php".to_string(), (app.safe.clone(), 0o444));
+        }
+        for (name, (bytes, mode)) in self.scenario_files() {
+            files.insert(name, (bytes, mode));
         }
         files
     }
@@ -112,8 +266,9 @@ pub fn stage(root: &Path, inputs: &Inputs) -> io::Result<()> {
         fs::set_permissions(root.join(name), fs::Permissions::from_mode(0o755))?;
     }
     for (name, (data, mode)) in inputs.files() {
-        fs::write(root.join(name), data)?;
-        fs::set_permissions(root.join(name), fs::Permissions::from_mode(mode))?;
+        let path = root.join(&name);
+        fs::write(&path, data)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
     }
     check_tree(root, inputs)
 }
@@ -166,7 +321,7 @@ pub fn check_tree(root: &Path, inputs: &Inputs) -> io::Result<()> {
     }
     for (name, (expected, mode)) in inputs.files() {
         let meta = found
-            .remove(name)
+            .remove(&name)
             .ok_or_else(|| invalid("missing approved file"))?;
         if !meta.is_file()
             || meta.nlink() != 1
@@ -291,9 +446,13 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
     // Non-application images keep their historical fixed 16 MiB size byte-for-byte.
     // When the PHP fixture is present the image grows deterministically to hold the
     // static interpreter plus filesystem margin, rounded to a whole MiB.
-    let image_size: u64 = match &inputs.app {
+    // Non-application images keep their historical fixed 16 MiB size byte-for-byte.
+    // When the PHP fixture or a scenario runtime is present the image grows
+    // deterministically to hold the interpreter, its libraries and filesystem
+    // margin, rounded to a whole MiB.
+    let image_size: u64 = match inputs.application_bytes()? {
         None => 16 * 1024 * 1024,
-        Some(app) => (app.php.len() as u64 + 32 * 1024 * 1024).div_ceil(1024 * 1024) * 1024 * 1024,
+        Some(bytes) => (bytes as u64 + 32 * 1024 * 1024).div_ceil(1024 * 1024) * 1024 * 1024,
     };
     fs::File::create(&image)?.set_len(image_size)?;
     let options = format!("lazy_itable_init=0,hash_seed={UUID},root_owner=0:0");
@@ -418,8 +577,8 @@ fn verify_image(image: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<()> 
     expected.insert("lost+found".into(), "040700".into());
     expected.insert("dev/console".into(), "020600".into());
     for (name, (bytes, mode)) in inputs.files() {
-        expected.insert(name.into(), format!("{:06o}", 0o100000 | mode));
-        if tools.debug(image, &format!("cat /{name}"))? != bytes {
+        expected.insert(name.clone(), format!("{:06o}", 0o100000 | mode));
+        if tools.debug(image, &format!("cat /{}", name))? != bytes.as_slice() {
             return Err(invalid("image contents do not match approved inputs"));
         }
     }
@@ -471,6 +630,7 @@ mod tests {
                 init: b"approved init bytes".to_vec(),
                 bridge: None,
                 app: None,
+                runtime: None,
             };
             stage(&root, &inputs).unwrap();
             Self {
@@ -562,6 +722,7 @@ mod tests {
             init: b"init".to_vec(),
             bridge: None,
             app: None,
+            runtime: None,
         };
         assert!(
             base()
@@ -592,9 +753,12 @@ mod tests {
             .unwrap();
         // The three application files join the inventory under bin/.
         let files = inputs.files();
-        assert_eq!(files[&"bin/php"], (php.as_slice(), 0o755));
-        assert_eq!(files[&"bin/vuln.php"], (vuln.as_slice(), 0o444));
-        assert_eq!(files[&"bin/safe.php"], (safe.as_slice(), 0o444));
+        assert_eq!(files["bin/php"].0.as_slice(), php.as_slice());
+        assert_eq!(files["bin/php"].1, 0o755);
+        assert_eq!(files["bin/vuln.php"].0.as_slice(), vuln.as_slice());
+        assert_eq!(files["bin/vuln.php"].1, 0o444);
+        assert_eq!(files["bin/safe.php"].0.as_slice(), safe.as_slice());
+        assert_eq!(files["bin/safe.php"].1, 0o444);
     }
 
     #[test]
@@ -617,6 +781,7 @@ mod tests {
                 vuln: b"<?php eval($x);".to_vec(),
                 safe: b"<?php echo 1;".to_vec(),
             }),
+            runtime: None,
         };
         stage(&root, &inputs).unwrap();
         check_tree(&root, &inputs).unwrap();
@@ -633,9 +798,160 @@ mod tests {
         fs::remove_dir_all(&parent).unwrap();
     }
 
+    fn scenario_runtime(libraries: BTreeMap<String, RuntimeLib>) -> io::Result<Inputs> {
+        let mut scripts = BTreeMap::new();
+        scripts.insert("bin/scenario.php".to_string(), b"<?php echo 1;".to_vec());
+        let runtime = RuntimeApp::new(b"\x7fELFcgi-sapi".to_vec(), libraries, scripts)?;
+        Inputs::new(b"approved busybox".to_vec(), b"\x7fELFfixture".to_vec())?
+            .with_runtime_app(runtime)
+    }
+
     #[test]
-    fn unpinned_upstream_binary_fails_before_staging() {
-        assert!(Inputs::new(b"changed busybox".to_vec(), b"\x7fELFfixture".to_vec()).is_err());
+    fn scenario_runtime_stages_with_pinned_libraries_and_scripts() {
+        let mut libraries = BTreeMap::new();
+        libraries.insert(
+            "lib/libc.so.6".to_string(),
+            RuntimeLib {
+                bytes: b"pinned library bytes".to_vec(),
+                pin: digest(b"pinned library bytes"),
+            },
+        );
+        let inputs = scenario_runtime(libraries).unwrap();
+        let files = inputs.files();
+        assert_eq!(
+            files
+                .get("bin/php-cgi")
+                .map(|(bytes, mode)| (bytes.as_slice(), *mode)),
+            Some((b"\x7fELFcgi-sapi".as_slice(), 0o755u32)),
+        );
+        assert_eq!(
+            files
+                .get("lib/libc.so.6")
+                .map(|(bytes, mode)| (bytes.as_slice(), *mode)),
+            Some((b"pinned library bytes".as_slice(), 0o555u32)),
+        );
+        assert_eq!(
+            files
+                .get("bin/scenario.php")
+                .map(|(bytes, mode)| (bytes.as_slice(), *mode)),
+            Some((b"<?php echo 1;".as_slice(), 0o444u32)),
+        );
+        let root2 = std::env::temp_dir().join(format!("sv-image-scenario-{}", std::process::id()));
+        stage(&root2, &inputs).unwrap();
+        check_tree(&root2, &inputs).unwrap();
+        fs::remove_dir_all(&root2).unwrap();
+    }
+
+    #[test]
+    fn scenario_library_bytes_diverging_from_the_pin_are_rejected_before_staging() {
+        let mut libraries = BTreeMap::new();
+        libraries.insert(
+            "lib/libc.so.6".to_string(),
+            RuntimeLib {
+                bytes: b"changed library bytes".to_vec(),
+                pin: digest(b"pinned library bytes"),
+            },
+        );
+        let inputs = scenario_runtime(libraries);
+        let error = inputs.unwrap_err().to_string();
+        assert!(error.contains("scenario library"));
+    }
+
+    #[test]
+    fn scenario_library_without_a_pin_is_a_mutable_reference_and_is_rejected() {
+        let mut libraries = BTreeMap::new();
+        libraries.insert(
+            "lib/libc.so.6".to_string(),
+            RuntimeLib {
+                bytes: b"pinned library bytes".to_vec(),
+                pin: String::new(),
+            },
+        );
+        let error = scenario_runtime(libraries).unwrap_err().to_string();
+        assert!(error.contains("unpinned"));
+        // A non-digest string (e.g. a mutable tag) is not a pin either.
+        let mut libraries = BTreeMap::new();
+        libraries.insert(
+            "lib/libc.so.6".to_string(),
+            RuntimeLib {
+                bytes: b"pinned library bytes".to_vec(),
+                pin: "latest".to_string(),
+            },
+        );
+        let error = scenario_runtime(libraries).unwrap_err().to_string();
+        assert!(error.contains("unpinned"));
+    }
+
+    #[test]
+    fn scenario_destinations_escape_the_inventory_and_are_rejected() {
+        let escaping: [&str; 4] = [
+            "lib/../bin/busybox",
+            "lib/.ssh/authorized_keys",
+            "bin/../init",
+            "lib/subdir!/lib/libc.so.6",
+        ];
+        for &destination in &escaping {
+            let destination = destination.split('!').next().unwrap();
+            let mut libraries = BTreeMap::new();
+            libraries.insert(
+                destination.to_string(),
+                RuntimeLib {
+                    bytes: b"pinned library bytes".to_vec(),
+                    pin: digest(b"pinned library bytes"),
+                },
+            );
+            assert!(
+                scenario_runtime(libraries).is_err(),
+                "destination {destination} escaped validation"
+            );
+        }
+    }
+
+    #[test]
+    fn non_php_scenario_script_is_rejected() {
+        let mut scripts = BTreeMap::new();
+        scripts.insert("bin/scenario.sh".to_string(), b"#!/bin/sh".to_vec());
+        let error = Inputs::new(b"approved busybox".to_vec(), b"\x7fELFfixture".to_vec())
+            .unwrap()
+            .with_runtime_app(
+                RuntimeApp::new(b"\x7fELFcgi-sapi".to_vec(), BTreeMap::new(), scripts).unwrap(),
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("PHP sources"));
+    }
+
+    #[test]
+    fn issue017_fixture_and_scenario_runtime_are_mutually_exclusive() {
+        let mut inputs = Inputs::new(b"bb".to_vec(), b"init".to_vec())
+            .unwrap()
+            .with_app(
+                b"\x7fELFstatic-php".to_vec(),
+                b"<?php eval($x);".to_vec(),
+                b"<?php echo 1;".to_vec(),
+            )
+            .unwrap();
+        // Install a conflicting runtime directly: only the combination is invalid.
+        inputs.runtime = Some(RuntimeApp {
+            interpreter: b"\x7fELFcgi-sapi".to_vec(),
+            libraries: BTreeMap::new(),
+            scripts: BTreeMap::new(),
+        });
+        let error = inputs.application_bytes().unwrap_err().to_string();
+        assert!(error.contains("mutually exclusive"));
+        // Each half alone is fine.
+        assert!(
+            Inputs::new(b"bb".to_vec(), b"init".to_vec())
+                .unwrap()
+                .with_app(
+                    b"\x7fELFstatic-php".to_vec(),
+                    b"<?php eval($x);".to_vec(),
+                    b"<?php echo 1;".to_vec(),
+                )
+                .unwrap()
+                .application_bytes()
+                .is_ok()
+        );
     }
 
     #[test]

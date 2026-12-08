@@ -104,3 +104,7 @@ this table exists so the first exclusion lands in a named place.
 Replacements append rows (status superseded, referencing the
 replacement); statuses never mutate retroactively. This file is
 rewritten only by append or by an explicit `PROTOCOL-REVISION` row.
+
+### Ledger row for P1 (X-PLATFORM)
+
+Recorded by `scripts/kvm/build_php_cgi.py`: build host is Darwin/arm64; the binary build runs on the disposable hosted-KVM runner path
