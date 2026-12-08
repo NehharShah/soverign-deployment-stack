@@ -130,6 +130,10 @@ def extract_source(data: bytes, src: Path):
                     raise NamedFailure("php-cgi source member exceeds the bound")
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_bytes(archive.extractfile(entry).read())
+                # Preserve the tar member's mode so ./configure and the
+                # build's internal exec()s run (the CI toolchain stage that
+                # upstream release engineering expects).
+                out.chmod(entry.mode & 0o777)
             elif entry.isdir():
                 out.mkdir(parents=True, exist_ok=True)
 
