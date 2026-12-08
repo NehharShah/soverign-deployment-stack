@@ -159,6 +159,7 @@ def main(key=DEFAULT_PIN):
         binary_path.chmod(0o755)
         libraries = library_inventory(binary_path)
         return record('OBTAINED',
+                      staged=str(binary_path),
                       source_sha256=digest(source_bytes),
                       binary_sha256=digest(binary),
                       libraries={name: entry['sha256'] for name, entry in libraries.items()},
