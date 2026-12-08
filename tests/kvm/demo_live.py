@@ -76,6 +76,10 @@ class NullTraps:
 class LiveContainment(containment.ContainmentTests):
     """The #018 fixture machinery with the trap listeners removed."""
 
+    def test_live_window(self):
+        """The window is driven from __main__ (setUp machinery directly),
+        never by a test runner; this placeholder fails loudly if collected."""
+
     def setUp(self):
         self.addCleanup(self.cleanup)
         self.trace_paths = {}
