@@ -199,15 +199,21 @@ class Tunnel:
         except (OSError, ValueError):
             return
 
-    def _trial(self, url, instance, host_preserved):
+    def _trial(self, url, instance, host_preserved, attempts=6, wait=5):
+        """Forwarding endpoints need a few seconds to become reachable; one
+        immediate curl mis-rejects a working tunnel (finding, exercise 11)."""
         body = 'echo "sovereign-live-ok";'
-        request = ['curl', '-s', '-m', '12', url.rstrip('/') + '/echo',
-                   '--data-binary', body,
-                   '-A', '', '-H', 'Accept:', '-H', 'Content-Type:']
-        if host_preserved:
-            request += ['-H', 'Host: ' + instance[1].principal + '.test']
-        response = subprocess.run(request, capture_output=True, timeout=20)
-        return b'sovereign-live-ok' in response.stdout
+        for attempt in range(attempts):
+            request = ['curl', '-s', '-m', '12', url.rstrip('/') + '/echo',
+                       '--data-binary', body,
+                       '-A', '', '-H', 'Accept:', '-H', 'Content-Type:']
+            if host_preserved:
+                request += ['-H', 'Host: ' + instance[1].principal + '.test']
+            response = subprocess.run(request, capture_output=True, timeout=20)
+            if b'sovereign-live-ok' in response.stdout:
+                return True
+            time.sleep(wait)
+        return False
 
     BANNER_HOSTS = {'localhost.run', 'console.localhost.run', 'docs.localhost.run',
                     'serveo.net', 'console.serveo.net', 'pinggy.io',
@@ -259,6 +265,7 @@ class Tunnel:
                 import tempfile
                 binary = self._cloudflared_binary(Path(tempfile.gettempdir()))
                 argv = [str(binary), 'tunnel', '--no-autoupdate',
+                        '--protocol', 'http2',
                         '--url', f'http://127.0.0.1:{self.local_port}']
             else:
                 argv = ['ssh'] + [part for part in template.format(port=self.local_port).split(' ')[1:] if part]
@@ -282,6 +289,12 @@ class Tunnel:
                     url = announced
                     break
                 time.sleep(0.4)
+            if url is None and self.process is not None and self.process.poll() is not None:
+                # A provider that exits early gets exactly one restart before
+                # rejection; a crash and a slow edge look identical otherwise.
+                print(f'TUNNEL {provider}: exited rc={self.process.returncode}; '
+                      'restarting once', flush=True)
+                self.stop()
             if url is None:
                 self.stop()
                 print(f'TUNNEL {provider}: no forwarding URL announced; tail: '
