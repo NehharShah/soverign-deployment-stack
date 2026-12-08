@@ -95,6 +95,6 @@ static-php-cli does not produce CGI SAPI builds for 5.4.1, so the
 obtainable-artifact probe is the FIRST M1 adapter task: obtain/verify a
 pinned php-cgi 5.4.1 binary + shared-lib inventory with `X-BUILD` as
 the named failure path. Lane L1 is validated by a cheap static-binary
-probe (curl/Go) in the same milestone. Redis (Debian package binaries
-+ liblua import) follows the #12 ldd-digest pattern as the second L2
+probe (curl/Go) in the same milestone. Redis (Debian package
+binaries plus liblua import) follows the #12 ldd-digest pattern as the second L2
 case after Gate 1 passes.

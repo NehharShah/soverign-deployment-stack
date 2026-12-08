@@ -75,7 +75,7 @@ no pilot has executed on KVM hardware yet and rows must not claim it.
 - Exploit signal: `eval` returns the popen output; host-side counterpart
   is an effect observed by the runner sink.
 - Feasibility: lane L2 binary-import of the pinned Debian redis-server
-  + liblua5.1 files (the #012 ldd-digest pattern is exactly this
+  plus liblua5.1 files (the #012 ldd-digest pattern is exactly this
   validation); unique property: the "vulnerability" is abuse of the
   service's own eval authority — the canonical negative-evidence row
   (SS-7): the countermeasure question is whether the boundary limits

@@ -88,9 +88,9 @@ availability, functionality) and the ledger row model; all types
 SCREAMING_SNAKE_CASE vocabulary by test (query predicates returning
 bool — `executed()`, `independently_observed()`, `coherent()` — are
 observation queries, not the assurance-ordering conversions the repo's
-API-boundary discipline forbids). The snapshot of mandate-probes the
-#018 gauntlet already covers remains the runner's synthetic control;
-nothing in this crate claims KVM evidence.
+API-boundary discipline forbids). The snapshot of probe-classes the
+issue-018 gauntlet already covers remains the runner's synthetic
+control; nothing in this crate claims KVM evidence.
 
 ## Counting basis (per review finding)
 
