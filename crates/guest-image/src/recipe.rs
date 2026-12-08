@@ -898,14 +898,14 @@ mod tests {
 
     #[test]
     fn scenario_destinations_escape_the_inventory_and_are_rejected() {
-        let escaping: [&str; 4] = [
+        let escaping: [&str; 5] = [
             "lib/../bin/busybox",
             "lib/.ssh/authorized_keys",
             "bin/../init",
-            "lib/subdir!/lib/libc.so.6",
+            "lib/subdir/libc.so.6",
+            "lib/subdir",
         ];
         for &destination in &escaping {
-            let destination = destination.split('!').next().unwrap();
             let mut libraries = BTreeMap::new();
             libraries.insert(
                 destination.to_string(),
