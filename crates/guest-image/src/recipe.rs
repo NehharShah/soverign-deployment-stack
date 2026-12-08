@@ -798,12 +798,21 @@ mod tests {
         fs::remove_dir_all(&parent).unwrap();
     }
 
+    /// `Inputs::new` enforces the committed BusyBox/init pins, so the scenario
+    /// tests install synthetic bytes through the struct literal, exactly like
+    /// the other inventory-validator fixtures.
     fn scenario_runtime(libraries: BTreeMap<String, RuntimeLib>) -> io::Result<Inputs> {
         let mut scripts = BTreeMap::new();
         scripts.insert("bin/scenario.php".to_string(), b"<?php echo 1;".to_vec());
         let runtime = RuntimeApp::new(b"\x7fELFcgi-sapi".to_vec(), libraries, scripts)?;
-        Inputs::new(b"approved busybox".to_vec(), b"\x7fELFfixture".to_vec())?
-            .with_runtime_app(runtime)
+        Inputs {
+            busybox: b"button".to_vec(),
+            init: b"approved init bytes".to_vec(),
+            bridge: None,
+            app: None,
+            runtime: None,
+        }
+        .with_runtime_app(runtime)
     }
 
     #[test]
@@ -911,11 +920,7 @@ mod tests {
     fn non_php_scenario_script_is_rejected() {
         let mut scripts = BTreeMap::new();
         scripts.insert("bin/scenario.sh".to_string(), b"#!/bin/sh".to_vec());
-        let error = Inputs::new(b"approved busybox".to_vec(), b"\x7fELFfixture".to_vec())
-            .unwrap()
-            .with_runtime_app(
-                RuntimeApp::new(b"\x7fELFcgi-sapi".to_vec(), BTreeMap::new(), scripts).unwrap(),
-            )
+        let error = RuntimeApp::new(b"\x7fELFcgi-sapi".to_vec(), BTreeMap::new(), scripts)
             .unwrap_err()
             .to_string();
         assert!(error.contains("PHP sources"));
@@ -923,8 +928,14 @@ mod tests {
 
     #[test]
     fn issue017_fixture_and_scenario_runtime_are_mutually_exclusive() {
-        let mut inputs = Inputs::new(b"bb".to_vec(), b"init".to_vec())
-            .unwrap()
+        let make_fixture = || Inputs {
+            busybox: b"button".to_vec(),
+            init: b"approved init bytes".to_vec(),
+            bridge: None,
+            app: None,
+            runtime: None,
+        };
+        let mut inputs = make_fixture()
             .with_app(
                 b"\x7fELFstatic-php".to_vec(),
                 b"<?php eval($x);".to_vec(),
@@ -940,18 +951,7 @@ mod tests {
         let error = inputs.application_bytes().unwrap_err().to_string();
         assert!(error.contains("mutually exclusive"));
         // Each half alone is fine.
-        assert!(
-            Inputs::new(b"bb".to_vec(), b"init".to_vec())
-                .unwrap()
-                .with_app(
-                    b"\x7fELFstatic-php".to_vec(),
-                    b"<?php eval($x);".to_vec(),
-                    b"<?php echo 1;".to_vec(),
-                )
-                .unwrap()
-                .application_bytes()
-                .is_ok()
-        );
+        assert!(make_fixture().application_bytes().is_ok());
     }
 
     #[test]
