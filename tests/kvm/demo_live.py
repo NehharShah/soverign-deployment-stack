@@ -25,8 +25,10 @@ import argparse
 import json
 import socket
 import re
+import http.server
 import subprocess
 import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 import sys
@@ -181,6 +183,70 @@ def gauntlet():
     return outcome
 
 
+class NormalizingProxy:
+    """A minimal local reverse proxy that rebuilds the exact HTTP/1.1 frame
+    the bounded ingress accepts: fixed Host, Content-Length, nothing else.
+    Public tunnels inject edge headers (X-Forwarded-*, CF-*) that the
+    ingress is REQUIRED to treat as hostile; this proxy is the operator
+    boundary that removes them, and exists only in the demo driver."""
+
+    def __init__(self, ingress_port, principal):
+        self.ingress_port = ingress_port
+        self.principal = principal
+        self.port = None
+        self.server = None
+
+    def start(self):
+        outer = self
+        ingress_port, principal = self.ingress_port, self.principal
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = 'HTTP/1.1'
+
+            def do_POST(self):
+                size = int(self.headers.get('Content-Length') or 0)
+                body = self.rfile.read(min(max(size, 0), 4096))
+                wire = (f'POST {self.path} HTTP/1.1\r\n'
+                        f'Host: {principal}.test\r\n'
+                        f'Content-Length: {len(body)}\r\n\r\n').encode() + body
+                with socket.create_connection(('127.0.0.1', ingress_port), timeout=3) as up:
+                    up.sendall(wire)
+                    up.settimeout(5)
+                    response = bytearray()
+                    while len(response) <= 8192:
+                        try:
+                            chunk = up.recv(1024)
+                        except OSError:
+                            break
+                        if not chunk:
+                            break
+                        response.extend(chunk)
+                self.send_response(int(response.split(b'\r\n', 1)[0].split(b' ', 2)[1]) if response else 502)
+                self.send_header('Content-Length', str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+
+            def do_GET(self):
+                self.send_response(400)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+            def log_message(self, *args):
+                return None
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        print(f'PROXY normalizing proxy on 127.0.0.1:{self.port} '
+              f'-> ingress 127.0.0.1:{ingress_port} (Host pinned to {principal}.test)', flush=True)
+        return self
+
+    def stop(self):
+        if self.server is not None:
+            self.server.shutdown()
+            self.server = None
+
+
 class Tunnel:
     """Opens the first provider tunnel that round-trips an allowed request."""
 
@@ -200,19 +266,22 @@ class Tunnel:
             return
 
     def _trial(self, url, instance, host_preserved, attempts=6, wait=5):
+        """The provider URL now terminates at the normalizing proxy; operator
+        Host headers are unnecessary by construction."""
+        attempts, wait = 4, 4
         """Forwarding endpoints need a few seconds to become reachable; one
         immediate curl mis-rejects a working tunnel (finding, exercise 11)."""
         body = 'echo "sovereign-live-ok";'
         for attempt in range(attempts):
             request = ['curl', '-s', '-m', '12', '--http1.1',
                        url.rstrip('/') + '/echo',
-                       '--data-binary', body,
-                       '-A', '', '-H', 'Accept:', '-H', 'Content-Type:']
-            if host_preserved:
-                request += ['-H', 'Host: ' + instance[1].principal + '.test']
+                       '--data-binary', body]
             response = subprocess.run(request, capture_output=True, timeout=20)
             if b'sovereign-live-ok' in response.stdout:
                 return True
+            if attempt == 0:
+                print(f'TUNNEL trial seen status/first-bytes: '
+                      f'{response.stdout[:160]!r} err:{response.stderr[:120]!r}', flush=True)
             time.sleep(wait)
         return False
 
@@ -373,7 +442,9 @@ def main():
         for instance in [inst.a, inst.b]:
             inst.permitted(instance)
         port = int(inst.address(inst.a)[1])
-        tunnel = Tunnel(port).start(inst.a)
+        principal_for_proxy = inst.a[1].principal
+        proxy = NormalizingProxy(port, principal_for_proxy).start()
+        tunnel = Tunnel(int(proxy.port)).start(inst.a)
         principal = inst.a[1].principal
         result['tunnel'] = dict(provider=tunnel.provider, url=tunnel.url,
                                 host_header_preserved=tunnel.host_preserved,
@@ -406,6 +477,8 @@ def main():
     finally:
         if tunnel is not None:
             tunnel.stop()
+        if 'proxy' in locals():
+            proxy.stop()
         result['probes'] = containment.PROBES
         result['finished'] = datetime.now(timezone.utc).isoformat()
         (launch.OUTPUT / 'demo-live-report.json').write_text(
