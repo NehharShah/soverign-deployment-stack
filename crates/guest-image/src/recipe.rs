@@ -105,18 +105,19 @@ fn validate_scenario_path(path: &str, root: &str) -> io::Result<()> {
     if relative.starts_with('.') || relative.is_empty() {
         return Err(invalid("invalid scenario destination name"));
     }
-    for component in relative.split('/') {
-        if component.is_empty() || component == "." || component == ".." {
-            return Err(invalid(
-                "scenario destination contains a traversal component",
-            ));
-        }
-        if !component
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))
-        {
-            return Err(invalid("invalid character in scenario destination"));
-        }
+    if relative.split('/').count() != 1 {
+        // The image inventory has no nested directories beyond the shared
+        // top-level ones: every scenario file is a single component directly
+        // under its root (a nested path would need a new directory entry).
+        return Err(invalid(
+            "scenario destination must be directly under the image directory",
+        ));
+    }
+    if !relative
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))
+    {
+        return Err(invalid("invalid character in scenario destination"));
     }
     Ok(())
 }
@@ -845,7 +846,11 @@ mod tests {
                 .map(|(bytes, mode)| (bytes.as_slice(), *mode)),
             Some((b"<?php echo 1;".as_slice(), 0o444u32)),
         );
-        let root2 = std::env::temp_dir().join(format!("sv-image-scenario-{}", std::process::id()));
+        let root2 = std::env::temp_dir().join(format!(
+            "sv-image-scenario-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         stage(&root2, &inputs).unwrap();
         check_tree(&root2, &inputs).unwrap();
         fs::remove_dir_all(&root2).unwrap();
