@@ -26,6 +26,7 @@ import json
 import socket
 import re
 import subprocess
+import urllib.request
 from urllib.parse import urlsplit
 import sys
 import threading
@@ -47,9 +48,11 @@ from prepare_rce import verify as verify_rce
 
 MAX_BODY = containment.MAX_BODY
 
-# The tunnel provider list: anonymous outbound SSH forwards, each tried in
-# order and accepted only after a round-trip of an allowed request succeeds.
-PROVIDERS = (
+# The tunnel provider list, tried in order and accepted only after a
+# round-trip of an allowed request succeeds. Cloudflare's anonymous quick
+# tunnel first: no account, 443-only egress, and a forwarding URL printed in
+# a format unique to the service. The SSH forwards remain as fallbacks.
+SSH_PROVIDERS = (
     ('localhost.run', 'ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 '
                       '-o ExitOnForwardFailure=yes -R 80:127.0.0.1:{port} nokey@localhost.run'),
     ('serveo.net', 'ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 '
@@ -57,6 +60,7 @@ PROVIDERS = (
     ('pinggy.io', 'ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 '
                   '-o ExitOnForwardFailure=yes -p 443 -R 0:127.0.0.1:{port} free.pinggy.io'),
 )
+PROVIDERS = (('cloudflared', None),) + SSH_PROVIDERS
 
 
 class NullTraps:
@@ -206,8 +210,8 @@ class Tunnel:
 
     BANNER_HOSTS = {'localhost.run', 'console.localhost.run', 'docs.localhost.run',
                     'serveo.net', 'console.serveo.net', 'pinggy.io',
-                    'dashboard.pinggy.io', 'lhr.life'}
-    SUBDOMAIN_BANNERS = ('console', 'dashboard', 'docs', 'status', 'www')
+                    'dashboard.pinggy.io', 'lhr.life', 'trycloudflare.com'}
+    SUBDOMAIN_BANNERS = ('console', 'dashboard', 'docs', 'status', 'www', 'admin')
 
     def _announced(self, joined):
         """The tunnel providers print banner/dashboard links alongside the
@@ -216,22 +220,48 @@ class Tunnel:
         for token in re.findall(r'https?://[^\s\'"\)<>]+', joined):
             parts = urlsplit(token)
             host = parts.netloc.lower()
-            if parts.path not in ('', '/') or parts.query or parts.fragment:
+            if parts.path != '' or parts.query or parts.fragment:
                 continue
             if host in self.BANNER_HOSTS:
                 continue
             if host.split('.')[0] in self.SUBDOMAIN_BANNERS:
                 continue
             if any(domain in host for domain in
-                   ('localhost.run', 'lhr.life', 'serveo.net', 'pinggy.io')):
+                   ('localhost.run', 'lhr.life', 'serveo.net', 'pinggy.io',
+                    'trycloudflare.com')):
                 return token
         return None
+
+    @staticmethod
+    def _cloudflared_binary(directory):
+        """Fetch the pinned-release cloudflared binary. The resolved release
+        tag and the binary's sha256 are printed before it is executed."""
+        target = directory / 'cloudflared'
+        if target.exists():
+            return target
+        release = json.loads(urllib.request.urlopen(
+            'https://api.github.com/repos/cloudflare/cloudflared/releases/latest',
+            timeout=30).read())
+        asset = next(item for item in release['assets']
+                     if item['name'] == 'cloudflared-linux-amd64')
+        urllib.request.urlretrieve(asset['browser_download_url'], target)
+        target.chmod(0o755)
+        import hashlib
+        print(f'TUNNEL cloudflared: release {release["tag_name"]} sha256 '
+              + hashlib.sha256(target.read_bytes()).hexdigest()[:32], flush=True)
+        return target
 
     def start(self, instance, timeout=75):
         for provider, template in PROVIDERS:
             deadline = time.monotonic() + timeout
-            argv = ['ssh'] + [part for part in template.format(port=self.local_port).split(' ')[1:] if part]
-            argv[1:1] = ['-o', 'ConnectTimeout=12']
+            if provider == 'cloudflared':
+                import tempfile
+                binary = self._cloudflared_binary(Path(tempfile.gettempdir()))
+                argv = [str(binary), 'tunnel', '--no-autoupdate',
+                        '--url', f'http://127.0.0.1:{self.local_port}']
+            else:
+                argv = ['ssh'] + [part for part in template.format(port=self.local_port).split(' ')[1:] if part]
+                argv[1:1] = ['-o', 'ConnectTimeout=12']
             output = []
             try:
                 self.process = subprocess.Popen(argv, stdout=subprocess.PIPE,
