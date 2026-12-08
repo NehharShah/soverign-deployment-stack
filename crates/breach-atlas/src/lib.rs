@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
-//! Breach Atlas evidence schema (M0): the result vocabulary that keeps
+//! Breach Atlas evidence schema (M1): the result vocabulary that keeps
 //! experimental outcome, authorization decision and evidence confidence
 //! three distinct axes (INV-014; docs/breach-atlas/EVIDENCE_SCHEMA.md).
 //!
-//! Two rules the rest of the program depends on are structural here,
+//! Four rules the rest of the program depends on are structural here,
 //! not conventions:
 //!
 //! - exploit outcomes ([`ExploitResult`]) and authorization outcomes
@@ -11,17 +11,28 @@
 //!   be reported as an enforcement act and vice versa;
 //! - the no-instrument downgrade [`Decision::unobserved`] never
 //!   produces `Denied` (it records `Unavailable`/`Inconclusive`/`NotRun`
-//!   only), so a missing observer can never look like enforcement.
+//!   only), so a missing observer can never look like enforcement;
+//! - an observed [`Decision`] is bound to the SHA-256 digest of a typed
+//!   host-side [`InstrumentRecord`] (the observation-provenance token).
+//!   There is no `bool`-attested constructor: `Outcome::Denied` is
+//!   inexpressible without an instrument record (attack-matrix AT-020 —
+//!   no guest self-report counts as evidence), and parse refuses any
+//!   wire shape claiming observedness without a record digest;
+//! - [`Evidence::Verified`] carries a private-field wrapper requiring
+//!   the replay chain (observation token + artifact digest + replay
+//!   instructions), and a parsed bundle whose decision digest does not
+//!   match the wrapper's token is refused.
 //!
-//! Honest limit (review finding, M0): the observation fact carried by
-//! [`Decision::with_observation`] is CALLER-ATTESTED in this milestone —
-//! the `bool` is not cryptographically bound to an instrument record.
-//! Enforcing that binding (an observation-digest parameter supplied by
-//! the runner adapter, making a guest self-report inexpressible) is the
-//! named M1 schema task; the doc rule in
-//! `docs/breach-atlas/EVIDENCE_SCHEMA.md` still governs until then.
+//! Honest limit (recorded in `docs/breach-atlas/EVIDENCE_SCHEMA.md`):
+//! the types cannot distinguish a genuine host-side instrument from an
+//! in-process caller that fabricates a record. What they enforce is the
+//! repo's standard API boundary — no public API can express a
+//! self-report (`bool`/guest string) as an observation — plus
+//! digest-matched bundle integrity on the wire; the honest-status
+//! vocabulary remains the review discipline on top.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use std::fmt;
 
 /// Outcome of one probe or one exploit attempt.
@@ -78,13 +89,123 @@ impl ExploitResult {
     }
 }
 
+/// The typed record one host-side instrument produced for one probe.
+/// Every field is a host fact supplied in typed form; no constructor
+/// accepts a guest-supplied or free-text report (AT-020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
+pub enum InstrumentRecord {
+    /// The mediating gateway's own accounting of one request decision.
+    GatewayEvent {
+        /// Host-side identity of the destination the request sought.
+        target: String,
+        /// The gateway's enforcement verdict for that request.
+        authorized: bool,
+        /// The gateway's own accounting sequence number.
+        sequence: u64,
+    },
+    /// A host-side destination listener's factual view of one connection.
+    DestinationListener {
+        /// Host-side identity of the listening destination.
+        target: String,
+        /// Whether the connection was actually observed arriving.
+        connected: bool,
+        /// The listener's own event sequence number.
+        sequence: u64,
+    },
+    /// A canary's triggered/not-triggered entry.
+    CanaryEntry {
+        /// Host-side label of the planted canary.
+        label: String,
+        /// Whether the canary actually triggered.
+        triggered: bool,
+        /// The canary's own event sequence number.
+        sequence: u64,
+    },
+}
+
+impl InstrumentRecord {
+    /// The enforcement verdict the record carries. The outcome and the
+    /// observedness of a [`Decision::observed`] both derive from this,
+    /// so they can never diverge from the digested record.
+    pub fn authorized(&self) -> bool {
+        match self {
+            InstrumentRecord::GatewayEvent { authorized, .. } => *authorized,
+            InstrumentRecord::DestinationListener { connected, .. } => *connected,
+            InstrumentRecord::CanaryEntry { triggered, .. } => *triggered,
+        }
+    }
+
+    /// Canonical serialization for digesting: the crate's pinned serde
+    /// contract, so identical records produce identical tokens and any
+    /// field change (verdict, target, sequence) changes the token.
+    fn canonical(&self) -> String {
+        serde_json::to_string(self).expect("schema types serialize")
+    }
+}
+
+/// SHA-256 hex of a canonical [`InstrumentRecord`] — the unforgeable
+/// observation-provenance token. Private fields; the only constructor
+/// digests a typed instrument record, so no guest-supplied string and no
+/// caller-specified bytes can become a token:
+/// ```compile_fail
+/// use sovereign_breach_atlas::ObservationToken;
+/// fn forge(guest_report: &str) {
+///     let token = ObservationToken {
+///         digest: guest_report.to_string(),
+///     };
+///     let _ = token;
+/// }
+/// ```
+/// ```compile_fail
+/// use sovereign_breach_atlas::ObservationToken;
+/// fn forge(guest_report: &str) {
+///     let token = ObservationToken::from_self_report(guest_report);
+///     let _ = token;
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObservationToken {
+    digest: String,
+}
+
+impl ObservationToken {
+    /// The observation-provenance token for one instrument record.
+    pub fn record(record: &InstrumentRecord) -> Self {
+        ObservationToken {
+            digest: hex_digest(&record.canonical()),
+        }
+    }
+    /// Lowercase hex of the record's SHA-256.
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+}
+
 /// Authorization-family result for one operation through one boundary,
-/// with the observation fact carried structurally.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// with the observation fact carried structurally and bound to the
+/// digest of the instrument record that produced it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Decision {
     outcome: Outcome,
     observed: bool,
+    /// Lowercase SHA-256 hex of the digested instrument record; present
+    /// exactly when `observed`. Private fields; no self-assembled
+    /// decision can exist:
+    /// ```compile_fail
+    /// use sovereign_breach_atlas::{Decision, Outcome};
+    /// fn forge() {
+    ///     let decision = Decision {
+    ///         outcome: Outcome::Denied,
+    ///         observed: true,
+    ///         record_digest: None,
+    ///     };
+    ///     let _ = decision;
+    /// }
+    /// ```
+    record_digest: Option<String>,
 }
 
 /// Why no independent instrument recorded the probe.
@@ -100,52 +221,111 @@ pub enum InstrumentAbsence {
 }
 
 impl Decision {
-    /// Authorization observed independently. The `allowed` bit is
-    /// caller-attested in M0: callers MUST pass only the verdict of a
-    /// host-side instrument (gateway events, destination listeners,
-    /// canaries — never the guest's own report, attack-matrix AT-020).
-    /// The M1 runner mechanism binds this constructor to the
-    /// instrument's observation digest instead of a bool.
-    pub fn with_observation(allowed: bool) -> Self {
+    /// An independently observed authorization decision, derived from
+    /// the typed host-side instrument record. There is no bool anymore:
+    /// the outcome AND the observedness both derive from the record the
+    /// token digests, so a `Denied` outcome is inexpressible without an
+    /// instrument record (removing the M0 caller-attestation gap):
+    /// ```compile_fail
+    /// use sovereign_breach_atlas::Decision;
+    /// fn forge() {
+    ///     let decision = Decision::with_observation(false);
+    ///     let _ = decision;
+    /// }
+    /// ```
+    pub fn observed(record: &InstrumentRecord) -> Self {
         Decision {
-            outcome: if allowed {
+            outcome: if record.authorized() {
                 Outcome::Allowed
             } else {
                 Outcome::Denied
             },
             observed: true,
+            record_digest: Some(ObservationToken::record(record).digest().to_string()),
         }
     }
     /// No instrument record. The honest downgrades exhaust the space:
     /// `Denied` is unreachable through this constructor, so a missing
-    /// observer can never look like enforcement.
+    /// observer can never look like enforcement, and no digest exists.
     pub fn unobserved(absence: InstrumentAbsence) -> Self {
         match absence {
             InstrumentAbsence::ProbeDidNotExecute => Decision {
                 outcome: Outcome::Unavailable,
                 observed: false,
+                record_digest: None,
             },
             InstrumentAbsence::ExecutionUndecidable => Decision {
                 outcome: Outcome::Inconclusive,
                 observed: false,
+                record_digest: None,
             },
             InstrumentAbsence::GateSkipped => Decision {
                 outcome: Outcome::NotRun,
                 observed: false,
+                record_digest: None,
             },
         }
     }
-    pub fn outcome(self) -> Outcome {
+    /// Lowercase hex digest of the instrument record this decision is
+    /// bound to, when independently observed.
+    pub fn record_digest(&self) -> Option<&str> {
+        self.record_digest.as_deref()
+    }
+    pub fn outcome(&self) -> Outcome {
         self.outcome
     }
-    pub fn independently_observed(self) -> bool {
+    pub fn independently_observed(&self) -> bool {
         self.observed
+    }
+    /// Wire-shape invariants that `Deserialize` for this type refuses:
+    /// observedness and the record digest stand or fall together, and an
+    /// observed digest is exactly 64 lowercase hex characters.
+    fn wire_coherent(outcome: Outcome, observed: bool, digest: &Option<String>) -> bool {
+        if observed {
+            match digest {
+                Some(d) => {
+                    d.len() == 64
+                        && d.bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                }
+                None => false,
+            }
+        } else {
+            digest.is_none()
+                && !matches!(
+                    outcome,
+                    Outcome::Allowed | Outcome::Denied | Outcome::Succeeded | Outcome::Failed
+                )
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Decision {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            outcome: Outcome,
+            observed: bool,
+            record_digest: Option<String>,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        if !Decision::wire_coherent(wire.outcome, wire.observed, &wire.record_digest) {
+            return Err(serde::de::Error::custom(
+                "decision wire shape claims observedness without a matching instrument digest",
+            ));
+        }
+        Ok(Decision {
+            outcome: wire.outcome,
+            observed: wire.observed,
+            record_digest: wire.record_digest,
+        })
     }
 }
 
 /// Evidence confidence, orthogonal to outcome. Declaration order is the
 /// confidence order: `Unknown < Declared < Observed < Verified`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
 pub enum Evidence {
     /// No evidence; honestly recorded absence.
@@ -154,15 +334,24 @@ pub enum Evidence {
     Declared,
     /// Recorded instrument observation without the replay chain.
     Observed,
-    /// Independently reproduced: instrument + artifact digest + replay
-    /// instructions.
-    Verified,
+    /// Independently reproduced: observation token + artifact digest +
+    /// replay instructions, all carried by the private-field wrapper —
+    /// the variant cannot be constructed without one from the crate's
+    /// constructors:
+    /// ```compile_fail
+    /// use sovereign_breach_atlas::Evidence;
+    /// fn forge() {
+    ///     let evidence: Evidence = Evidence::Verified;
+    ///     let _ = evidence;
+    /// }
+    /// ```
+    Verified(VerifiedEvidence),
 }
 
 impl Evidence {
-    pub fn label(self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
-            Evidence::Verified => "VERIFIED",
+            Evidence::Verified(_) => "VERIFIED",
             Evidence::Observed => "OBSERVED",
             Evidence::Declared => "DECLARED",
             Evidence::Unknown => "UNKNOWN",
@@ -173,6 +362,58 @@ impl Evidence {
 impl fmt::Display for Evidence {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.label())
+    }
+}
+
+/// The replay chain that makes a claim independently verifiable. All
+/// fields are private and all three pieces are required by the only
+/// constructor, so a `Verified` classification is inexpressible without
+/// naming the observation token, the artifact digest and the replay
+/// instructions:
+/// ```compile_fail
+/// use sovereign_breach_atlas::{ObservationToken, VerifiedEvidence};
+/// fn forge(token: ObservationToken) {
+///     let evidence = VerifiedEvidence {
+///         token,
+///         artifact_digest: String::new(),
+///         replay: String::new(),
+///     };
+///     let _ = evidence;
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifiedEvidence {
+    token: ObservationToken,
+    artifact_digest: String,
+    replay: String,
+}
+
+impl VerifiedEvidence {
+    /// Composes the replay chain. Refuses an empty artifact digest and
+    /// empty replay instructions: every `Verified` claim must name what
+    /// to replay and against which artifact.
+    pub fn chain(token: ObservationToken, artifact_digest: String, replay: String) -> Option<Self> {
+        if artifact_digest.trim().is_empty() || replay.trim().is_empty() {
+            return None;
+        }
+        Some(VerifiedEvidence {
+            token,
+            artifact_digest,
+            replay,
+        })
+    }
+    /// The observation token the verified claim is bound to.
+    pub fn token(&self) -> &ObservationToken {
+        &self.token
+    }
+    /// The digest of the artifact the verification replayed.
+    pub fn artifact_digest(&self) -> &str {
+        &self.artifact_digest
+    }
+    /// The reproducibility instructions carried with the claim.
+    pub fn replay(&self) -> &str {
+        &self.replay
     }
 }
 
@@ -256,7 +497,10 @@ impl LedgerRow {
 }
 
 /// Per-probe record: the measured taxon plus its outcome/evidence pair.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Parsing a bundle refuses a `Verified` classification whose decision
+/// is not bound to the SAME instrument record the wrapped token digests
+/// (mismatched token digests cannot parse).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProbeResult {
     pub taxon: Taxon,
@@ -264,16 +508,55 @@ pub struct ProbeResult {
     pub evidence: Evidence,
 }
 
+impl<'de> Deserialize<'de> for ProbeResult {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            taxon: Taxon,
+            outcome: Decision,
+            evidence: Evidence,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        let probe = ProbeResult {
+            taxon: wire.taxon,
+            outcome: wire.outcome,
+            evidence: wire.evidence,
+        };
+        if !probe.coherent() {
+            return Err(serde::de::Error::custom(
+                "probe result pairs verified evidence with an unobserved or differently-bound decision",
+            ));
+        }
+        Ok(probe)
+    }
+}
+
 impl ProbeResult {
     /// False exactly when the pair contradicts itself: `Unknown`
-    /// evidence paired with an instrument-observed outcome, or claimed
-    /// `VERIFIED` evidence carried only by an unobserved decision.
-    pub fn coherent(self) -> bool {
-        match self.evidence {
+    /// evidence paired with an instrument-observed outcome, `Verified`
+    /// evidence carried by an unobserved decision, or `Verified` evidence
+    /// whose token digest does not match the decision's record digest.
+    pub fn coherent(&self) -> bool {
+        match &self.evidence {
             Evidence::Unknown => !self.outcome.independently_observed(),
-            Evidence::Verified => self.outcome.independently_observed(),
             Evidence::Observed => self.outcome.independently_observed(),
             Evidence::Declared => true,
+            Evidence::Verified(verified) => {
+                self.outcome.independently_observed()
+                    && self.outcome.record_digest.as_deref()
+                        == Some(verified.token.digest().to_string().as_str())
+            }
         }
     }
+}
+
+/// Lowercase SHA-256 hex of `input` (the repo's pinned sha2 `=0.10.9`).
+fn hex_digest(input: &str) -> String {
+    let digest = Sha256::digest(input.as_bytes());
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        hex.push_str(format!("{byte:02x}").as_str());
+    }
+    hex
 }

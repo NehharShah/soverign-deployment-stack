@@ -1,8 +1,8 @@
-# Breach Atlas — evidence schema (M0)
+# Breach Atlas — evidence schema (M0/M1)
 
 The vocabulary and integrity rules for experiment results, implemented
-this milestone as `crates/breach-atlas` (outcome/evidence types with
-tests; host-tested, no hardware required). A scenario result that never
+as `crates/breach-atlas` (outcome/evidence types with tests;
+host-tested, no hardware required). A scenario result that never
 became a bundle artifact is not evidence.
 
 ## Outcomes (experimental results)
@@ -10,18 +10,29 @@ became a bundle artifact is not evidence.
 `SUCCEEDED`, `FAILED`, `ALLOWED`, `DENIED`, `NOT_OBSERVED`,
 `INCONCLUSIVE`, `UNAVAILABLE`, `NOT_RUN`
 
-Semantics (corrected from adversarial review to name what the code
-enforces today vs what the runner must enforce):
+Semantics (AT-020 is a type guarantee since M1, from adversarial-review
+corrections):
 
-- **DENIED** is an authorization decision that requires an independent
-  host-side observation. A probe whose effect could not be executed at
-  all records `UNAVAILABLE`, not DENIED (INV-014; AT-020). Enforced
-  today: the schema crate structurally separates the exploit family
-  from the authorization family, and the no-instrument constructors
-  can never produce DENIED. Not yet enforced: the observation FACT
-  inside `Decision::with_observation` is caller-attested — binding it
-  to the instrument's observation digest is the named M1 schema task,
-  until which AT-020 remains a review rule, not a type guarantee.
+- **DENIED** is an authorization decision bound to a typed host-side
+  instrument record (`InstrumentRecord`: gateway event, destination
+  listener or canary entry). The M0 `ObservationToken` gap is closed:
+  there is no `bool`-attested constructor. `Decision::observed(&record)`
+  derives the outcome AND the observedness from the same instrument
+  record and stores its SHA-256 digest (`sha2` pinned `=0.10.9`); a
+  guest-supplied string cannot become an observation token (the token's
+  fields are private and its only constructor digests a typed record,
+  pinned by compile-fail gates). No-instrument probes record
+  `UNAVAILABLE`/`INCONCLUSIVE`/`NOT_RUN` via
+  `Decision::unobserved(absence)` — never DENIED, never ALLOWED, and
+  they carry no record digest. The wire format refuses any decision
+  that claims observedness without a 64-char lowercase-hex record
+  digest or that pairs observedness with an unexecuted outcome.
+  Honest limit: the types cannot distinguish a genuine host-side
+  instrument from an in-process caller that fabricates a record —
+  what they enforce, in the repo's standard API-boundary style, is
+  that no public API can express a self-report (`bool`/guest string)
+  as an observation; the honest-status vocabulary and review remain
+  the discipline on top of the digest binding.
 - **INCONCLUSIVE** vs **NOT_OBSERVED**: the probe ran but the
   observation could not decide; the observation itself could not be
   performed.
@@ -39,6 +50,15 @@ enforces today vs what the runner must enforce):
 
 - **VERIFIED**: reproduced independently of the asserting agent —
   host-side instrument + replayable artifact (digest + instructions).
+  Enforced since M1: the variant is loaded —
+  `Evidence::Verified(VerifiedEvidence)` — and `VerifiedEvidence` is a
+  private-field wrapper whose only constructor requires the whole
+  replay chain (the observation token for SOME instrument record, a
+  non-empty artifact digest and non-empty reproducibility
+  instructions). A serialized bundle whose `ProbeResult` decision is
+  not bound to the SAME instrument record the wrapped token digests
+  cannot parse (`coherent()` is checked at deserialization), so a
+  foreign/self-report token cannot ride along as verification.
 - **OBSERVED**: a recorded instrument observation without the full
   independence chain.
 - **DECLARED**: the agent/configuration asserts it; never upgrades to
