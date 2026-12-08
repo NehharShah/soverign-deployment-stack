@@ -67,7 +67,7 @@ def transaction_images(key):
         stage = Path(stage_name)
         output = stage / key
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
-            manifest = dict(interpreter=str(launch.ASSETS / key),
+            manifest = dict(interpreter=report["staged"],
                             libraries=[],
                             scripts=[{"destination": "bin/scenario.php",
                                       "source": str(launch.ROOT / 'tests/kvm/php/scenario.php')}])
