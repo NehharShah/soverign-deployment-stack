@@ -26,6 +26,7 @@ import json
 import socket
 import re
 import subprocess
+from urllib.parse import urlsplit
 import sys
 import threading
 import time
@@ -203,6 +204,29 @@ class Tunnel:
         response = subprocess.run(request, capture_output=True, timeout=20)
         return b'sovereign-live-ok' in response.stdout
 
+    BANNER_HOSTS = {'localhost.run', 'console.localhost.run', 'docs.localhost.run',
+                    'serveo.net', 'console.serveo.net', 'pinggy.io',
+                    'dashboard.pinggy.io', 'lhr.life'}
+    SUBDOMAIN_BANNERS = ('console', 'dashboard', 'docs', 'status', 'www')
+
+    def _announced(self, joined):
+        """The tunnel providers print banner/dashboard links alongside the
+        forwarding URL; only a bare, unbanner host on their domains is the
+        endpoint announced for traffic."""
+        for token in re.findall(r'https?://[^\s\'"\)<>]+', joined):
+            parts = urlsplit(token)
+            host = parts.netloc.lower()
+            if parts.path not in ('', '/') or parts.query or parts.fragment:
+                continue
+            if host in self.BANNER_HOSTS:
+                continue
+            if host.split('.')[0] in self.SUBDOMAIN_BANNERS:
+                continue
+            if any(domain in host for domain in
+                   ('localhost.run', 'lhr.life', 'serveo.net', 'pinggy.io')):
+                return token
+        return None
+
     def start(self, instance, timeout=75):
         for provider, template in PROVIDERS:
             deadline = time.monotonic() + timeout
@@ -222,13 +246,9 @@ class Tunnel:
             while time.monotonic() < deadline:
                 if self.process.poll() is not None:
                     break
-                candidates = re.findall(
-                    r'https?://[A-Za-z0-9][A-Za-z0-9.\-]+', ''.join(output))
-                candidates = [candidate for candidate in candidates if any(
-                    domain in candidate for domain in
-                    ('localhost.run', 'lhr.life', 'serveo.net', 'pinggy.io'))]
-                if candidates:
-                    url = candidates[-1]
+                announced = self._announced(''.join(output))
+                if announced:
+                    url = announced
                     break
                 time.sleep(0.4)
             if url is None:
