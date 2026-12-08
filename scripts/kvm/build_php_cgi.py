@@ -147,8 +147,9 @@ def main(key=DEFAULT_PIN):
 
     with tempfile.TemporaryDirectory(dir=DEST, prefix=ARG + '-build-') as directory:
         try:
+            version = pins.get('version', 'php-5.4.1').split('-')[0]
             binary = build_from_source(source_bytes, Path(directory),
-                                       pins.get('version', 'php-5.4.1').rsplit('-', 1)[0])
+                                       'php-' + version.lstrip('php'))
         except RuntimeError as failure:
             return record(ledger_outcome(str(failure)[:500], 'X-BUILD'))
         require_x86_64_elf(binary)
