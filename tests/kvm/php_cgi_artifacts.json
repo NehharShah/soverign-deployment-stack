@@ -1,0 +1,9 @@
+{
+  "source": {
+    "version": "php-5.4.1",
+    "url": "https://museum.php.net/php5/php-5.4.1.tar.gz",
+    "sha256": "c76914ab105c30eb9722159d7cf1703d2b15b0409c2e0441f157141d186a2965",
+    "comment": "Candidate pin computed from a single museum.php.net download (retrieved 2026-12-08, original gzip timestamp 2012-04-25). Round-trip verification happens on the hosted runner before any binary pin is committed; X-BUILD is the named failure path per the breach-atlas selection protocol.",
+    "retrieval_date": "2026-12-08"
+  }
+}

@@ -19,13 +19,32 @@ jobs:
     name: Firecracker KVM launch and vsock
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The #208 php-cgi artifact probe doubles the historical build budget:
+    # two full PHP builds per dispatch (configure+make, twice, for the
+    # byte-identical rebuild control) plus the existing 15-minute suite.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Require real KVM access
         run: sudo python3 scripts/kvm/preflight.py
+      - name: Probe the pinned php-cgi 5.4.1 artifact (issue #208)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq musl-tools musl-dev
+          python3 scripts/kvm/probe_php_cgi.py
+      - name: Retain the php-cgi artifact probe evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: php-cgi-probe-${{ github.sha }}
+          path: |
+            .local/kvm/php-cgi
+            .local/kvm/php-cgi-build.log
+            .local/kvm/php-cgi-build-2.log
+          if-no-files-found: warn
+          retention-days: 7
       - name: Prepare pinned VMM and deterministic guest fixture
         run: python3 scripts/kvm/prepare.py
       - name: Build Rust host transport and locked static guest fixture

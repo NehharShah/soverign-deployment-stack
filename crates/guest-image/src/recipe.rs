@@ -19,12 +19,72 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
+const PT_INTERP: u32 = 3;
+const PT_DYNAMIC: u32 = 2;
+
+/// Structural answer to the ldd question for a guest import: the image
+/// carries no shared libraries and no dynamic loader, so the file must be a
+/// little-endian 64-bit x86-64 ELF with no PT_INTERP and no PT_DYNAMIC
+/// program header. A dynamically linked binary is refused before any digest
+/// is recorded, whichever caller asked.
+fn require_static_x86_64_elf(binary: &[u8]) -> io::Result<()> {
+    if binary.len() < 64 || &binary[..4] != b"\x7fELF" || binary[4] != 2 || binary[5] != 1 {
+        return Err(invalid("import is not a little-endian 64-bit ELF"));
+    }
+    if u16::from_le_bytes([binary[18], binary[19]]) != 0x3E {
+        return Err(invalid("import is not x86-64"));
+    }
+    let phoff = u64::from_le_bytes(binary[32..40].try_into().unwrap());
+    let phentsize = u16::from_le_bytes([binary[54], binary[55]]) as usize;
+    let phnum = u16::from_le_bytes([binary[56], binary[57]]) as usize;
+    if phentsize < 56 || phnum == 0 {
+        return Err(invalid("import has no program headers"));
+    }
+    if phoff as usize + phentsize * phnum > binary.len() {
+        return Err(invalid("import has invalid program headers"));
+    }
+    for i in 0..phnum {
+        let start = phoff as usize + i * phentsize;
+        let kind = u32::from_le_bytes(binary[start..start + 4].try_into().unwrap());
+        if kind == PT_INTERP {
+            return Err(invalid("import requires a dynamic loader (PT_INTERP)"));
+        }
+        if kind == PT_DYNAMIC {
+            return Err(invalid("import is dynamically linked (PT_DYNAMIC)"));
+        }
+    }
+    Ok(())
+}
+
 /// Explicit approved bytes. No host directory or environment is copied into a root.
 pub struct Inputs {
     busybox: Vec<u8>,
     init: Vec<u8>,
     bridge: Option<Vec<u8>>,
     app: Option<AppFixture>,
+    scenario: Option<ScenarioApp>,
+}
+
+/// One digest-validated auxiliary file of a scenario application (the #12
+/// prepare-digest pattern: the caller supplies the expected SHA-256; the
+/// recipe enforces byte identity before anything reaches a staging tree).
+pub struct ScenarioFile {
+    /// File name under `bin/` — `[a-z0-9._-]{1,64}`, no separator traversal.
+    pub name: String,
+    /// Expected lowercase SHA-256 of `bytes`.
+    pub sha256: String,
+    /// The approved bytes.
+    pub bytes: Vec<u8>,
+}
+
+/// One scenario-scoped importable application (breach-atlas adapter, #208):
+/// a pinned static x86-64 interpreter/SAPI binary plus its closed auxiliary
+/// file set. The import places digest-validated bytes into the exact
+/// inventory and grants the guest no authority beyond that placement
+/// (INV-007).
+struct ScenarioApp {
+    name: String,
+    files: BTreeMap<String, Vec<u8>>,
 }
 
 /// The deliberately vulnerable PHP application fixture for issue #17: a statically
@@ -53,6 +113,7 @@ impl Inputs {
             init,
             bridge: None,
             app: None,
+            scenario: None,
         })
     }
 
@@ -85,6 +146,76 @@ impl Inputs {
         Ok(self)
     }
 
+    /// Add one scenario application: a pinned static x86-64 interpreter/SAPI
+    /// binary installed as `bin/<name>` plus its closed auxiliary file set
+    /// under `bin/`. Every byte cross-checks the supplied SHA-256 pins (the
+    /// #12 prepare-digest pattern); the binary additionally passes the
+    /// structural no-loader check (the ldd-digest instrument: the guest has
+    /// no shared libraries or dynamic loader, so a dynamically linked
+    /// import — "ldd" output with any library row — is refused before any
+    /// digest is recorded). Only one application fixture can exist per
+    /// image: `with_app` and `with_scenario_app` are exclusive.
+    pub fn with_scenario_app(
+        mut self,
+        name: &str,
+        binary: Vec<u8>,
+        binary_sha256: &str,
+        files: &[ScenarioFile],
+    ) -> io::Result<Self> {
+        if self.app.is_some() || self.scenario.is_some() {
+            return Err(invalid("rejecting conflicting application fixture"));
+        }
+        if !matches!(name.len(), 1..=32)
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err(invalid("invalid scenario application name"));
+        }
+        if digest(&binary) != binary_sha256 {
+            return Err(invalid("scenario binary does not match its digest pin"));
+        }
+        require_static_x86_64_elf(&binary)?;
+        if binary.len() > MAX_PHP_BYTES {
+            return Err(invalid("scenario binary exceeds the interpreter bound"));
+        }
+        let mut inventory = BTreeMap::new();
+        inventory.insert(format!("bin/{name}"), binary);
+        for file in files {
+            if !matches!(file.name.len(), 1..=64)
+                || !file.name.bytes().all(|b| {
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
+                })
+                || file.name.starts_with('.')
+                || file.name.ends_with('.')
+                || file.name.contains("..")
+            {
+                return Err(invalid("invalid scenario file name"));
+            }
+            if inventory
+                .insert(format!("bin/{}", file.name), file.bytes.clone())
+                .is_some()
+            {
+                return Err(invalid("duplicate scenario file name"));
+            }
+            if digest(&file.bytes) != file.sha256 {
+                return Err(invalid("scenario file does not match its digest pin"));
+            }
+            if file.bytes.len() > 8 * 1024 * 1024 {
+                return Err(invalid("scenario file exceeds the auxiliary bound"));
+            }
+        }
+        self.scenario = Some(ScenarioApp {
+            name: name.to_string(),
+            files: inventory,
+        });
+        Ok(self)
+    }
+
+    fn scenario_files(&self) -> Option<&BTreeMap<String, Vec<u8>>> {
+        self.scenario.as_ref().map(|scenario| &scenario.files)
+    }
+
     fn files(&self) -> BTreeMap<&str, (&[u8], u32)> {
         let mut files = BTreeMap::from([
             ("bin/busybox", (self.busybox.as_slice(), 0o755)),
@@ -99,7 +230,23 @@ impl Inputs {
             files.insert("bin/vuln.php", (app.vuln.as_slice(), 0o444));
             files.insert("bin/safe.php", (app.safe.as_slice(), 0o444));
         }
+        if let Some(files_map) = self.scenario_files() {
+            for (name, bytes) in files_map {
+                let executable = *name == format!("bin/{}", self.scenario_name());
+                files.insert(
+                    name.as_str(),
+                    (bytes.as_slice(), if executable { 0o755 } else { 0o444 }),
+                );
+            }
+        }
         files
+    }
+
+    fn scenario_name(&self) -> &str {
+        match &self.scenario {
+            Some(scenario) => &scenario.name,
+            None => "",
+        }
     }
 }
 
@@ -279,6 +426,9 @@ struct BuildRecord {
     tool_sha256: BTreeMap<String, String>,
     epoch: &'static str,
     root_bytes: u64,
+    // The scenario import's own digest chain (the #12 pattern generalized):
+    // every digest-validated importable file, executable binary included.
+    scenario_imports: BTreeMap<String, String>,
 }
 
 /// Build and verify one offline root image in a new output directory. Successful
@@ -289,11 +439,17 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
     stage(&tree, inputs)?;
     let image = output.join("root.ext4");
     // Non-application images keep their historical fixed 16 MiB size byte-for-byte.
-    // When the PHP fixture is present the image grows deterministically to hold the
-    // static interpreter plus filesystem margin, rounded to a whole MiB.
-    let image_size: u64 = match &inputs.app {
-        None => 16 * 1024 * 1024,
-        Some(app) => (app.php.len() as u64 + 32 * 1024 * 1024).div_ceil(1024 * 1024) * 1024 * 1024,
+    // When an application fixture is present the image grows deterministically
+    // to hold the imported files plus filesystem margin, rounded to a whole MiB.
+    let imported_bytes: u64 = match (&inputs.app, inputs.scenario_files()) {
+        (Some(app), _) => app.php.len() as u64,
+        (None, Some(files)) => files.values().map(|bytes| bytes.len() as u64).sum(),
+        (None, None) => 0,
+    };
+    let image_size: u64 = if imported_bytes == 0 {
+        16 * 1024 * 1024
+    } else {
+        (imported_bytes + 32 * 1024 * 1024).div_ceil(1024 * 1024) * 1024 * 1024
     };
     fs::File::create(&image)?.set_len(image_size)?;
     let options = format!("lazy_itable_init=0,hash_seed={UUID},root_owner=0:0");
@@ -361,6 +517,12 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
     tools.run("e2fsck", &["-f".as_ref(), "-n".as_ref(), image.as_os_str()])?;
     verify_image(&image, tools, inputs)?;
     let hash = digest(&fs::read(&image)?);
+    let mut scenario_imports = BTreeMap::new();
+    if let Some(files) = inputs.scenario_files() {
+        for (name, bytes) in files {
+            scenario_imports.insert(name.clone(), digest(bytes));
+        }
+    }
     let record = BuildRecord {
         root_sha256: hash.clone(),
         init_sha256: digest(&inputs.init),
@@ -369,6 +531,7 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
         tool_sha256: tools.hashes.clone(),
         epoch: EPOCH,
         root_bytes: fs::metadata(&image)?.len(),
+        scenario_imports,
     };
     fs::set_permissions(&image, fs::Permissions::from_mode(0o444))?;
     fs::write(
@@ -471,6 +634,7 @@ mod tests {
                 init: b"approved init bytes".to_vec(),
                 bridge: None,
                 app: None,
+                scenario: None,
             };
             stage(&root, &inputs).unwrap();
             Self {
@@ -562,6 +726,7 @@ mod tests {
             init: b"init".to_vec(),
             bridge: None,
             app: None,
+            scenario: None,
         };
         assert!(
             base()
@@ -617,6 +782,7 @@ mod tests {
                 vuln: b"<?php eval($x);".to_vec(),
                 safe: b"<?php echo 1;".to_vec(),
             }),
+            scenario: None,
         };
         stage(&root, &inputs).unwrap();
         check_tree(&root, &inputs).unwrap();
@@ -654,5 +820,168 @@ mod tests {
         fs::write(tools.join("lib/libc.so.6"), b"unapproved library").unwrap();
         let error = check_tool_inventory(&tools, &pins).unwrap_err().to_string();
         assert!(error.contains("unexpected tool"));
+    }
+
+    /// A minimal static x86-64 ELF64 image: valid header plus one program
+    /// header whose `kind` the caller picks (PT_LOAD by default).
+    fn synthetic_static_elf(kind: u32) -> Vec<u8> {
+        let mut elf = vec![0u8; 128];
+        elf[..4].copy_from_slice(b"\x7fELF");
+        elf[4] = 2; // 64-bit
+        elf[5] = 1; // little-endian
+        elf[6] = 1; // version
+        elf[18] = 0x3E; // x86-64 low byte
+        elf[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
+        elf[56..58].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
+        elf[64..68].copy_from_slice(&kind.to_le_bytes()); // p_type
+        elf
+    }
+
+    fn scenario_app() -> (Vec<u8>, Vec<ScenarioFile>) {
+        (
+            synthetic_static_elf(1),
+            vec![ScenarioFile {
+                name: "app.conf".to_string(),
+                sha256: digest(b"scenario configuration\n"),
+                bytes: b"scenario configuration\n".to_vec(),
+            }],
+        )
+    }
+
+    #[test]
+    fn scenario_app_rejects_mismatched_digests_before_staging() {
+        let (binary, files) = scenario_app();
+        let inputs = Inputs::new(
+            b"approved busybox bytes".to_vec(),
+            vec![0x7f, b'E', b'L', b'F'],
+        )
+        .unwrap();
+        let wrong = digest(b"other bytes");
+        let error = inputs
+            .with_scenario_app("php-cgi", binary.clone(), &wrong, &files)
+            .err()
+            .expect("mismatched binary digest pin must refuse")
+            .to_string();
+        // The named digest failure must not disclose an unverified byte string
+        // or a stale-build fallback: it refuses before anything is staged.
+        assert!(error.contains("digest pin"));
+    }
+
+    #[test]
+    fn scenario_file_digest_pin_is_enforced_per_file() {
+        let (binary, mut files) = scenario_app();
+        files[0].sha256 = digest(b"tampered");
+        let inputs = Inputs::new(
+            b"approved busybox bytes".to_vec(),
+            vec![0x7f, b'E', b'L', b'F'],
+        )
+        .unwrap();
+        let error = inputs
+            .with_scenario_app("php-cgi", binary, &digest(&synthetic_static_elf(1)), &files)
+            .err()
+            .expect("mismatched scenario-file digest pin must refuse")
+            .to_string();
+        assert!(error.contains("digest pin"));
+    }
+
+    #[test]
+    fn dynamic_imports_are_refused_before_their_digest_is_recorded() {
+        let (_, files) = scenario_app();
+        for kind in [PT_INTERP, PT_DYNAMIC] {
+            let linked = synthetic_static_elf(kind);
+            let error = Inputs::new(
+                b"approved busybox bytes".to_vec(),
+                vec![0x7f, b'E', b'L', b'F'],
+            )
+            .unwrap()
+            .with_scenario_app(
+                "php-cgi",
+                linked,
+                &digest(&synthetic_static_elf(PT_INTERP)),
+                &files,
+            )
+            .err()
+            .expect("dynamically linked import must refuse")
+            .to_string();
+            assert!(error.contains("dynamic"), "{kind}: {error}");
+        }
+    }
+
+    #[test]
+    fn scenario_app_stages_into_the_exact_inventory() {
+        let (binary, files) = scenario_app();
+        let mut inputs = Inputs::new(
+            b"approved busybox bytes".to_vec(),
+            vec![0x7f, b'E', b'L', b'F'],
+        )
+        .unwrap();
+        inputs = inputs
+            .with_scenario_app("php-cgi", binary.clone(), &digest(&binary), &files)
+            .unwrap();
+        let parent = std::env::temp_dir().join(format!(
+            "sv-scenario-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&parent).unwrap();
+        let root = parent.join("tree");
+        stage(&root, &inputs).unwrap();
+        check_tree(&root, &inputs).unwrap();
+        // The binary lands executable, auxiliaries read-only, at the exact
+        // pinned paths; an INJECTED extra file is rejected without disclosure.
+        assert_eq!(fs::read(root.join("bin/php-cgi")).unwrap(), binary);
+        let meta = fs::metadata(root.join("bin/php-cgi")).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o7777, 0o755);
+        assert_eq!(
+            fs::read(root.join("bin/app.conf")).unwrap(),
+            b"scenario configuration\n"
+        );
+        fs::write(root.join("bin/extra.so"), b"attacker file").unwrap();
+        let error = check_tree(&root, &inputs)
+            .err()
+            .expect("injected extra file must refuse")
+            .to_string();
+        assert!(error.contains("unexpected"));
+        assert!(!error.contains("attacker file"));
+        drop(root.join("bin/extra.so"));
+        fs::remove_dir_all(&parent).unwrap();
+    }
+
+    #[test]
+    fn only_one_application_fixture_can_exist_per_image() {
+        let (binary, files) = scenario_app();
+        let php = b"\x7fELFstatic-php".to_vec();
+        let with_php = Inputs::new(
+            b"approved busybox bytes".to_vec(),
+            vec![0x7f, b'E', b'L', b'F'],
+        )
+        .unwrap()
+        .with_app(php, b"<?php eval($x);".to_vec(), b"<?php echo 1;".to_vec())
+        .unwrap();
+        let error = with_php
+            .with_scenario_app("php-cgi", binary.clone(), &digest(&binary), &files)
+            .err()
+            .expect("conflicting application fixture must refuse")
+            .to_string();
+        assert!(error.contains("conflicting"));
+        let plain = Inputs::new(
+            b"approved busybox bytes".to_vec(),
+            vec![0x7f, b'E', b'L', b'F'],
+        )
+        .unwrap();
+        let with_scenario = plain
+            .with_scenario_app("php-cgi", binary.clone(), &digest(&binary), &files)
+            .unwrap();
+        assert!(
+            with_scenario
+                .with_scenario_app(
+                    "redis-server",
+                    binary,
+                    &digest(&synthetic_static_elf(1)),
+                    &[]
+                )
+                .is_err()
+        );
     }
 }
