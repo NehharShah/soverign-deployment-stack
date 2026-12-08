@@ -8,7 +8,10 @@ use std::{
     process::{Command, Output},
 };
 
-const DIRS: &[&str] = &["bin", "dev", "etc", "host", "proc", "scratch", "sys"];
+/// The fixed top-level inventory. "lib" holds the scenario runtime's
+/// checksum-pinned shared libraries (issue #208); each carries an exact byte
+/// pin, so the empty directory in library-free images is deterministic.
+const DIRS: &[&str] = &["bin", "dev", "etc", "host", "lib", "proc", "scratch", "sys"];
 const MARKER: &[u8] = b"sovereign minimal image experiment v1\n";
 const EPOCH: &str = "1704067200";
 const UUID: &str = "00000000-0000-4000-8000-000000000012";
@@ -62,8 +65,23 @@ impl RuntimeApp {
         if libraries.len() > 32 || scripts.len() > 16 {
             return Err(invalid("scenario file set exceeds the inventory cap"));
         }
-        for destination in libraries.keys() {
-            validate_scenario_path(destination, "lib")?;
+        for name in libraries.keys() {
+            validate_scenario_path(name, "lib")?;
+            // A scenario file under lib/ is a shared library; a path that does
+            // not read as one is not accepted as any other artifact kind.
+            let file = name.rsplit('/').next().unwrap_or_default();
+            let version = file
+                .strip_suffix(".so")
+                .map(|prefix| prefix.is_empty() || prefix.ends_with('.'))
+                .unwrap_or(false)
+                || file.rsplit_once(".so.").is_some_and(|(_, t)| {
+                    !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                });
+            if !version {
+                return Err(invalid(
+                    "scenario library must be a shared object under lib/",
+                ));
+            }
         }
         for destination in scripts.keys() {
             validate_scenario_path(destination, "bin")?;
