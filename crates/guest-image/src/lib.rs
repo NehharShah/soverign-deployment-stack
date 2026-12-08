@@ -5,7 +5,7 @@
 #[cfg(target_os = "linux")]
 mod recipe;
 #[cfg(target_os = "linux")]
-pub use recipe::{Inputs, Tools, build, check_tree, stage};
+pub use recipe::{Inputs, RuntimeApp, RuntimeLib, Tools, build, check_tree, stage};
 
 use sha2::{Digest, Sha256};
 

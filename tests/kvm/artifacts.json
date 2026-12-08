@@ -24,6 +24,12 @@
     "sha256": "d7ff2bc40846f4efed2757e5929f7469c96f672fbf33eb4bb80cd695534750fe",
     "member_sha256": "87c903e5a176375a1f08d636d723889f0e58d057a757b405695eaf524dcbe156"
   },
+  "php-cgi-5.4.1": {
+    "version": "5.4.1-source-x86_64",
+    "comment": "Scenario P1 source pin (issue #208, lane L2): the CVE-2012-1823 CGI SAPI is BUILT from this pinned source on a Linux x86-64 host by scripts/kvm/build_php_cgi.py; no prebuilt CGI-SAPI 5.4.1 artifact exists for import. The source digest was probed from museum.php.net on 2026-12-08. The built binary's digest and ldd-digest library inventory are recorded by the build lane in target/kvm/php-cgi-artifact.json; a build failure records X-BUILD and replaces P1, never an approximation.",
+    "url": "https://museum.php.net/php5/php-5.4.1.tar.gz",
+    "sha256": "c76914ab105c30eb9722159d7cf1703d2b15b0409c2e0441f157141d186a2965"
+  },
   "initramfs": {
     "sha256": "94ab33f2bbda523e2b5d2053467ee0ecc97b8f9cbc45bec18c74a9d5aa56c472",
     "init_sha256": "98be721cb7266f3e9d43e2d4519a505fa98f9a861a2adb5cfbcfc394f1c02400",
