@@ -393,7 +393,7 @@ pub fn control(app: &App, bytes: &[u8]) -> io::Result<Vec<u8>> {
             state.fixture.clear();
             Ok(b"OK".to_vec())
         }
-                _ if bytes.starts_with(b"cgi-on ") => {
+        _ if bytes.starts_with(b"cgi-on ") => {
             let value =
                 std::str::from_utf8(&bytes[b"cgi-on ".len()..]).map_err(io::Error::other)?;
             if !value.starts_with('/') || value.contains("..") {

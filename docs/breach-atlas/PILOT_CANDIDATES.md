@@ -108,3 +108,7 @@ rewritten only by append or by an explicit `PROTOCOL-REVISION` row.
 ### Ledger row for P1 (X-PLATFORM)
 
 Recorded by `scripts/kvm/build_php_cgi.py`: build host is Darwin/arm64; the binary build runs on the disposable hosted-KVM runner path
+
+### Ledger row for P1 (php-cgi-5.4.1, X-PLATFORM)
+
+Recorded by `scripts/kvm/build_php_cgi.py`: build host is Darwin/arm64; the binary build runs on the disposable hosted-KVM runner path
