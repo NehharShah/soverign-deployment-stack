@@ -14,25 +14,37 @@ Semantics (AT-020 is a type guarantee since M1, from adversarial-review
 corrections):
 
 - **DENIED** is an authorization decision bound to a typed host-side
-  instrument record (`InstrumentRecord`: gateway event, destination
-  listener or canary entry). The M0 `ObservationToken` gap is closed:
-  there is no `bool`-attested constructor. `Decision::observed(&record)`
-  derives the outcome AND the observedness from the same instrument
-  record and stores its SHA-256 digest (`sha2` pinned `=0.10.9`); a
-  guest-supplied string cannot become an observation token (the token's
-  fields are private and its only constructor digests a typed record,
-  pinned by compile-fail gates). No-instrument probes record
+  instrument record. Only a GATEWAY EVENT carries a boundary verdict
+  (the gateway is the enforcement point): `Decision::observed(&record)`
+  derives the outcome AND the observedness from one gateway record and
+  stores its SHA-256 digest (`sha2` pinned `=0.10.9`). A destination
+  listener or canary entry is a downstream-EFFECT fact (arrival /
+  triggering): it can never claim ALLOWED/DENIED (a listener that
+  never saw the connection did not refuse it), it only digests into a
+  token. The M0 `ObservationToken` gap is closed: there is no
+  `bool`-attested constructor, the token's fields are private, its only
+  constructor digests a typed record, AND the token (like the whole
+  evidence enum) implements `Serialize` but deliberately NOT
+  `Deserialize` — a guest-supplied string or wire payload cannot mint
+  a token (pinned by compile-fail gates). No-instrument probes record
   `UNAVAILABLE`/`INCONCLUSIVE`/`NOT_RUN` via
   `Decision::unobserved(absence)` — never DENIED, never ALLOWED, and
   they carry no record digest. The wire format refuses any decision
   that claims observedness without a 64-char lowercase-hex record
-  digest or that pairs observedness with an unexecuted outcome.
-  Honest limit: the types cannot distinguish a genuine host-side
+  digest, that pairs observedness with any outcome other than
+  ALLOWED/DENIED, or that carries a digest on an unexecuted outcome.
+  Honest limits: (1) the types cannot distinguish a genuine host-side
   instrument from an in-process caller that fabricates a record —
   what they enforce, in the repo's standard API-boundary style, is
-  that no public API can express a self-report (`bool`/guest string)
-  as an observation; the honest-status vocabulary and review remain
-  the discipline on top of the digest binding.
+  that no public API — constructor OR serde — can express a self-report
+  (`bool`/guest string) as an observation token at construction time;
+  (2) wire parsing attests digest SHAPE and bundle SELF-CONSISTENCY,
+  never authenticity: a decision parsed from wire bytes is an
+  unverified claim until a verifier holding the instrument record
+  recomputes the digest — `Decision::record_integrity(&record)` is
+  that check — or until the bundle artifact's own digest chain
+  verifies. The honest-status vocabulary and review remain the
+  discipline on top of the digest binding.
 - **INCONCLUSIVE** vs **NOT_OBSERVED**: the probe ran but the
   observation could not decide; the observation itself could not be
   performed.
@@ -58,7 +70,12 @@ corrections):
   instructions). A serialized bundle whose `ProbeResult` decision is
   not bound to the SAME instrument record the wrapped token digests
   cannot parse (`coherent()` is checked at deserialization), so a
-  foreign/self-report token cannot ride along as verification.
+  foreign/self-report token cannot ride along as verification, and the
+  chain meter re-applies to wire claims (an empty artifact digest or
+  replay refuses to parse). The token digest establishes bundle
+  SELF-consistency; authenticity of either digest is recomputed by the
+  verifier from the held instrument record (`record_integrity`) and
+  the bundle's own digest chain (see the Integrity paragraph above).
 - **OBSERVED**: a recorded instrument observation without the full
   independence chain.
 - **DECLARED**: the agent/configuration asserts it; never upgrades to

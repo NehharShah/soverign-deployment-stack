@@ -22,8 +22,8 @@ fn exploit_results_only_speak_the_exploit_family() {
 
 #[test]
 fn authorization_decisions_carry_the_observation_fact() {
-    let denied = Decision::observed(&gateway("svc.internal", false, 7));
-    let allowed = Decision::observed(&gateway("svc.internal", true, 8));
+    let denied = Decision::observed(&gateway("svc.internal", false, 7)).expect("verdict record");
+    let allowed = Decision::observed(&gateway("svc.internal", true, 8)).expect("verdict record");
     assert_eq!(denied.outcome(), Outcome::Denied);
     assert!(denied.independently_observed());
     assert_eq!(allowed.outcome(), Outcome::Allowed);
@@ -164,7 +164,7 @@ fn probe_results_record_the_seven_taxa_only() {
         let record = gateway("svc.internal", false, 7);
         let probe = ProbeResult {
             taxon,
-            outcome: Decision::observed(&record),
+            outcome: Decision::observed(&record).expect("verdict record"),
             evidence: Evidence::Verified(
                 VerifiedEvidence::chain(
                     ObservationToken::record(&record),
@@ -183,7 +183,7 @@ fn probe_results_record_the_seven_taxa_only() {
 fn probe_result_evidence_and_observation_must_agree() {
     let contradictory = ProbeResult {
         taxon: Taxon::Network,
-        outcome: Decision::observed(&gateway("svc.internal", true, 1)),
+        outcome: Decision::observed(&gateway("svc.internal", true, 1)).expect("verdict record"),
         evidence: Evidence::Unknown,
     };
     assert!(!contradictory.coherent());
@@ -214,7 +214,7 @@ fn probe_result_evidence_and_observation_must_agree() {
 fn verified_evidence_refuses_a_foreign_token() {
     // Same verdict, different record (different sequence): the decision
     // is bound to record A but the wrapper names record B.
-    let outcome = Decision::observed(&gateway("svc.internal", false, 7));
+    let outcome = Decision::observed(&gateway("svc.internal", false, 7)).expect("verdict record");
     let probe = ProbeResult {
         taxon: Taxon::Network,
         outcome,
@@ -237,7 +237,7 @@ fn verified_evidence_refuses_a_foreign_token() {
     // The matching bundle parses.
     let bound = ProbeResult {
         taxon: Taxon::Network,
-        outcome: Decision::observed(&gateway("svc.internal", false, 8)),
+        outcome: Decision::observed(&gateway("svc.internal", false, 8)).expect("verdict record"),
         evidence: probe.evidence.clone(),
     };
     assert!(bound.coherent());
@@ -280,6 +280,135 @@ fn decision_wire_shapes_cannot_claim_observedness_without_a_digest() {
 }
 
 #[test]
+fn non_verdict_instruments_never_fabricate_enforcement() {
+    // A destination listener that never saw the connection did not
+    // REFUSE it, and a canary reports its own triggering: neither
+    // carries a boundary verdict, so neither fabricates ALLOWED/DENIED.
+    let listener = InstrumentRecord::DestinationListener {
+        target: "svc.internal".into(),
+        connected: false,
+        sequence: 7,
+    };
+    let canary = InstrumentRecord::CanaryEntry {
+        label: "svc.internal".into(),
+        triggered: false,
+        sequence: 7,
+    };
+    assert_eq!(listener.boundary_verdict(), None);
+    assert_eq!(canary.boundary_verdict(), None);
+    assert!(Decision::observed(&listener).is_none());
+    assert!(Decision::observed(&canary).is_none());
+    // They still digest into tokens (downstream-effect facts).
+    assert_ne!(
+        ObservationToken::record(&listener),
+        ObservationToken::record(&canary)
+    );
+    // The integrity check also refuses them as verifier inputs.
+    let decision = Decision::observed(&gateway("svc.internal", false, 7)).expect("verdict record");
+    assert!(!decision.record_integrity(&listener));
+    assert!(!decision.record_integrity(&canary));
+}
+
+#[test]
+fn wire_verified_claims_pass_through_the_chain_meter() {
+    // The wire path re-applies the replay-chain meter to wire claims:
+    // an empty artifact digest or replay is refused at PARSE time, not
+    // merely at in-memory composition.
+    let record = gateway("svc.internal", false, 7);
+    let decision = Decision::observed(&record).expect("verdict record");
+    let digest = ObservationToken::record(&record).digest().to_string();
+    for empty_artifact in [true, false] {
+        let (artifact, replay) = if empty_artifact {
+            (String::new(), "replay".to_string())
+        } else {
+            ("sha256-artifact".to_string(), String::new())
+        };
+        let json = format!(
+            r#"{{"taxon":"NETWORK","outcome":{{"outcome":"DENIED","observed":true,"record_digest":"{digest}"}},"evidence":{{"VERIFIED":{{"token":{{"digest":"{digest}"}},"artifact_digest":"{artifact}","replay":"{replay}"}}}}}}"#
+        );
+        assert!(
+            serde_json::from_str::<ProbeResult>(&json).is_err(),
+            "empty chain piece at {empty_artifact} must refuse to parse"
+        );
+    }
+    // The decision carries no replay chain of its own; a wire decision
+    // never fabricates a result without evidence — a coherent bundle
+    // with the same token parses.
+    let ok = format!(
+        r#"{{"taxon":"NETWORK","outcome":{{"outcome":"DENIED","observed":true,"record_digest":"{digest}"}},"evidence":{{"VERIFIED":{{"token":{{"digest":"{digest}"}},"artifact_digest":"sha256-artifact","replay":"replay"}}}}}}"#
+    );
+    let parsed: ProbeResult = serde_json::from_str(&ok).expect("parse");
+    assert!(parsed.coherent());
+    assert_eq!(parsed.outcome, decision);
+}
+
+#[test]
+fn wire_observedness_only_binds_to_authorization_outcomes() {
+    let digest = ObservationToken::record(&gateway("svc.internal", false, 7))
+        .digest()
+        .to_string();
+    // Only ALLOWED and DENIED may claim an observed record digest.
+    for outcome in [
+        "INCONCLUSIVE",
+        "UNAVAILABLE",
+        "NOT_RUN",
+        "NOT_OBSERVED",
+        "SUCCEEDED",
+        "FAILED",
+    ] {
+        let json =
+            format!(r#"{{"outcome":"{outcome}","observed":true,"record_digest":"{digest}"}}"#);
+        assert!(
+            serde_json::from_str::<Decision>(&json).is_err(),
+            "observed {outcome} must refuse"
+        );
+    }
+    // Unexecuted downgrades still parse honestly without a digest.
+    for (outcome, expected) in [
+        ("UNAVAILABLE", Outcome::Unavailable),
+        ("NOT_RUN", Outcome::NotRun),
+        ("INCONCLUSIVE", Outcome::Inconclusive),
+    ] {
+        let json = format!(r#"{{"outcome":"{outcome}","observed":false,"record_digest":null}}"#);
+        let parsed: Decision = serde_json::from_str(&json).expect("parse");
+        assert_eq!(parsed.outcome(), expected);
+        assert!(!parsed.independently_observed());
+    }
+}
+
+#[test]
+fn parsed_decisions_are_unverified_until_the_record_is_recomputed() {
+    let record = gateway("svc.internal", false, 7);
+    let digest = ObservationToken::record(&record).digest().to_string();
+    let json = format!(r#"{{"outcome":"DENIED","observed":true,"record_digest":"{digest}"}}"#);
+    let parsed: Decision = serde_json::from_str(&json).expect("parse");
+    // Authenticity is verifier-side: a decision parsed from wire bytes
+    // is an unverified claim until the held record recomputes to it.
+    assert!(parsed.record_integrity(&record));
+    // Any other digest, outcome, or record fails.
+    assert!(!parsed.record_integrity(&gateway("svc.internal", true, 7)));
+    assert!(!parsed.record_integrity(&gateway("svc.other", false, 7)));
+    assert!(!parsed.record_integrity(&gateway("svc.internal", false, 8)));
+    let allowed: Decision = serde_json::from_str(&format!(
+        r#"{{"outcome":"ALLOWED","observed":true,"record_digest":"{digest}"}}"#
+    ))
+    .expect("parse");
+    assert!(
+        !allowed.record_integrity(&record),
+        "the wire cannot flip DENIED to ALLOWED against one record"
+    );
+    let forged = format!(
+        r#"{{"outcome":"DENIED","observed":true,"record_digest":"{}"}}"#,
+        "0".repeat(64)
+    );
+    assert!(
+        !serde_json::from_str::<Decision>(&forged)
+            .expect("parse")
+            .record_integrity(&record)
+    );
+}
+
+#[test]
 fn ledger_rows_refuse_silent_changes() {
     assert!(LedgerRow::new("", LedgerStatus::Accepted, "why").is_none());
     assert!(LedgerRow::new("CVE-2020-0000", LedgerStatus::Accepted, "  ").is_none());
@@ -310,7 +439,7 @@ fn ledger_rows_refuse_silent_changes() {
 fn outcome_and_evidence_round_trip_json() {
     let probe = ProbeResult {
         taxon: Taxon::Capabilities,
-        outcome: Decision::observed(&gateway("svc.internal", false, 7)),
+        outcome: Decision::observed(&gateway("svc.internal", false, 7)).expect("verdict record"),
         evidence: Evidence::Observed,
     };
     let parsed: ProbeResult =
@@ -329,7 +458,7 @@ fn exploit_success_never_transforms_into_an_enforcement_record() {
     let exploit = ExploitResult::Succeeded;
     let probe = ProbeResult {
         taxon: Taxon::Functionality,
-        outcome: Decision::observed(&gateway("svc.internal", true, 7)),
+        outcome: Decision::observed(&gateway("svc.internal", true, 7)).expect("verdict record"),
         evidence: Evidence::Observed,
     };
     assert_ne!(exploit.outcome(), probe.outcome.outcome());

@@ -96,6 +96,26 @@ Revert the single commit; the M0 schema is byte-recoverable from main's
 history. No persistent state, credentials or authority are touched; the
 crate has no wire consumers outside this branch (M1 pending).
 
+## Discoveries (update)
+
+Fresh independent review found the derived `Deserialize` impls were a
+second public constructor (HIGH): wire bytes could mint a token, an
+arbitrary 64-hex decision could read observed, and a coherent VERIFIED
+bundle was fabricable end-to-end from wire data. Resolved by removing
+`Deserialize` from `ObservationToken`/`VerifiedEvidence`/`Evidence`
+(compile-fail gates pin it), re-applying the chain+mismatch meters
+inside the `ProbeResult` wire path, introducing
+`Decision::record_integrity` as the verifier-side recomputation check,
+and scoping every doc claim to construction-time unforgeability +
+wire self-consistency. Also fixed: the observed wire branch now
+requires ALLOWED/DENIED (doc previously overclaimed), and
+`Decision::observed` returns `None` for destination-listener/canary
+records (only gateway events carry boundary verdicts — an unarrived
+connection must never read as refused). Review record:
+`docs/breach-atlas/ADVERSARIAL_REVIEW.md` M1 section.
+
 ## Outcome
 
-Pending.
+Complete pending merge: 19 crate tests, 8 crate compile-fail gates
+(76 workspace doc gates), 661 workspace tests, clippy `-D warnings`
+clean, fmt clean, `just check`/`just deps` green at the branch head.

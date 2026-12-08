@@ -68,3 +68,30 @@ finding remains in the merged M0 claim.
 - Reviewer identities: model-based subagents of the same system as the
   authoring session (forks). A human or independent-tool reviewer pass
   remains open for M1's evidence review.
+
+## M1 review (issue #207) — fresh reviewer, findings and dispositions
+
+A fresh independent reviewer subagent (separate context, no prior
+implementation reasoning) reviewed the M1 diff at head cc29c19 with the
+full issue text and executed the acceptance commands itself, including
+compiling forgery attempts in a scratch crate. Verified PASS: all six
+original compile-fail gates fail for the right reasons (E0308 for the
+bare Evidence::Verified reference, E0451 for Decision/ObservationToken
+literals), all 15 tests, 74 doc gates, clippy clean, no test weakened
+(every with_observation call upgraded to record-bound construction; the
+one wire-name input change fixed an input that could never parse).
+Coverage disclosure: one reviewer agent, full-lens; same-system subagent.
+
+| ID | Severity | Evidence | Disposition |
+|----|----------|----------|-------------|
+| F5.1 | HIGH | The derived `Deserialize` impls were a second public constructor: `from_str::<ObservationToken>` minted a token from any guest string; a decision parsed with any 64-lowercase-hex digest read as observed DENIED with no record anywhere; the two combined into a fully coherent VERIFIED bundle fabricated from wire bytes. The compile-fail maze closed only the typed-constructor routes. | FIXED in code: `ObservationToken`, `VerifiedEvidence` and the `Evidence` enum now implement `Serialize` but deliberately NOT `Deserialize` (new compile-fail gates pin the serde boundary — from_str::<ObservationToken> and from_str::<Evidence> fail to compile); `ProbeResult` parses through wire shadow types that re-apply the replay-chain meter and the decision-matching check BEFORE any in-memory VerifiedEvidence exists. Claims reworded in lib.rs and EVIDENCE_SCHEMA.md: construction-time unforgeability + wire shape/self-consistency; wire parsing NEVER attests authenticity. Added `Decision::record_integrity(&record)` as the verifier-side recomputation check, with tests (authentic passes; foreign digest, flipped verdict, non-verdict record all refuse). |
+| F5.2 | MEDIUM | The doc claimed the wire refuses observedness paired with an unexecuted outcome, but `wire_coherent` never checked the outcome in the observed branch: `{"outcome":"NOT_RUN","observed":true,"record_digest":"<64hex>"}` parsed. | FIXED in code: the observed branch now requires ALLOWED/DENIED; added tests for all six refused outcomes plus the three honest unobserved parses; doc sentence now matches. |
+| F5.3 | MEDIUM | `authorized()` mapped `canary.triggered` and `listener.connected` onto the authorization verdict, manufacturing DENIED/ALLOWED from records that carry no boundary verdict (a listener that never saw the connection did not refuse it). No test exercised Decision construction from the two effect families. | FIXED in code: `boundary_verdict()` returns `Some` ONLY for gateway events; `Decision::observed` returns `None` for the effect families rather than an enforcement outcome. New test pins that listeners/canaries never fabricate decisions but still digest into tokens, and that `record_integrity` refuses them as verifier inputs. |
+| F5.4 | LOW | lib.rs said "Outcome::Denied is inexpressible without an instrument record" — a bare Outcome::Denied compiles; the accurate claim is about Decision assembly. | FIXED wording: the crate doc and the `observed` doc now say an ALLOWED/DENIED Decision cannot be assembled around a self-report. |
+| F5.5 | LOW | (a) `VerifiedEvidence::chain` meters artifact digest by non-emptiness, weaker than the record digest's 64-hex meter (docs claimed only non-empty — not false). (b) An incoherent ProbeResult serializes without complaint; coherence is ingress-only (docs already said so). (c) One prior test's unknown-field rejection now also fails on a second independent reason. | ACCEPTED as named limitations: (a) disclosed — the bundle's own digest chain is the artifact integrity system; (b) accurate-as-documented; (c) the property still holds and the reviewer's direct probes confirmed deny_unknown_fields on both types. |
+
+After the fixes: 19 crate tests, 8 crate compile-fail gates
+(76 workspace doc gates), `cargo test --locked -p sovereign-breach-atlas`,
+`cargo test --locked --workspace --doc`, `cargo clippy -D warnings` and
+`cargo fmt --check` all re-executed green. No unresolved HIGH or
+CRITICAL finding.
