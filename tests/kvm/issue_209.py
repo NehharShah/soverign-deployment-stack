@@ -175,8 +175,9 @@ def main():
     launch.verify_assets()
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise RuntimeError("Linux x86_64 is required; records X-PLATFORM, never a skip")
-    subprocess.run(["cargo", "build", "--locked", "-p", "sovereign-guest-image", "--bins",
-                    "-p", "sovereign-guest-bridge", "--bins"], cwd=launch.ROOT, check=True)
+    for package in ("sovereign-guest-image", "sovereign-guest-bridge"):
+        subprocess.run(["cargo", "build", "--locked", "-p", package, "--bins"],
+                       cwd=launch.ROOT, check=True)
     digests = {}
     for key in ("php-cgi-5.4.1", "php-cgi-5.4.2"):
         root, sha = transaction_images(key)
