@@ -81,6 +81,9 @@ class LiveContainment(containment.ContainmentTests):
         never by a test runner; this placeholder fails loudly if collected."""
 
     def setUp(self):
+        # The fixture chain normally initializes these in run(); the driver
+        # calls setUp() directly, so every collection is owned here.
+        self.resources, self.endpoints, self.machines = [], [], []
         self.addCleanup(self.cleanup)
         self.trace_paths = {}
         self.validated = set()
