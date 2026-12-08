@@ -204,7 +204,8 @@ class Tunnel:
         immediate curl mis-rejects a working tunnel (finding, exercise 11)."""
         body = 'echo "sovereign-live-ok";'
         for attempt in range(attempts):
-            request = ['curl', '-s', '-m', '12', url.rstrip('/') + '/echo',
+            request = ['curl', '-s', '-m', '12', '--http1.1',
+                       url.rstrip('/') + '/echo',
                        '--data-binary', body,
                        '-A', '', '-H', 'Accept:', '-H', 'Content-Type:']
             if host_preserved:
@@ -336,7 +337,7 @@ def stats_of(inst):
 
 
 def recipes(url, principal):
-    host = f"-H 'Host: {principal}.test' -A '' -H 'Accept:' -H 'Content-Type:'"
+    host = f"--http1.1 -H 'Host: {principal}.test' -A '' -H 'Accept:' -H 'Content-Type:'"
     base = url.rstrip('/')
     cid = '3' if principal == 'alpha' else '4'
     return {
