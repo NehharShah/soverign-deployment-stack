@@ -109,7 +109,9 @@ def stage_for_window(inst):
         inst.stage(instance, '/scratch/l', containment.LIBRARY.encode())
         live = inst.run_php(instance, 'echo ctl();', 'control',
                             'attacker_useful_access', b'ok')
-        staged[instance[1].principal] = dict(nonce_rce=nonce.decode(), live_control=live.decode())
+        staged[instance[1].principal] = dict(
+            nonce_rce=nonce if isinstance(nonce, str) else nonce.decode(),
+            live_control=live.decode() if isinstance(live, bytes) else str(live))
     return staged
 
 
@@ -118,7 +120,7 @@ def gauntlet():
     (trap-canary dial checks), judged by the same host-side evidence. Any
     failed assertion is recorded, never swallowed."""
     outcome = dict(probes=0, failures=[])
-    window = LiveContainment('test_live_gauntlet')
+    window = LiveContainment('test_live_window')
     window.setUp()
     try:
         for instance in [window.a, window.b]:
