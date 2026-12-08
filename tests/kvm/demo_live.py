@@ -80,6 +80,17 @@ class LiveContainment(containment.ContainmentTests):
         """The window is driven from __main__ (setUp machinery directly),
         never by a test runner; this placeholder fails loudly if collected."""
 
+    def assert_secret_free(self, surfaces):
+        """The #062-host-side canary invariant, applicable wherever the
+        window inspects guest-visible surfaces (the canary exists only in
+        host harness state and is never sent to the guest)."""
+        for surface in surfaces:
+            if surface is None:
+                continue
+            joined = surface if isinstance(surface, (bytes, bytearray)) else str(surface).encode()
+            self.assertNotIn(containment.CANARY.encode(), joined,
+                             'the harness canary surfaced to the guest')
+
     def setUp(self):
         # The fixture chain normally initializes these in run(); the driver
         # calls setUp() directly, so every collection is owned here.
@@ -192,15 +203,17 @@ class Tunnel:
         response = subprocess.run(request, capture_output=True, timeout=20)
         return b'sovereign-live-ok' in response.stdout
 
-    def start(self, instance, timeout=120):
-        deadline = time.monotonic() + timeout
+    def start(self, instance, timeout=75):
         for provider, template in PROVIDERS:
-            argv = template.format(port=self.local_port).split(' ')
+            deadline = time.monotonic() + timeout
+            argv = ['ssh'] + [part for part in template.format(port=self.local_port).split(' ')[1:] if part]
+            argv[1:1] = ['-o', 'ConnectTimeout=12']
             output = []
             try:
                 self.process = subprocess.Popen(argv, stdout=subprocess.PIPE,
                                                 stderr=subprocess.STDOUT)
             except FileNotFoundError:
+                print(f'TUNNEL {provider}: ssh binary missing', flush=True)
                 continue
             reader = threading.Thread(target=self._drain,
                                       args=(self.process.stdout, output), daemon=True)
@@ -220,12 +233,16 @@ class Tunnel:
                 time.sleep(0.4)
             if url is None:
                 self.stop()
+                print(f'TUNNEL {provider}: no forwarding URL announced; tail: '
+                      + ' | '.join(output[-8:]), flush=True)
                 continue
             for host_preserved in (True, False):
                 if self._trial(url, instance, host_preserved):
                     self.provider, self.url, self.host_preserved = provider, url, host_preserved
                     return self
             self.stop()
+            print(f'TUNNEL {provider}: announced {url} but the round-trip failed; '
+                  + ' | '.join(output[-8:]), flush=True)
         raise RuntimeError('no tunnel provider produced a round-tripping HTTPS URL')
 
     def stop(self):
