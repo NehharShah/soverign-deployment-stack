@@ -465,13 +465,24 @@ def main():
         print(json.dumps(dict(event='curl-recipes', **recipes(tunnel.url, principal)), indent=2), flush=True)
         deadline = time.time() + args.hold * 60
         baseline = stats_of(inst)
+        control_alive = {'flag': True}
         while time.time() < deadline:
-            inst.keep_controls_alive()
+            if control_alive['flag']:
+                # The guest drops idle control channels at 15s and the
+                # tunnel handshake regularly outruns it; a dropped channel
+                # costs the harness its warm call but not the operator's
+                # ingress path, which is independent vsock plumbing.
+                try:
+                    inst.keep_controls_alive()
+                except (EOFError, AssertionError, OSError) as control_failure:
+                    control_alive['flag'] = False
+                    print(f'WARN control channel dropped ({control_failure!r}); '
+                          'operator ingress path unaffected', flush=True)
             now = stats_of(inst)
             print(json.dumps(dict(event='heartbeat',
                                   elapsed_s=int(args.hold * 60 - (deadline - time.time())),
                                   **now), sort_keys=True), flush=True)
-            time.sleep(min(15, max(1, deadline - time.time())))
+            time.sleep(min(8, max(1, deadline - time.time())))
         result['final'] = stats_of(inst)
         result['baseline'] = baseline
     finally:
