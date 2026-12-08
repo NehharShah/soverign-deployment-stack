@@ -240,15 +240,15 @@ class Tunnel:
         target = directory / 'cloudflared'
         if target.exists():
             return target
-        release = json.loads(urllib.request.urlopen(
-            'https://api.github.com/repos/cloudflare/cloudflared/releases/latest',
-            timeout=30).read())
-        asset = next(item for item in release['assets']
-                     if item['name'] == 'cloudflared-linux-amd64')
-        urllib.request.urlretrieve(asset['browser_download_url'], target)
+        # releases/latest/download is object-storage-redirected and needs no
+        # API call: unauthenticated api.github.com rate-limits shared runner
+        # IPs (finding, exercise ten).
+        url = ('https://github.com/cloudflare/cloudflared/releases/latest/'
+               'download/cloudflared-linux-amd64')
+        urllib.request.urlretrieve(url, target)
         target.chmod(0o755)
         import hashlib
-        print(f'TUNNEL cloudflared: release {release["tag_name"]} sha256 '
+        print('TUNNEL cloudflared: latest release sha256 '
               + hashlib.sha256(target.read_bytes()).hexdigest()[:32], flush=True)
         return target
 
