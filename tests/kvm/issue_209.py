@@ -21,6 +21,7 @@ the recorded limitation — never silent.
 import json
 import os
 from pathlib import Path
+import platform
 import secrets
 import subprocess
 import sys
