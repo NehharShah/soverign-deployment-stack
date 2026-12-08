@@ -93,7 +93,10 @@ class LiveContainment(containment.ContainmentTests):
             for principal, family in [('alpha', socket.AF_INET),
                                       ('beta', socket.AF_INET6)]:
                 self.sinks[principal] = self.own(outbound.HttpSink(family))
-        super().setUp()
+        # Boot the trap-free chain BELOW issue_018: super() from this class is
+        # ContainmentTests.setUp, which re-creates the real netns TrapSet and
+        # fails with EADDRNOTAVAIL outside `unshare --net` (finding, exercise 4).
+        ingress.IngressTests.setUp(self)
 
 
 def stage_for_window(inst):
