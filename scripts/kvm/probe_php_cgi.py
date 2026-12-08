@@ -121,7 +121,8 @@ def extract_source(data: bytes, src: Path):
             if not name.startswith(SOURCE_ENTRY + "/"):
                 continue
             rel = name[len(SOURCE_ENTRY) + 1 :]
-            if rel.startswith(".") or ".." in Path(rel).parts:
+            path = Path(rel)
+            if path.is_absolute() or ".." in path.parts:
                 raise NamedFailure("php-cgi tarball member escapes the source root")
             out = src / rel
             if entry.isfile():
