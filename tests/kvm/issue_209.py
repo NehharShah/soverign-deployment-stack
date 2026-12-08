@@ -63,7 +63,8 @@ def transaction_images(key):
                    f"{key} artifact was not obtained: outcome={report['outcome']} "
                    f"reason={report.get('reason', '')} — P1 is replaced by the ledger "
                    "rules, never approximated")
-    with tempfile.TemporaryDirectory(dir=launch.ASSETS, prefix="p1-img-") as stage:
+    with tempfile.TemporaryDirectory(dir=launch.ASSETS, prefix="p1-img-") as stage_name:
+        stage = Path(stage_name)
         output = stage / key
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
             manifest = dict(interpreter=str(launch.ASSETS / key),
