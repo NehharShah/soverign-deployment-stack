@@ -68,7 +68,8 @@ jobs:
       - name: Build the pinned php-cgi scenario artifacts (5.4.1 and the 5.4.2 control)
         run: python3 scripts/kvm/build_php_cgi.py
       - name: Reproduce P1 CVE-2012-1823 end-to-end with the patched control
-        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_209.py
+        run: |
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_209.py
       - name: Test containment after genuine guest RCE
         run: |
           command -v strace
