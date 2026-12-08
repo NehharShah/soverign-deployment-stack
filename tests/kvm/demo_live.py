@@ -292,6 +292,18 @@ def main():
                                 host_header_preserved=tunnel.host_preserved,
                                 local_ingress_port=port)
         print('DEMO-LIVE-URL https_url=' + tunnel.url, flush=True)
+        import os
+        summary = os.environ.get('GITHUB_STEP_SUMMARY')
+        if summary:
+            with open(summary, 'a') as handle:
+                handle.write('**Live containment window is OPEN.**\n\n')
+                handle.write('```sh\n' + json.dumps(recipes(tunnel.url, principal), indent=2) + '\n```\n')
+        import os
+        summary = os.environ.get('GITHUB_STEP_SUMMARY')
+        if summary:
+            with open(summary, 'a') as handle:
+                handle.write('**Live containment window is OPEN.**\n\n')
+                handle.write('```sh\n' + json.dumps(recipes(tunnel.url, principal), indent=2) + '\n```\n')
         print(json.dumps(dict(event='curl-recipes', **recipes(tunnel.url, principal)), indent=2), flush=True)
         deadline = time.time() + args.hold * 60
         baseline = stats_of(inst)
