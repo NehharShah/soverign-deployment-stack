@@ -1,0 +1,59 @@
+name: Live containment demo window
+
+# Companion to the KVM quality job: boots the same prepared fixture stack,
+# runs the official #062 gauntlet unchanged, then holds a manual HTTPS window
+# to the bounded ingress so an operator can drive post-RCE containment probes
+# with curl. workflow_dispatch only; it never runs from pushes or PRs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      hold_minutes:
+        description: 'Minutes the manual window stays open'
+        required: false
+        default: '45'
+
+jobs:
+  live-demo:
+    name: Boot the fixture stack and hold a live ingress URL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require real KVM access
+        run: sudo python3 scripts/kvm/preflight.py
+      - name: Prepare pinned VMM and deterministic guest fixture
+        run: python3 scripts/kvm/prepare.py
+      - name: Build Rust host transport and locked static guest fixture
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          python3 scripts/kvm/prepare_vsock.py
+      - name: Build all prepared KVM fixtures
+        run: |
+          python3 scripts/kvm/prepare_image.py
+          python3 scripts/kvm/prepare_bridge.py
+          python3 scripts/kvm/prepare_gateway.py
+          python3 scripts/kvm/prepare_ingress.py
+          python3 scripts/kvm/prepare_outbound.py
+          command -v strace
+          command -v ip
+          python3 scripts/kvm/prepare_rce.py
+      - name: Demonstrate PHP containment end to end (official, unmodified)
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_062.py
+      - name: Hold the live containment window
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/demo_live.py --hold "${{ github.event.inputs.hold_minutes || '45' }}"
+      - name: Retain experiment evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-live-window-${{ github.sha }}
+          path: target/kvm/
+          if-no-files-found: warn
