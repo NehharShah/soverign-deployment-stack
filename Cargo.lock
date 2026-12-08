@@ -1221,6 +1221,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sovereign-breach-atlas"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sovereign-guest-bridge"
 version = "0.0.1"
 dependencies = [
