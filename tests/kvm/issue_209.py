@@ -78,11 +78,16 @@ def transaction_images(key):
         output = stage / key
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
             manifest = dict(interpreter=report["staged"],
-                            libraries=[{"destination": f"lib/{name}",
-                                        "source": report["library_paths"][name],
-                                        "sha256": digest_value}
-                                       for name, digest_value
-                                       in report.get("libraries", {}).items()],
+                            libraries=[{
+                                "destination":
+                                    (report["library_paths"][name]
+                                     if report["library_paths"][name].startswith("/lib64")
+                                     else f"lib/{name}").lstrip("/"),
+                                "source": report["library_paths"][name],
+                                "sha256": digest_value,
+                            }
+                                for name, digest_value
+                                in report.get("libraries", {}).items()],
                             scripts=[{"destination": "bin/scenario.php",
                                       "source": str(launch.ROOT / 'tests/kvm/php/scenario.php')}])
             json.dump(manifest, handle)
