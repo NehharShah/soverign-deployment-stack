@@ -168,17 +168,19 @@ fn drive_cgi(child: &mut Child, stdin_bytes: &[u8]) -> io::Result<String> {
         Err(_) => Vec::new(),
     };
     if !status.success() {
-        let mut message = format!("cgi status {status}");
+        // Compact by design: the diagnostics reply is wire-bound at MAX_BODY
+        // and assertion reprs elide 120+ character strings, so the exit code
+        // and the lead stdout text sit inside ~119 characters.
         let stdout_text = String::from_utf8_lossy(&output).trim().to_string();
-        if !stdout_text.is_empty() {
-            message.push_str("; stdout: ");
-            message.push_str(&stdout_text.chars().take(96).collect::<String>());
-        }
-        return Err(io::Error::other(message));
+        let excerpt: String = stdout_text.chars().take(100).collect();
+        let code = status.code().map(|c| c.to_string()).unwrap_or_else(|| "signal".into());
+        return Err(io::Error::other(format!("cgi:{code}|{excerpt}")));
     }
     if output.len() > sovereign_protocol::ingress::MAX_BODY {
+        let stdout_text = String::from_utf8_lossy(&output).trim().to_string();
+        let excerpt: String = stdout_text.chars().take(100).collect();
         return Err(io::Error::other(format!(
-            "cgi output oversized: {} bytes",
+            "cgi:out:{}|{excerpt}",
             output.len()
         )));
     }
@@ -290,15 +292,12 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         Err(error) => {
             let _ = terminate(&mut child);
             let captured = stderr_reader.join().unwrap_or_default();
-            let status = child
-                .wait()
-                .map(|exit| exit.to_string())
-                .unwrap_or_else(|_| "unknown".into());
-            let mut message = format!("cgi exit {status}: {error}");
+            let _ = child.wait();
             let stderr_text = String::from_utf8_lossy(&captured).trim().to_string();
+            let mut message = error.to_string();
             if !stderr_text.is_empty() {
-                message.push_str("; stderr: ");
-                message.push_str(&stderr_text);
+                message.push_str(" || stderr: ");
+                message.extend(stderr_text.chars().take(32));
             }
             return Err(io::Error::other(message));
         }
