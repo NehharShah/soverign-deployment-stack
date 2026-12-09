@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@8e8e482fe06cbcd6bb777fcc4b0b9e1bd71d5936
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Probe the query-string/argv boundary of the pinned CGI SAPIs
         run: |
