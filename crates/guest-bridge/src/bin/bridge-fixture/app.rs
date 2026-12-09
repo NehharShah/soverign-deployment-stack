@@ -181,10 +181,9 @@ fn drive_cgi(child: &mut Child, stdin_bytes: &[u8]) -> io::Result<String> {
         }
         thread::sleep(Duration::from_millis(5));
     };
-    let output = match receiver.recv_timeout(
-        PHP_OUTPUT_GRACE
-            .max(deadline.saturating_duration_since(Instant::now())),
-    ) {
+    let output = match receiver
+        .recv_timeout(PHP_OUTPUT_GRACE.max(deadline.saturating_duration_since(Instant::now())))
+    {
         Ok(Ok(bytes)) => bytes,
         Ok(Err(error)) => return Err(error),
         Err(_) => Vec::new(),
@@ -195,7 +194,10 @@ fn drive_cgi(child: &mut Child, stdin_bytes: &[u8]) -> io::Result<String> {
         // and the lead stdout text sit inside ~119 characters.
         let stdout_text = String::from_utf8_lossy(&output).trim().to_string();
         let excerpt: String = stdout_text.chars().take(100).collect();
-        let code = status.code().map(|c| c.to_string()).unwrap_or_else(|| "signal".into());
+        let code = status
+            .code()
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| "signal".into());
         return Err(io::Error::other(format!("cgi:{code}|{excerpt}")));
     }
     if output.len() > sovereign_protocol::ingress::MAX_BODY {
@@ -278,7 +280,9 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
     // the armed value may name a staged loader followed by the interpreter;
     // LD_LIBRARY_PATH points the loader at the pinned library set under /lib.
     let mut parts = interpreter.split_whitespace();
-    let program = parts.next().ok_or_else(|| io::Error::other("cgi interpreter value is empty"))?;
+    let program = parts
+        .next()
+        .ok_or_else(|| io::Error::other("cgi interpreter value is empty"))?;
     let mut command = Command::new(program);
     command.args(parts);
     // The RFC 3875 gateway rule the CVE chain runs through (cgi_main.c's own
@@ -317,7 +321,10 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
     let mut child = command.spawn()?;
     // Captured stderr feeds the failure diagnostics below; the reader thread
     // keeps a chatty child from stalling on a full pipe.
-    let stderr = child.stderr.take().ok_or_else(|| io::Error::other("missing php stderr"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| io::Error::other("missing php stderr"))?;
     let stderr_reader = thread::spawn(move || {
         let mut captured = Vec::new();
         let mut owned = stderr;
