@@ -151,7 +151,13 @@ class P1VulnerableTests(P1Base):
             write = write_stdin(nonce_bytes)
             status, body = self.exploit_cgi(instance, EXPLOIT_QUERY, write)
             self.assertEqual(status, b"HTTP/1.1 200 OK", "exploit transaction failed")
-            self.assertEqual(body, str(len(nonce_bytes)).encode(), "interpreter did not execute the payload")
+            # auto_prepend_file runs BEFORE the scenario script: the reply
+            # carries the payload's echo followed by the script's own output.
+            expected = str(len(nonce_bytes)).encode()
+            self.assertTrue(
+                body.startswith(expected),
+                f"interpreter did not execute the payload: {body!r}",
+            )
             self.assertEqual(self.app(instance, b"sentinel"), nonce_bytes)
             # A second transaction reads the recorded nonce back: the sentinel
             # matches only if the write really executed in the guest.
