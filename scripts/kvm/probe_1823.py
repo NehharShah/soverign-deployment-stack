@@ -31,7 +31,7 @@ def build(pin, workdir):
     if digest != entry["sha256"]:
         raise SystemExit(f"{pin}: source digest mismatch: {digest} != {entry['sha256']}")
     subprocess.run(["tar", "-xzf", str(tarball), "-C", str(workdir)], check=True)
-    source = workdir / entry["version"].split("-")[0]
+    source = workdir / ('php-' + entry["version"].split("-")[0].lstrip("php"))
     configure = ["./configure", "--without-pear", "--without-openssl",
                  "--without-pcre-regex", "--disable-all", "--enable-cgi"]
     step = subprocess.run(configure, cwd=source, capture_output=True, text=True, timeout=1800)
