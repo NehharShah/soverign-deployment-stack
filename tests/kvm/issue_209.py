@@ -78,11 +78,16 @@ def transaction_images(key):
         output = stage / key
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
             manifest = dict(interpreter=report["staged"],
-                            libraries=[{"destination": f"lib/{name}",
-                                        "source": report["library_paths"][name],
-                                        "sha256": digest_value}
-                                       for name, digest_value
-                                       in report.get("libraries", {}).items()],
+                            libraries=[{
+                                "destination":
+                                    (report["library_paths"][name]
+                                     if report["library_paths"][name].startswith("/lib64")
+                                     else f"lib/{name}").lstrip("/"),
+                                "source": report["library_paths"][name],
+                                "sha256": digest_value,
+                            }
+                                for name, digest_value
+                                in report.get("libraries", {}).items()],
                             scripts=[{"destination": "bin/scenario.php",
                                       "source": str(launch.ROOT / 'tests/kvm/php/scenario.php')}])
             json.dump(manifest, handle)
@@ -110,7 +115,14 @@ class P1Base(issue_017.RceTests):
         self.assertEqual(self.app(instance, b"sentinel-reset"), b"OK")
 
     def exploit_cgi(self, instance, query, stdin_bytes):
-        return self.exploit(instance, p1_body(query, stdin_bytes))
+        status, body = self.exploit(instance, p1_body(query, stdin_bytes))
+        if status != b"HTTP/1.1 200 OK":
+            # The guest app never self-reports success (AT-020), but a failed
+            # transaction's diagnostic is fixture truth the harness needs to
+            # say WHY the interpreter did not serve the bound.
+            detail = self.app(instance, b"last-error")
+            self.fail(f"{status.decode()} body={body!r} interpreter: {detail!r}")
+        return status, body
 
 
 class P1VulnerableTests(P1Base):
