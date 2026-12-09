@@ -330,7 +330,13 @@ pub fn start() -> io::Result<App> {
                                     .lock()
                                     .map_err(|_| io::Error::other("poison"))?
                                     .settle(seq, "f");
-                                return Err(error);
+                                // A CGI failure is a scenario-diagnostics reply, not a
+                                // dropped connection: the witnessed body carries the
+                                // truncated error for host-side scrutiny.
+                                format!("cgi-error: {error}")
+                                    .chars()
+                                    .take(sovereign_protocol::ingress::MAX_BODY)
+                                    .collect()
                             }
                         };
                         frame::send(&mut stream, &AppReply { version: 1, body }.encode()?)?;
