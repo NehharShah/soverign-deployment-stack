@@ -188,10 +188,18 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         return Err(io::Error::other("cgi query exceeds the wire bound"));
     }
     let stdin_bytes = &request[split + 1..];
-    let mut command = Command::new(interpreter);
+    // A glibc-built interpreter carries a PT_INTERP reference (for example
+    // /lib64/ld-linux-x86-64.so.2) that the guest inventory cannot satisfy, so
+    // the armed value may name a staged loader followed by the interpreter;
+    // LD_LIBRARY_PATH points the loader at the pinned library set under /lib.
+    let mut parts = interpreter.split_whitespace();
+    let program = parts.next().ok_or_else(|| io::Error::other("cgi interpreter value is empty"))?;
+    let mut command = Command::new(program);
     command
+        .args(parts)
         .arg(script)
         .env_clear()
+        .env("LD_LIBRARY_PATH", "/lib")
         .env("PATH", "/bin")
         .env("GATEWAY_INTERFACE", "CGI/1.1")
         .env("REQUEST_METHOD", "POST")
