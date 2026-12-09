@@ -145,7 +145,7 @@ fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
                 let _ = handle.read_to_end(&mut bytes);
             }
             bytes
-        });
+        })?;
     let (sender, receiver) = mpsc::channel();
     thread::Builder::new()
         .name("fixture-php-output".into())
