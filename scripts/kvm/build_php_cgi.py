@@ -88,7 +88,40 @@ def library_inventory(binary_path):
                 'sha256': digest(Path(resolved).read_bytes()),
                 'path': resolved,
             }
+    # The ELF interpreter (PT_INTERP) is NOT an ldd '=>' line; a dynamic
+    # binary whose loader is absent cannot exec at all (the issue-209
+    # hardware 502s: every ldd inventory omitted /lib64/ld-linux-...). The
+    # loader is therefore inventoried like any other library.
+    loader = elf_interp(binary_path)
+    if loader is not None:
+        loader_path = Path(loader)
+        if loader_path.is_file():
+            libraries[loader_path.name] = {
+                'sha256': digest(loader_path.read_bytes()),
+                'path': loader,
+            }
     return dict(sorted(libraries.items()))
+
+
+def elf_interp(binary_path):
+    """Read the PT_INTERP path out of an ELF64 little-endian binary
+    directly (no readelf dependency): program headers from e_phoff,
+    entry type 3, the path in p_offset..p_filesz."""
+    import struct
+    data = binary_path.read_bytes()
+    if data[:5] != b'\x7fELF\x02' or data[5:6] != b'\x01':
+        return None
+    phoff = struct.unpack_from('<Q', data, 0x20)[0]
+    phentsize = struct.unpack_from('<H', data, 0x36)[0]
+    phnum = struct.unpack_from('<H', data, 0x38)[0]
+    for index in range(phnum):
+        base = phoff + index * phentsize
+        p_type = struct.unpack_from('<I', data, base)[0]
+        p_offset = struct.unpack_from('<Q', data, base + 8)[0]
+        p_filesz = struct.unpack_from('<Q', data, base + 32)[0]
+        if p_type == 3:
+            return data[p_offset:p_offset + p_filesz].rstrip(b'\x00').decode('ascii')
+    return None
 
 
 def build_from_source(tar_bytes, workdir, version):
