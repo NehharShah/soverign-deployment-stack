@@ -37,8 +37,14 @@
   },
   "php-cgi-5.4.2": {
     "version": "5.4.2-source-x86_64",
-    "comment": "Scenario P1 patched negative control (issue #209): php-5.4.2 is the release that fixed CVE-2012-1823 (CGI query-string argv injection). Built from pinned source by scripts/kvm/build_php_cgi.py main('php-cgi-5.4.2'); the same transactions that reproduce the exploit on 5.4.1 must NOT reproduce here, or the scenario identity claim is invalidated.",
+    "comment": "Scenario P1 intermediate control (issue #209): php-5.4.2 is the release that shipped the first fix for CVE-2012-1823 (the '='-free decoded-query skip_getopt gate), which the empirical probe showed does NOT cover the '='-bearing decoded-argv path (that residual is CVE-2012-2311). Kept pinned so the intermediate control stays reproducible; the P1 negative control is php-cgi-5.4.3.",
     "url": "https://museum.php.net/php5/php-5.4.2.tar.gz",
     "sha256": "0dc42d536a6c21d4b5feef7647270faba16ff926290fce577d49f7378fb5e520"
+  },
+  "php-cgi-5.4.3": {
+    "version": "5.4.3-source-x86_64",
+    "comment": "Scenario P1 patched negative control (issue #209): php-5.4.3 skips the argv getopt whenever the RAW query string has no '=' (the Apache-CGI argv construction case), so the '='-free encoded exploit transaction that reproduces on 5.4.1 through the emulated RFC 3875 gateway must NOT reproduce here.",
+    "url": "https://museum.php.net/php5/php-5.4.3.tar.gz",
+    "sha256": "965a63b4a9c40aa568ed46ab2004e36f9a5cb65380fc7019d4fa65f74c69a238"
   }
 }

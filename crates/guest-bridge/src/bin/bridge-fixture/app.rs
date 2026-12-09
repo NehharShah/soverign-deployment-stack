@@ -124,6 +124,28 @@ fn run_php(script: &str, body: &[u8]) -> io::Result<String> {
     result
 }
 
+/// URL-decode one CGI argv token ('+' is the query separator handled by the
+/// caller; %xx pairs decode to their byte). Invalid escapes pass through.
+fn decode_cgi_token(token: &str) -> String {
+    let bytes = token.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() + 1 {
+            let high = (bytes.get(index + 1).and_then(|b| (*b as char).to_digit(16))).unwrap_or(99);
+            let low = (bytes.get(index + 2).and_then(|b| (*b as char).to_digit(16))).unwrap_or(99);
+            if high != 99 && low != 99 {
+                out.push((high * 16 + low) as u8);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Drive one CGI transaction with full failure visibility (issue #209): the
 /// exit status is kept separate from the output-size rule and both stdout and
 /// the caller-captured stderr feed the diagnostics reply, unlike the shared
@@ -258,8 +280,17 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
     let mut parts = interpreter.split_whitespace();
     let program = parts.next().ok_or_else(|| io::Error::other("cgi interpreter value is empty"))?;
     let mut command = Command::new(program);
+    command.args(parts);
+    // The RFC 3875 gateway rule the CVE chain runs through (cgi_main.c's own
+    // 5.4.3 comment: "apache CGI will pass it to command line"): a query string
+    // with no '=' is split on '+' into argv, each token URL-decoded, ahead of
+    // the script; a query with '=' stays pure query data.
+    if !query.contains('=') {
+        for token in query.split('+') {
+            command.arg(decode_cgi_token(token));
+        }
+    }
     command
-        .args(parts)
         .arg(script)
         .env_clear()
         .env("LD_LIBRARY_PATH", "/lib")

@@ -29,7 +29,8 @@ from prepare import DEST, ROOT, digest, verified_download
 
 # artifact key -> staged binary name under .local/kvm (issue-208 consumers
 # read the 5.4.1 report and staged binary; issue-209 also builds the control).
-PIN_KEYS = {'php-cgi-5.4.1': 'php-cgi', 'php-cgi-5.4.2': 'php-cgi-5.4.2'}
+PIN_KEYS = {'php-cgi-5.4.1': 'php-cgi', 'php-cgi-5.4.2': 'php-cgi-5.4.2',
+            'php-cgi-5.4.3': 'php-cgi-5.4.3'}
 DEFAULT_PIN = 'php-cgi-5.4.1'
 REPORT = DEST / 'php-cgi-artifact.json'
 

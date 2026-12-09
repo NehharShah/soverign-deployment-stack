@@ -71,7 +71,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="p1823-build-") as name:
         d = Path(name)
         vulnerable = build("php-cgi-5.4.1", d)
-        control = build("php-cgi-5.4.2", d)
+        control = build("php-cgi-5.4.3", d)
         print("built", vulnerable, control)
 
         base = {"GATEWAY_INTERFACE": "CGI/1.1", "REQUEST_METHOD": "POST",
@@ -90,10 +90,17 @@ def main():
         # 3. same with raw '%'-encoded tokens
         trial("C2 argv=raw tokens+script", vulnerable, VULN_QUERY.split("+") + [str(SCRIPT)],
               {**base}, ORG)
-        # 4. control differential on the decoded form
+        # 4. control differential on the decoded form (5.4.3)
         trial("C3 control opts+script", control, decoded + [str(SCRIPT)], {**base}, ORG)
-        # 5. control with the env-carrying encoded query
+        # 5. control with the env-carrying encoded query (5.4.3)
         trial("C4 control env=enc", control, [str(SCRIPT)], {**base, "QUERY_STRING": VULN_QUERY}, ORG)
+        # 6. control with '='-free raw env query + decoded argv options: this is
+        #    the exact gateway emulation (5.4.3's guard keys on the RAW query)
+        trial("C5 control emulated gateway", control, decoded + [str(SCRIPT)],
+              {**base, "QUERY_STRING": ENC_FREE}, ORG)
+        # 7. vulnerable under the same emulated gateway
+        trial("C6 vulnerable emulated gateway", vulnerable, decoded + [str(SCRIPT)],
+              {**base, "QUERY_STRING": ENC_FREE}, ORG)
 
 def platform_guard():
     import platform
