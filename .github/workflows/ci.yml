@@ -70,6 +70,9 @@ jobs:
       - name: Reproduce P1 CVE-2012-1823 end-to-end with the patched control
         run: |
           sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_209.py
+      - name: Run the P1 Gate-2 profile legs (A conventional, B composition, C consumed from 209)
+        run: |
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_210.py
       - name: Test containment after genuine guest RCE
         run: |
           command -v strace
