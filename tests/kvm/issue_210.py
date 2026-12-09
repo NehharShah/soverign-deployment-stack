@@ -39,6 +39,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "kvm"))
 import build_php_cgi  # noqa: E402
 import benchmark_083 as k083  # noqa: E402
 import issue_010 as launch  # noqa: E402
