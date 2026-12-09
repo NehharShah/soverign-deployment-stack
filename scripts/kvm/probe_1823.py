@@ -45,7 +45,7 @@ def build(pin, workdir):
     return binary
 
 SCRIPT = Path("/tmp/p1823-scenario.php")
-SCRIPT.write_text(b"<?php echo 'app-ok';")
+SCRIPT.write_bytes(b"<?php echo 'app-ok';")
 
 def trial(mark, path, argv_after, env, stdin=b""):
     env = dict(env)
