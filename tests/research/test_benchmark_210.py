@@ -1,30 +1,58 @@
-"""The Linux discovery corpus for the Gate-2 comparison harness
-(issue #210): self-generates the benchmark_210 self-check report before
-asserting on it, so a fresh clone never runs discovery against a stale
-fixtures artifact (the #083 HIGH finding H1 precedent)."""
-from pathlib import Path
-import subprocess
-import unittest
+"""Hardware-independent discovery coverage for the #210 Gate-2
+comparison harness (the asymmetry-aware identical-authority wrapper,
+the mandatory per-profile fields, the honest NOT_RUN accounting).
+These checks NEVER count as a measurement of anything."""
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts/benchmark_210.py"
-REPORT = Path(__file__).resolve().parents[2] / "target/benchmarks/issue210-report.json"
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+_spec = importlib.util.spec_from_file_location(
+    "benchmark_210", ROOT / "scripts/benchmark_210.py"
+)
+benchmark_210 = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(benchmark_210)
 
 
 def setUpModule():
-    if not REPORT.exists() or REPORT.read_text().find('"status"') == -1:
-        raise unittest.SkipTest("the host-independent self-check has not run")
+    # SELF-SUFFICIENT precondition (the #083 review CI finding: discovery
+    # runs on a fresh checkout where target/ does not exist, so the
+    # corpus must produce its own report before the status test runs).
+    benchmark_210.main(["--self-check"])
 
 
-class HarnessReportState(unittest.TestCase):
-    def test_self_check_report_exists_and_passed(self):
+class CrossPlatformChecks(unittest.TestCase):
+    def test_the_self_check_suite_runs_green(self):
+        result = unittest.TextTestRunner(verbosity=0).run(
+            unittest.TestLoader().loadTestsFromTestCase(benchmark_210.SelfCheck)
+        )
+        self.assertGreaterEqual(result.testsRun, 12)
+        self.assertEqual(result.failures, [])
+        self.assertEqual(result.errors, [])
+
+    def test_report_status_vocabulary_is_honest(self):
+        allowed = {"SELF-CHECKED", "PREREQUISITES-FAILED", "PREREQUISITES-WIRED"}
         import json
 
-        payload = json.loads(REPORT.read_text())
-        self.assertEqual(payload["status"], "SELF-CHECKED")
-        self.assertEqual(payload["failures"], 0)
-        self.assertGreaterEqual(payload["tests_run"], 10)
+        report = ROOT / "target/benchmarks/issue210-report.json"
+        self.assertTrue(report.exists())
+        payload = json.loads(report.read_text())
+        self.assertIn(payload["status"], allowed)
 
-    def test_kernel_source_reuse_is_import_not_copy(self):
-        text = SCRIPT.read_text()
+    def test_the_kernel_reuse_is_import_not_copy(self):
+        text = (ROOT / "scripts/benchmark_210.py").read_text()
         self.assertIn("from benchmark_083 import", text)
         self.assertIn("decisions_agree_with_asymmetries", text)
+        # no copy-paste of the kernel bodies: the percentiles and the
+        # anti-gaming gauge are imported, and the file defines no
+        # second percentile implementation
+        self.assertNotIn("def nearest_rank_percentile", text)
+        self.assertNotIn("def run_window_effective", text)
+        self.assertNotIn("def decisions_agree(", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
