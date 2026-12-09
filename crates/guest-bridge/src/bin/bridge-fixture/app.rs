@@ -201,11 +201,32 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         .env("QUERY_STRING", query)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        // stderr is captured for the fixture's last-error diagnostic
+        // (issue #209/#210: a silent 502 tells the harness nothing about
+        // WHY an interpreter failed; the message is read over the
+        // read-only `last-error` control and never touches the wire path).
+        .stderr(Stdio::piped());
     let mut child = command.spawn()?;
+    let stderr = child.stderr.take();
     let result = drive_php(&mut child, stdin_bytes);
-    if result.is_err() {
-        let _ = terminate(&mut child);
+    let mut detail = String::new();
+    if let Some(mut handle) = stderr {
+        let mut text = String::new();
+        use std::io::Read;
+        if handle.read_to_end(&mut text).is_ok() {
+            detail = text.chars().take(200).collect();
+        }
+    }
+    if let Err(error) = &result {
+        RECORD_LAST_ERROR
+            .lock()
+            .map(|mut cell| {
+                *cell = format!(
+                    "{interpreter}: {error}; exit={:?} stderr={detail}",
+                    child.try_wait().ok().flatten().map(|s| s.code())
+                )
+            })
+            .map_err(|_| io::Error::other("poison"))?;
     }
     let output = result?;
     let body = match output.find("\r\n\r\n") {
@@ -220,6 +241,8 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         .take(sovereign_protocol::ingress::MAX_BODY)
         .collect())
 }
+
+static RECORD_LAST_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 pub fn start() -> io::Result<App> {
     let listener = VsockListener::bind_with_cid_port(u32::MAX, APP_PORT)?;
@@ -406,6 +429,10 @@ pub fn control(app: &App, bytes: &[u8]) -> io::Result<Vec<u8>> {
             state.cgi.clear();
             Ok(b"OK".to_vec())
         }
+        b"last-error" => Ok(RECORD_LAST_ERROR
+            .lock()
+            .map(|cell| cell.as_bytes().to_vec())
+            .unwrap_or_else(|_| b"unavailable".to_vec())),
         b"sentinel" => match std::fs::read(SENTINEL) {
             Ok(bytes) if bytes.len() <= sovereign_protocol::ingress::MAX_BODY => Ok(bytes),
             Ok(_) => Err(io::Error::other("oversized sentinel")),

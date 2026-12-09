@@ -115,7 +115,14 @@ class P1Base(issue_017.RceTests):
         self.assertEqual(self.app(instance, b"sentinel-reset"), b"OK")
 
     def exploit_cgi(self, instance, query, stdin_bytes):
-        return self.exploit(instance, p1_body(query, stdin_bytes))
+        status, body = self.exploit(instance, p1_body(query, stdin_bytes))
+        if status != b"HTTP/1.1 200 OK":
+            # The guest app never self-reports success (AT-020), but a failed
+            # transaction's diagnostic is fixture truth the harness needs to
+            # say WHY the interpreter did not serve the bound.
+            detail = self.app(instance, b"last-error")
+            self.fail(f"{status.decode()} body={body!r} interpreter: {detail!r}")
+        return status, body
 
 
 class P1VulnerableTests(P1Base):
