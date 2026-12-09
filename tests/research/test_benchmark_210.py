@@ -4,7 +4,6 @@ the mandatory per-profile fields, the honest NOT_RUN accounting).
 These checks NEVER count as a measurement of anything."""
 
 import importlib.util
-import sys
 import unittest
 from pathlib import Path
 
