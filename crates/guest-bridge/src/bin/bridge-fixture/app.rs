@@ -193,6 +193,56 @@ fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
     String::from_utf8(output).map_err(io::Error::other)
 }
 
+/// RFC 3875 CGI dispatch: the server passes the URL-decoded query string to
+/// the interpreter's argv (mod_cgi splits the decoded query on whitespace).
+/// This is the historical path CVE-2012-1823 reaches php_getopt through; an
+/// argv-less, QUERY_STRING-only invocation never enters the vulnerable getopt
+/// pass at all (observed 2026-12-09: app-ok with the exploit query in env).
+fn cgi_query_tokens(query: &str) -> Vec<String> {
+    let mut out = String::with_capacity(query.len());
+    let bytes = query.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        match byte {
+            b'+' => {
+                out.push(' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let high = (bytes[index + 1] as char).to_digit(16);
+                let low = (bytes[index + 2] as char).to_digit(16);
+                match (high, low) {
+                    (Some(high), Some(low)) => {
+                        let decoded = (high * 16 + low) as u8;
+                        match decoded {
+                            0x20..=0x7e => out.push(decoded as char),
+                            _ => {
+                                out.push('%');
+                                out.push(bytes[index + 1] as char);
+                                out.push(bytes[index + 2] as char);
+                            }
+                        }
+                        index += 3;
+                    }
+                    _ => {
+                        out.push('%');
+                        index += 1;
+                    }
+                }
+            }
+            byte if byte.is_ascii_graphic() || byte == b' ' => {
+                out.push(byte as char);
+                index += 1;
+            }
+            _ => {
+                index += 1;
+            }
+        }
+    }
+    out.split_whitespace().map(str::to_owned).collect()
+}
+
 /// Serve one request as a CGI transaction with the scenario application
 /// (issue #209). The CGI environment is fixed except for the two values the
 /// wire request legitimately varies: QUERY_STRING is the body's first line and
@@ -221,6 +271,12 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
     // profile (issue #209's silent-255 diagnostic), so the boundary
     // stays the deployment shape, not the transaction.
     command.arg("-d").arg("cgi.force_redirect=0");
+    // RFC 3875 dispatch: the decoded query rides argv exactly as the
+    // historical affected servers passed it (the CVE-2012-1823 path); the
+    // script terminates the getopt scan.
+    for token in cgi_query_tokens(query) {
+        command.arg(&token);
+    }
     command
         .arg(script)
         .env_clear()
