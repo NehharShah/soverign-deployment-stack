@@ -21,7 +21,23 @@ def setUpModule():
     # SELF-SUFFICIENT precondition (the #083 review CI finding: discovery
     # runs on a fresh checkout where target/ does not exist, so the
     # corpus must produce its own report before the status test runs).
-    benchmark_210.main(["--self-check"])
+    # Invoked directly — NOT via main(["--self-check"]): a nested
+    # unittest.main would re-load this corpus module against the
+    # RUN-IN-PROGRESS report and recurse.
+    import json
+
+    report = benchmark_210.REPORT
+    report.parent.mkdir(parents=True, exist_ok=True)
+    result = unittest.TextTestRunner(verbosity=0).run(
+        unittest.TestLoader().loadTestsFromTestCase(benchmark_210.SelfCheck)
+    )
+    status = {
+        "status": "SELF-CHECKED" if result.wasSuccessful() else "SELF-CHECK-FAILED",
+        "tests_run": result.testsRun,
+        "failures": len(result.failures),
+        "errors": len(result.errors),
+    }
+    report.write_text(json.dumps(status, indent=2))
 
 
 class CrossPlatformChecks(unittest.TestCase):
