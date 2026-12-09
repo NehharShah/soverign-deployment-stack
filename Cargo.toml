@@ -28,7 +28,7 @@ sha2 = "=0.10.9"
 # official AWS SigV4 test suite vectors (see tests/issue_032.rs and
 # docs/evidence/032.md).
 hmac = "=0.12.1"
-serde = "=1.0.229"
+serde = "=1.0.230"
 serde_json = "=1.0.157"
 # Pinned exactly (same version the transport crate uses): strict hostile-
 # response parsing in the connector. An engine bump is a reviewed diff, not a

@@ -48,6 +48,16 @@ GOOD = b"app-ok"
 CGI_ON = b"cgi-on /bin/php-cgi"
 
 
+def write_stdin(nonce_bytes):
+    """PHP payload: persist the nonce at the sentinel path and echo its length.
+
+    The host asserts the reply equals the nonce length — a value only this
+    transaction's own stdin can produce, so the body is from-execution proof.
+    """
+    return (WRITE_STDIN + b'"' + nonce_bytes + b'");echo '
+            + str(len(nonce_bytes)).encode() + b";")
+
+
 def p1_body(query, stdin_bytes):
     body = query + b"\n" + stdin_bytes
     launch.require(len(body) <= issue_017.MAX_BODY, "P1 transaction exceeds the app bound")
@@ -68,7 +78,11 @@ def transaction_images(key):
         output = stage / key
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
             manifest = dict(interpreter=report["staged"],
-                            libraries=[],
+                            libraries=[{"destination": f"lib/{name}",
+                                        "source": report["library_paths"][name],
+                                        "sha256": digest_value}
+                                       for name, digest_value
+                                       in report.get("libraries", {}).items()],
                             scripts=[{"destination": "bin/scenario.php",
                                       "source": str(launch.ROOT / 'tests/kvm/php/scenario.php')}])
             json.dump(manifest, handle)

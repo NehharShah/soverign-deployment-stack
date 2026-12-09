@@ -143,7 +143,7 @@ fn direct_dependencies_are_exactly_pinned() {
         "httparse = \"=1.10.1\"",
         "hmac = \"=0.12.1\"",
         "sha2 = \"=0.10.9\"",
-        "serde = \"=1.0.229\"",
+        "serde = \"=1.0.230\"",
         "serde_json = \"=1.0.157\"",
     ] {
         assert!(toml.contains(pin), "missing exact pin {pin:?}");
