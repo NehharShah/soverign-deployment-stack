@@ -178,9 +178,7 @@ fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
     let output = receiver
         .recv_timeout(wait)
         .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
-    let stderr_bytes = stderr_thread
-        .join()
-        .unwrap_or_else(|_| b"lost".to_vec());
+    let stderr_bytes = stderr_thread.join().unwrap_or_else(|_| b"lost".to_vec());
     if !status.success() || output.len() > sovereign_protocol::ingress::MAX_BODY {
         // The exit code and the captured streams are the fixture's only
         // in-guest diagnostic shape: the message reaches the harness over
@@ -188,8 +186,14 @@ fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
         return Err(io::Error::other(format!(
             "php exit={:?} stderr={:?} stdout={:?}",
             status.code(),
-            String::from_utf8_lossy(&stderr_bytes).chars().take(160).collect::<String>(),
-            String::from_utf8_lossy(&output).chars().take(120).collect::<String>(),
+            String::from_utf8_lossy(&stderr_bytes)
+                .chars()
+                .take(160)
+                .collect::<String>(),
+            String::from_utf8_lossy(&output)
+                .chars()
+                .take(120)
+                .collect::<String>(),
         )));
     }
     String::from_utf8(output).map_err(io::Error::other)
@@ -260,6 +264,13 @@ fn run_cgi(interpreter: &str, script: &str, profile: &str, request: &[u8]) -> io
         // $0 of the inner `sh -c`).
         command.arg(script);
     }
+    // The fixture builds php-cgi with force-cgi-redirect at its source
+    // default (enabled): invoked directly it exits 255 with "Security
+    // Alert! The PHP CGI cannot be accessed directly". Affected
+    // deployments disable it IN CONFIGURATION, identically for every
+    // profile (issue #209's silent-255 diagnostic), so the boundary
+    // stays the deployment shape, not the transaction.
+    command.arg("-d").arg("cgi.force_redirect=0");
     command
         .env_clear()
         .env("PATH", "/bin")
