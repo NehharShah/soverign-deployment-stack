@@ -272,6 +272,11 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         .env("REDIRECT_STATUS", "200")
         .env("REQUEST_METHOD", "POST")
         .env("SCRIPT_NAME", script)
+        // PHP's CGI SAPI resolves the executable request target from
+        // SCRIPT_FILENAME (the physical translation of SCRIPT_NAME), not from
+        // the URL-space name; without it the interpreter answers "No input
+        // file specified.".
+        .env("SCRIPT_FILENAME", script)
         .env("CONTENT_LENGTH", stdin_bytes.len().to_string())
         .env("CONTENT_TYPE", "application/x-php")
         .env("QUERY_STRING", query)
