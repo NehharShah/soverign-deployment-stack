@@ -11,7 +11,9 @@ use std::{
 /// The fixed top-level inventory. "lib" holds the scenario runtime's
 /// checksum-pinned shared libraries (issue #208); each carries an exact byte
 /// pin, so the empty directory in library-free images is deterministic.
-const DIRS: &[&str] = &["bin", "dev", "etc", "host", "lib", "proc", "scratch", "sys"];
+const DIRS: &[&str] = &[
+    "bin", "dev", "etc", "host", "lib", "lib64", "proc", "scratch", "sys",
+];
 const MARKER: &[u8] = b"sovereign minimal image experiment v1\n";
 const EPOCH: &str = "1704067200";
 const UUID: &str = "00000000-0000-4000-8000-000000000012";
@@ -66,7 +68,15 @@ impl RuntimeApp {
             return Err(invalid("scenario file set exceeds the inventory cap"));
         }
         for name in libraries.keys() {
-            validate_scenario_path(name, "lib")?;
+            // lib64 is an accepted library root as well: a glibc-built CGI
+            // interpreter resolves its PT_INTERP loader at /lib64/... (issue
+            // #209's hardware failure — a dynamic interpreter with no loader
+            // staged cannot exec at all).
+            match name.split('/').next() {
+                Some("lib") | Some("lib64") => {}
+                _ => return Err(invalid("scenario library outside lib|lib64")),
+            }
+            validate_scenario_path(name, name.split('/').next().unwrap_or("lib"))?;
             // A scenario file under lib/ is a shared library; a path that does
             // not read as one is not accepted as any other artifact kind.
             let file = name.rsplit('/').next().unwrap_or_default();
