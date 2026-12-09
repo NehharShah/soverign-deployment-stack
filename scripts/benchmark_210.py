@@ -270,8 +270,23 @@ def assembled_report(baseline_decisions, sovereign_decisions, declared_rows,
     )
     for profile, bundle in bundles.items():
         profile_record(profile, bundle)
+    unknown_bundles = {p for p in bundles if p not in PROFILES}
+    unknown_ledgers = {p for p in ledgers if p not in PROFILES}
+    if unknown_bundles:
+        raise BenchmarkError(
+            f"bundle keys outside the profile set: {sorted(unknown_bundles)}"
+        )
+    if unknown_ledgers:
+        raise BenchmarkError(
+            f"ledger keys outside the profile set: {sorted(unknown_ledgers)}"
+        )
     aggregates = {}
     if ledgers:
+        for profile in PROFILES:
+            if profile in ledgers:
+                ledger = ledgers[profile]
+                if isinstance(ledger, dict) and "requests_issued" in ledger:
+                    enforceable_data(ledger)
         aggregates["comparison_table"], aggregates["denominators"] = (
             comparison_table(ledgers)
         )
@@ -538,6 +553,27 @@ class SelfCheck(unittest.TestCase):
                 {},
             )
 
+    def test_aggregates_refuse_unknown_profile_keys(self):
+        corpus = {rid: want for rid, want in DECISION_CORPUS}
+        with self.assertRaisesRegex(BenchmarkError, "ledger keys"):
+            assembled_report(corpus, corpus, [], {}, {"D": {}})
+        with self.assertRaisesRegex(BenchmarkError, "unknown profile"):
+            assembled_report(
+                corpus, corpus, [],
+                {"D": {"enforcement_enabled": True}}, {},
+            )
+
+    def test_measured_legs_pass_the_gauge_on_the_run_path(self):
+        corpus = {rid: want for rid, want in DECISION_CORPUS}
+        bad_ledger = {
+            "requests_issued": 10,
+            "failed_requests": 4,
+            "failed_requests_counted": 4,
+            "enforcement_enabled": False,
+        }
+        with self.assertRaises(BenchmarkError):
+            assembled_report(corpus, corpus, [], {}, {"A": bad_ledger})
+
 
 def write_report(payload):
     REPORT.parent.mkdir(parents=True, exist_ok=True)
@@ -577,20 +613,43 @@ def main(argv=None):
             print(f"the bundle file is absent: {args.run_report}", file=sys.stderr)
             return 2
         try:
+            reports = bundle.get("bundles", {})
+            missing_profiles = [p for p in PROFILES if p not in reports]
+            if missing_profiles:
+                write_report({
+                    "status": "GATE2-REPORT-INCOMPLETE",
+                    "reason": (
+                        "the dispatch contract requires the A/B/C bundles; "
+                        f"missing: {missing_profiles}"
+                    ),
+                })
+                print(
+                    "the bundle is INCOMPLETE — the comparison requires "
+                    f"three bundles; missing profiles: {missing_profiles}",
+                    file=sys.stderr,
+                )
+                return 1
             report = assembled_report(
                 bundle["baseline_decisions"],
                 bundle["sovereign_decisions"],
                 bundle.get("declared_asymmetries", []),
-                bundle.get("bundles", {}),
+                reports,
                 bundle.get("ledgers", {}),
             )
         except BenchmarkError as error:
             write_report({"status": "GATE2-REPORT-REFUSED", "reason": str(error)})
             print(f"the bundle refuses to assemble: {error}", file=sys.stderr)
             return 1
-        write_report({**report, "status": "GATE2-REPORT"})
+        # MEDIUM-1 discipline: an undeclared divergence ABORTS — a CI
+        # consumer gating on the exit code must never see a pass here.
+        status = (
+            "GATE2-REPORT"
+            if report["identical_authority_precondition"]["agrees"]
+            else "GATE2-REPORT-PRECONDITION-DIVERGED"
+        )
+        write_report({**report, "status": status})
         print(json.dumps(report, indent=2))
-        return 0
+        return 0 if report["identical_authority_precondition"]["agrees"] else 1
     problems = full_run_prerequisites()
     if problems:
         write_report(
