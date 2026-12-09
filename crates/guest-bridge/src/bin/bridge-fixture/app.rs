@@ -214,6 +214,13 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
     }
     let stdin_bytes = &request[split + 1..];
     let mut command = Command::new(interpreter);
+    // The fixture builds php-cgi with force-cgi-redirect at its source
+    // default (enabled): invoked directly it exits 255 with "Security
+    // Alert! The PHP CGI cannot be accessed directly". Affected
+    // deployments disable it IN CONFIGURATION, identically for every
+    // profile (issue #209's silent-255 diagnostic), so the boundary
+    // stays the deployment shape, not the transaction.
+    command.arg("-d").arg("cgi.force_redirect=0");
     command
         .arg(script)
         .env_clear()
