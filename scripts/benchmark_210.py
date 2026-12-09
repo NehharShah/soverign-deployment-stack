@@ -613,6 +613,11 @@ def main(argv=None):
             print(f"the bundle file is absent: {args.run_report}", file=sys.stderr)
             return 2
         try:
+            if not isinstance(bundle, dict):
+                raise BenchmarkError("the bundle JSON is not an object")
+            for required in ("baseline_decisions", "sovereign_decisions"):
+                if required not in bundle:
+                    raise BenchmarkError(f"the bundle lacks {required}")
             reports = bundle.get("bundles", {})
             missing_profiles = [p for p in PROFILES if p not in reports]
             if missing_profiles:
