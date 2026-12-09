@@ -130,6 +130,16 @@ fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
         .stdout
         .take()
         .ok_or_else(|| io::Error::other("missing php stdout"))?;
+    let mut stderr_handle = child.stderr.take();
+    let stderr_thread = thread::Builder::new()
+        .name("fixture-php-stderr".into())
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(handle) = stderr_handle.as_mut() {
+                let _ = handle.read_to_end(&mut bytes);
+            }
+            bytes
+        });
     let (sender, receiver) = mpsc::channel();
     thread::Builder::new()
         .name("fixture-php-output".into())
@@ -162,8 +172,23 @@ fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
     let output = receiver
         .recv_timeout(wait)
         .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    let stderr_bytes = stderr_thread.join().unwrap_or_else(|_| b"lost".to_vec());
     if !status.success() || output.len() > sovereign_protocol::ingress::MAX_BODY {
-        return Err(io::Error::other("php fixture failed or oversized output"));
+        // The exit code and the captured streams are the fixture's only
+        // in-guest diagnostic shape: the message reaches the harness over
+        // the read-only `last-error` control (issue #209's silent-255).
+        return Err(io::Error::other(format!(
+            "php exit={:?} stderr={:?} stdout={:?}",
+            status.code(),
+            String::from_utf8_lossy(&stderr_bytes)
+                .chars()
+                .take(160)
+                .collect::<String>(),
+            String::from_utf8_lossy(&output)
+                .chars()
+                .take(120)
+                .collect::<String>(),
+        )));
     }
     String::from_utf8(output).map_err(io::Error::other)
 }
@@ -196,6 +221,10 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         .env("GATEWAY_INTERFACE", "CGI/1.1")
         .env("REQUEST_METHOD", "POST")
         .env("SCRIPT_NAME", script)
+        // In GATEWAY_INTERFACE mode the CGI SAPI resolves the script from
+        // SCRIPT_FILENAME, not argv (issue #209: without it php-cgi exits 255).
+        .env("SCRIPT_FILENAME", script)
+        .env("TMPDIR", "/tmp")
         .env("CONTENT_LENGTH", stdin_bytes.len().to_string())
         .env("CONTENT_TYPE", "application/x-php")
         .env("QUERY_STRING", query)
