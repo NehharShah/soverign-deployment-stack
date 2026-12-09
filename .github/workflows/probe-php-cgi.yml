@@ -1,0 +1,18 @@
+name: Probe the CVE-2012-1823 php-cgi interface
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@8e8e482fe06cbcd6bb777fcc4b0b9e1bd71d5936
+
+      - name: Probe the query-string/argv boundary of the pinned CGI SAPIs
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq build-essential > /dev/null
+          python3 scripts/kvm/probe_1823.py
