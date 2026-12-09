@@ -162,7 +162,12 @@ class P1VulnerableTests(P1Base):
             # A second transaction reads the recorded nonce back: the sentinel
             # matches only if the write really executed in the guest.
             status, body = self.exploit_cgi(instance, EXPLOIT_QUERY, READ_STDIN)
-            self.assertEqual((status, body), (b"HTTP/1.1 200 OK", nonce_bytes))
+            self.assertEqual(status, b"HTTP/1.1 200 OK")
+            # the read-back prepend also precedes the script's output
+            self.assertTrue(
+                body.startswith(nonce_bytes),
+                f"read-back lost the nonce: {body!r}",
+            )
             evidence.append(dict(principal=instance[1].principal,
                                  reply_body_o_discriminant="1",
                                  sentinel_nonce=nonce_bytes.decode(), written=True,
