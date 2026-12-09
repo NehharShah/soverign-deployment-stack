@@ -124,6 +124,67 @@ fn run_php(script: &str, body: &[u8]) -> io::Result<String> {
     result
 }
 
+/// Drive one CGI transaction with full failure visibility (issue #209): the
+/// exit status is kept separate from the output-size rule and both stdout and
+/// the caller-captured stderr feed the diagnostics reply, unlike the shared
+/// fixture driver above which collapses every failure to one string.
+fn drive_cgi(child: &mut Child, stdin_bytes: &[u8]) -> io::Result<String> {
+    let deadline = Instant::now() + PHP_DEADLINE;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("missing php stdout"))?;
+    let (sender, receiver) = mpsc::channel();
+    thread::Builder::new()
+        .name("fixture-cgi-output".into())
+        .spawn(move || {
+            let mut output = Vec::new();
+            let read = stdout
+                .take(sovereign_protocol::ingress::MAX_BODY as u64 + 4096)
+                .read_to_end(&mut output)
+                .map(|_| output);
+            let _ = sender.send(read);
+        })?;
+    child
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::other("missing php stdin"))?
+        .write_all(stdin_bytes)?;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    let output = match receiver.recv_timeout(
+        PHP_OUTPUT_GRACE
+            .max(deadline.saturating_duration_since(Instant::now())),
+    ) {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(error)) => return Err(error),
+        Err(_) => Vec::new(),
+    };
+    if !status.success() {
+        let mut message = format!("cgi status {status}");
+        let stdout_text = String::from_utf8_lossy(&output).trim().to_string();
+        if !stdout_text.is_empty() {
+            message.push_str("; stdout: ");
+            message.push_str(&stdout_text.chars().take(96).collect::<String>());
+        }
+        return Err(io::Error::other(message));
+    }
+    if output.len() > sovereign_protocol::ingress::MAX_BODY {
+        return Err(io::Error::other(format!(
+            "cgi output oversized: {} bytes",
+            output.len()
+        )));
+    }
+    String::from_utf8(output).map_err(io::Error::other)
+}
+
 fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
     let deadline = Instant::now() + PHP_DEADLINE;
     let stdout = child
@@ -220,7 +281,7 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         let _ = owned.take(4096).read_to_end(&mut captured);
         captured
     });
-    let result = drive_php(&mut child, stdin_bytes);
+    let result = drive_cgi(&mut child, stdin_bytes);
     let output = match result {
         Ok(output) => {
             let _ = stderr_reader.join();
