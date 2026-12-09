@@ -260,10 +260,10 @@ fn run_cgi(interpreter: &str, script: &str, profile: &str, request: &[u8]) -> io
     let result = drive_php(&mut child, stdin_bytes);
     let mut detail = String::new();
     if let Some(mut handle) = stderr {
-        let mut text = String::new();
+        let mut text = Vec::new();
         use std::io::Read;
         if handle.read_to_end(&mut text).is_ok() {
-            detail = text.chars().take(200).collect();
+            detail = String::from_utf8_lossy(&text).chars().take(200).collect();
         }
     }
     if let Err(error) = &result {
