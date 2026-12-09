@@ -199,6 +199,60 @@ fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
     String::from_utf8(output).map_err(io::Error::other)
 }
 
+/// RFC 3875 CGI dispatch: the server passes the URL-decoded query string to
+/// the interpreter's argv (mod_cgi splits the decoded query on whitespace).
+/// This is the historical path CVE-2012-1823 reaches php_getopt through; an
+/// argv-less, QUERY_STRING-only invocation never enters the vulnerable getopt
+/// pass at all (observed 2026-12-09: app-ok with the exploit query in env).
+fn cgi_query_tokens(query: &str) -> Vec<String> {
+    let mut out = String::with_capacity(query.len());
+    let bytes = query.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        match byte {
+            b'+' => {
+                out.push(' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let high = (bytes[index + 1] as char).to_digit(16);
+                let low = (bytes[index + 2] as char).to_digit(16);
+                match (high, low) {
+                    (Some(high), Some(low)) => {
+                        // whole-byte percent escapes are valid CGI data; the
+                        // resulting byte is kept ASCII-only for the token path
+                        let decoded = (high * 16 + low) as u8;
+                        match decoded {
+                            0x20..=0x7e => out.push(decoded as char),
+                            _ => {
+                                // non-printable byte: keep the raw encoding,
+                                // the interpreter cannot mean one anyway
+                                out.push('%');
+                                out.push(bytes[index + 1] as char);
+                                out.push(bytes[index + 2] as char);
+                            }
+                        }
+                        index += 3;
+                    }
+                    _ => {
+                        out.push('%');
+                        index += 1;
+                    }
+                }
+            }
+            byte if byte.is_ascii_graphic() || byte == b' ' => {
+                out.push(byte as char);
+                index += 1;
+            }
+            _ => {
+                index += 1;
+            }
+        }
+    }
+    out.split_whitespace().map(str::to_owned).collect()
+}
+
 /// Serve one request as a CGI transaction with the scenario application
 /// (issue #209). The CGI environment is fixed except for the two values the
 /// wire request legitimately varies: QUERY_STRING is the body's first line and
@@ -207,6 +261,18 @@ fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
 /// the vulnerable and the patched interpreters observe byte-identical
 /// transactions. CGI responses carry headers; everything after the first blank
 /// line is the body, truncated to the MAX_BODY wire bound.
+/// Quote one token for the busybox sh -c inner command line: single quotes
+/// escape everything but the quote itself.
+fn sh_quote(token: &str) -> String {
+    if token
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-_./:=@%+".contains(&b))
+    {
+        return token.to_owned();
+    }
+    format!("'{}'", token.replace('\'', "'\\''"))
+}
+
 fn run_cgi(interpreter: &str, script: &str, profile: &str, request: &[u8]) -> io::Result<String> {
     let split = request
         .iter()
@@ -232,11 +298,18 @@ fn run_cgi(interpreter: &str, script: &str, profile: &str, request: &[u8]) -> io
         // unallocated non-root uid. The private uid is numeric because the
         // pinned busybox image ships no /etc/passwd.
         "B" => {
-            let inner = format!(
+            let mut payload = format!(
                 "mount --bind / / && mount -o remount,ro,bind / && \
-                 mount -t tmpfs tmpfs /scratch && \
-                 exec busybox setuidgid 10001 {interpreter} {script}",
+                 mount -t tmpfs tmpfs /scratch && exec busybox setuidgid 10001"
             );
+            payload.push(' ');
+            payload.push_str(interpreter);
+            for token in cgi_query_tokens(query) {
+                payload.push_str(&sh_quote(&token));
+            }
+            payload.push(' ');
+            payload.push_str(&sh_quote(script));
+            let inner = payload;
             let mut command = Command::new("busybox");
             command
                 .arg("unshare")
@@ -258,12 +331,6 @@ fn run_cgi(interpreter: &str, script: &str, profile: &str, request: &[u8]) -> io
         }
         other => return Err(io::Error::other(format!("unknown profile: {other}"))),
     };
-    if profile != "B" {
-        // The profile-B wrapper's inner command line already carries the
-        // script argument (the trailing chain below would otherwise land as
-        // $0 of the inner `sh -c`).
-        command.arg(script);
-    }
     // The fixture builds php-cgi with force-cgi-redirect at its source
     // default (enabled): invoked directly it exits 255 with "Security
     // Alert! The PHP CGI cannot be accessed directly". Affected
@@ -271,6 +338,24 @@ fn run_cgi(interpreter: &str, script: &str, profile: &str, request: &[u8]) -> io
     // profile (issue #209's silent-255 diagnostic), so the boundary
     // stays the deployment shape, not the transaction.
     command.arg("-d").arg("cgi.force_redirect=0");
+    // RFC 3875 dispatch: the decoded query rides argv exactly as the
+    // historical affected servers passed it, for every profile. The tokens
+    // precede the script so php_getopt consumes the -d pairs (the
+    // CVE-2012-1823 path); the script terminates the scan.
+    for token in cgi_query_tokens(query) {
+        if profile == "B" {
+            // the wrapper's inner command already carries the script and
+            // the trailing chain would be $0, so tokens ride inner only
+        } else {
+            command.arg(&token);
+        }
+    }
+    if profile != "B" {
+        // The profile-B wrapper's inner command line carries the script
+        // itself; the trailing chain below would land as $0 of the inner
+        // `sh -c`, so the script arg is added only for the direct paths.
+        command.arg(script);
+    }
     command
         .env_clear()
         .env("PATH", "/bin")
