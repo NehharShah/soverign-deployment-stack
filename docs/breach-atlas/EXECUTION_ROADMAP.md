@@ -9,7 +9,7 @@ evidences them (`AGENTS.md` rule 3, `docs/evidence/083.md` precedent).
 
 | Gate | Meaning | Current status |
 |---|---|---|
-| Gate 1 | ONE genuine historical CVE reproducible end-to-end inside Sovereign on actual Linux/KVM hardware, with host-observed post-compromise effects | NOT PASSED — no general-purpose adapter exists; the "KVM hardware" is the repo's disposable GitHub-hosted runner path (workflow_dispatch, KVM job) that `demo_live.py` already green-runs for the fixture stack (run 47492644500) |
+| Gate 1 | ONE genuine historical CVE reproducible end-to-end inside Sovereign on actual Linux/KVM hardware, with host-observed post-compromise effects | **PASSED (2026-12-09)** — P1 CVE-2012-1823: issue_209 all four tests green on the hosted KVM path (run 48254639253, commit 7562e9a): 5.4.1 vulnerable with host-side sentinel write+read-back (`"vulnerable": true, "control": true, "tests": [2, 2]`), byte-identical transaction inert on the 5.4.3 control (5.4.2's first fix leaves the '='-bearing argv path open — CVE-2012-2311, so 5.4.3 is the pinned control). Scope unchanged: private-lab reproduction, no containment or production-admission claim |
 | Gate 2 | exploit + reference app working in every profile claimed comparable (A, B, C) | NOT PASSED — profile B is DECLARED wiring only (`docs/evidence/083.md`) |
 | M2+ gates | 3 → 10 → 25 → 50 → 100 verified scenarios | blocked on Gate 1; never expanded ahead of evidence |
 

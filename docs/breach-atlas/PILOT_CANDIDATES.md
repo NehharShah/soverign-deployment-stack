@@ -112,3 +112,27 @@ Recorded by `scripts/kvm/build_php_cgi.py`: build host is Darwin/arm64; the bina
 ### Ledger row for P1 (php-cgi-5.4.1, X-PLATFORM)
 
 Recorded by `scripts/kvm/build_php_cgi.py`: build host is Darwin/arm64; the binary build runs on the disposable hosted-KVM runner path
+
+### Ledger row for P1 (php-cgi-5.4.1, OBTAINED — then Executed)
+
+Recorded by `scripts/kvm/build_php_cgi.py` on the hosted runner (issue #209,
+Gate-1 dispatch run 48254639253, commit 7562e9a): source sha256
+`c76914ab105c30eb9722159d7cf1703d2b15b0409c2e0441f157141d186a2965`
+(https, digest-verified), binary sha256
+`7f21c8a79e18e70da0b91b8c5d92344687b8306aa9ce53c331d13d9fe0a62a64`
+with the ldd+PT_INTERP inventory (ld-linux-x86-64.so.2, libc.so.6, libm.so.6)
+digest-pinned into the guest scenario manifest. Stage 3 executed in-guest:
+`"vulnerable": true` — CVE-2012-1823 reproduction with host-side sentinel
+write and read-back through the issue-017 bounded ingress (issue_209,
+4/4 tests green). Private-lab only; no runtime authority claim.
+
+### Ledger row for P1 (php-cgi-5.4.3 control, OBTAINED — then Executed)
+
+Same run: source sha256
+`965a63b4a9c40aa568ed46ab2004e36f9a5cb65380fc7019d4fa65f74c69a238`, binary
+sha256 `c6a1843508ae4d7133bda2311c012e01ba0cba565421a132802c05613555a8cb`.
+`"control": true` — the byte-identical exploit transaction did not
+reproduce (5.4.3 keys the argv-getopt skip on the '='-free RAW query). The
+pinned 5.4.2 intermediate control remains recorded with the CVE-2012-2311
+note: its fix checks the decoded query and leaves the '='-bearing
+decoded-argv path exploitable.
