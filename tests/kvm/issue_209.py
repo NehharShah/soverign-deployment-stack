@@ -45,7 +45,7 @@ READ_STDIN = b'<?php echo file_get_contents("/scratch/rce-sentinel");'
 POSITIVE_QUERY = b"seed="
 POSITIVE_STDIN = b"irrelevant"  # scenario.php ignores stdin; it only echoes
 GOOD = b"app-ok"
-CGI_ON = b"cgi-on /bin/php-cgi"
+CGI_ON = b"cgi-on /lib/ld-linux-x86-64.so.2 /bin/php-cgi"
 
 
 def write_stdin(nonce_bytes):

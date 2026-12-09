@@ -18,6 +18,7 @@ lane runs on the disposable hosted-KVM runner path.
 
 import json
 import platform
+import struct
 import shutil
 import subprocess
 import tarfile
@@ -67,6 +68,27 @@ def require_x86_64_elf(binary):
         raise RuntimeError('php-cgi is not a little-endian 64-bit ELF')
     if int.from_bytes(binary[18:20], 'little') != 0x3E:
         raise RuntimeError('php-cgi is not x86-64')
+
+
+def elf_interpreter(binary_path):
+    """The PT_INTERP path of a dynamically linked ELF, parsed from the program
+    headers (ldd does not list the loader itself). None for a static binary."""
+    data = Path(binary_path).read_bytes()
+    if data[:4] != b'\x7fELF':
+        return None
+    e_phoff = struct.unpack_from('<Q', data, 0x20)[0]
+    e_phentsize, e_phnum = struct.unpack_from('<HH', data, 0x36)
+    for index in range(e_phnum):
+        offset = e_phoff + index * e_phentsize
+        try:
+            if struct.unpack_from('<I', data, offset)[0] != 3:  # PT_INTERP
+                continue
+            start = struct.unpack_from('<Q', data, offset + 8)[0]
+            size = struct.unpack_from('<Q', data, offset + 32)[0]
+            return data[start:start + size].split(b'\0', 1)[0].decode()
+        except (struct.error, UnicodeDecodeError):
+            return None
+    return None
 
 
 def library_inventory(binary_path):
@@ -158,6 +180,19 @@ def main(key=DEFAULT_PIN):
         binary_path = DEST / ARG
         binary_path.chmod(0o755)
         libraries = library_inventory(binary_path)
+        # The ELF interpreter is not in the ldd listing but execve requires it;
+        # without it the guest cannot start the binary at all.
+        interp = elf_interpreter(binary_path)
+        if interp is not None:
+            if not Path(interp).is_file():
+                return record(ledger_outcome(
+                    f"ELF interpreter {interp} is missing on the build host",
+                    'X-BUILD'))
+            libraries[Path(interp).name] = {
+                'sha256': digest(Path(interp).read_bytes()),
+                'path': interp,
+            }
+            libraries = dict(sorted(libraries.items()))
         return record('OBTAINED',
                       staged=str(binary_path),
                       source_sha256=digest(source_bytes),
