@@ -265,6 +265,11 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         .env("LD_LIBRARY_PATH", "/lib")
         .env("PATH", "/bin")
         .env("GATEWAY_INTERFACE", "CGI/1.1")
+        // The CGI SAPI refuses to run unless a web-server redirect variable is
+        // present (cgi_main.c: "Security Alert! The PHP CGI cannot be accessed
+        // directly."): every real deployment behind Apache sets this, and the
+        // CVE presents exactly there, so the fixed environment carries it.
+        .env("REDIRECT_STATUS", "200")
         .env("REQUEST_METHOD", "POST")
         .env("SCRIPT_NAME", script)
         .env("CONTENT_LENGTH", stdin_bytes.len().to_string())
