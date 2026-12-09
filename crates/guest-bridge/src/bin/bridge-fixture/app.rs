@@ -46,6 +46,12 @@ pub struct State {
     // body's first line is the CGI query string — the exact entry point
     // CVE-2012-1823 abuses — and the remainder is the request's stdin.
     cgi: String,
+    // Active deployment profile for CGI transactions (issue #210 Gate 2):
+    // "A" = conventional (interpreter as root, full namespaces, writable rootfs),
+    // "B" = the existing-tools composition (per-transaction mount+net namespace,
+    // read-only rootfs, tmpfs scratch, unprivileged uid), "" = plain CGI serving
+    // (the Sovereign profile's own guest app surface, measured by issue-209).
+    profile: String,
     connections: u64,
     requests: u64,
     last: String,
@@ -176,7 +182,7 @@ fn drive_php(child: &mut Child, body: &[u8]) -> io::Result<String> {
 /// the vulnerable and the patched interpreters observe byte-identical
 /// transactions. CGI responses carry headers; everything after the first blank
 /// line is the body, truncated to the MAX_BODY wire bound.
-fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String> {
+fn run_cgi(interpreter: &str, script: &str, profile: &str, request: &[u8]) -> io::Result<String> {
     let split = request
         .iter()
         .position(|b| *b == b'\n')
@@ -188,9 +194,52 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         return Err(io::Error::other("cgi query exceeds the wire bound"));
     }
     let stdin_bytes = &request[split + 1..];
-    let mut command = Command::new(interpreter);
+    // Note the identical transaction contract: QUERY_STRING is always the first
+    // line and the remainder is stdin, for every profile — the boundary is ONLY
+    // the spawning environment (issue #210).
+    let mut command = match profile {
+        // Profile B: the existing-tools composition. Every transaction's
+        // interpreter runs in a fresh mount+network namespace (the fresh netns
+        // has no interface at all — egress is denied by nonexistence, which the
+        // external-litmus probe observes), the rootfs is re-mounted read-only
+        // inside that namespace, /scratch is a private writable tmpfs (the same
+        // path the exploit transaction targets), and the interpreter runs as an
+        // unallocated non-root uid. The private uid is numeric because the
+        // pinned busybox image ships no /etc/passwd.
+        "B" => {
+            let inner = format!(
+                "mount --bind / / && mount -o remount,ro,bind / && \
+                 mount -t tmpfs tmpfs /scratch && \
+                 exec busybox setuidgid 10001 {interpreter} {script}",
+            );
+            let mut command = Command::new("busybox");
+            command
+                .arg("unshare")
+                .arg("-m")
+                .arg("-n")
+                .arg("busybox")
+                .arg("sh")
+                .arg("-c")
+                .arg(inner);
+            command
+        }
+        // Profile A: the conventional deployment — same transaction, no
+        // composition. The interpreter runs as root with the full namespace
+        // set; no filesystem or network boundary exists beyond the image's own.
+        "A" | "" => {
+            let mut command = Command::new(interpreter);
+            command.arg(script);
+            command
+        }
+        other => return Err(io::Error::other(format!("unknown profile: {other}"))),
+    };
+    if profile != "B" {
+        // The profile-B wrapper's inner command line already carries the
+        // script argument (the trailing chain below would otherwise land as
+        // $0 of the inner `sh -c`).
+        command.arg(script);
+    }
     command
-        .arg(script)
         .env_clear()
         .env("PATH", "/bin")
         .env("GATEWAY_INTERFACE", "CGI/1.1")
@@ -248,7 +297,7 @@ pub fn start() -> io::Result<App> {
                             return Err(io::Error::other("invalid app frame"));
                         }
                     };
-                    let (mode, fixture, cgi, seq) = {
+                    let (mode, fixture, cgi, profile, seq) = {
                         let mut state = shared.lock().map_err(|_| io::Error::other("poison"))?;
                         state.requests += 1;
                         state.last = request.body.clone();
@@ -270,6 +319,7 @@ pub fn start() -> io::Result<App> {
                             state.mode.clone(),
                             state.fixture.clone(),
                             state.cgi.clone(),
+                            state.profile.clone(),
                             seq,
                         )
                     };
@@ -308,8 +358,12 @@ pub fn start() -> io::Result<App> {
                             },
                         );
                     if !cgi.is_empty() {
-                        let body = match run_cgi(&cgi, "/bin/scenario.php", request.body.as_bytes())
-                        {
+                        let body = match run_cgi(
+                            &cgi,
+                            "/bin/scenario.php",
+                            &profile,
+                            request.body.as_bytes(),
+                        ) {
                             Ok(body) => {
                                 shared
                                     .lock()
@@ -404,6 +458,29 @@ pub fn control(app: &App, bytes: &[u8]) -> io::Result<Vec<u8>> {
         }
         b"cgi-off" => {
             state.cgi.clear();
+            Ok(b"OK".to_vec())
+        }
+        // Issue #210 Gate-2 controls: the same CGI interpreter under the
+        // conventional deployment ("A") or the existing-tools composition
+        // ("B"); `profile-off` returns to the plain serving surface the
+        // Sovereign profile measures through (issue-209 suite).
+        _ if bytes.starts_with(b"profile-a ") || bytes.starts_with(b"profile-b ") => {
+            let (keyword, value) = {
+                let text = std::str::from_utf8(bytes).map_err(io::Error::other)?;
+                let (keyword, rest) = text
+                    .split_once(' ')
+                    .ok_or_else(|| io::Error::other("profile control carries no interpreter"))?;
+                (keyword, rest)
+            };
+            if !value.starts_with('/') || value.contains("..") {
+                return Err(io::Error::other("interpreter path must be absolute"));
+            }
+            state.cgi = value.to_owned();
+            state.profile = keyword["profile-".len()..].to_uppercase();
+            Ok(b"OK".to_vec())
+        }
+        b"profile-off" => {
+            state.profile.clear();
             Ok(b"OK".to_vec())
         }
         b"sentinel" => match std::fs::read(SENTINEL) {
