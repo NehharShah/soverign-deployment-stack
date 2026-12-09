@@ -209,13 +209,39 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         .env("QUERY_STRING", query)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     let mut child = command.spawn()?;
+    // Captured stderr feeds the failure diagnostics below; the reader thread
+    // keeps a chatty child from stalling on a full pipe.
+    let stderr = child.stderr.take().ok_or_else(|| io::Error::other("missing php stderr"))?;
+    let stderr_reader = thread::spawn(move || {
+        let mut captured = Vec::new();
+        let mut owned = stderr;
+        let _ = owned.take(4096).read_to_end(&mut captured);
+        captured
+    });
     let result = drive_php(&mut child, stdin_bytes);
-    if result.is_err() {
-        let _ = terminate(&mut child);
-    }
-    let output = result?;
+    let output = match result {
+        Ok(output) => {
+            let _ = stderr_reader.join();
+            output
+        }
+        Err(error) => {
+            let _ = terminate(&mut child);
+            let captured = stderr_reader.join().unwrap_or_default();
+            let status = child
+                .wait()
+                .map(|exit| exit.to_string())
+                .unwrap_or_else(|_| "unknown".into());
+            let mut message = format!("cgi exit {status}: {error}");
+            let stderr_text = String::from_utf8_lossy(&captured).trim().to_string();
+            if !stderr_text.is_empty() {
+                message.push_str("; stderr: ");
+                message.push_str(&stderr_text);
+            }
+            return Err(io::Error::other(message));
+        }
+    };
     let body = match output.find("\r\n\r\n") {
         Some(index) => output[index + 4..].to_string(),
         None => match output.find("\n\n") {
