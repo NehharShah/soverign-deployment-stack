@@ -1,0 +1,22 @@
+version: 2
+updates:
+  # Core workspace — root Cargo.lock (and Cargo.toml pins).
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  # Pinned helper lockfile — KVM guest fixture (tests/kvm/vsock-guest).
+  - package-ecosystem: "cargo"
+    directory: "/tests/kvm/vsock-guest"
+    schedule:
+      interval: "weekly"
+  # Pinned helper lockfile — Cedar/OPA research evaluator (tests/research/cedar-eval).
+  - package-ecosystem: "cargo"
+    directory: "/tests/research/cedar-eval"
+    schedule:
+      interval: "weekly"
+  # GitHub Actions — keep pinned SHAs and their version comments current.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
