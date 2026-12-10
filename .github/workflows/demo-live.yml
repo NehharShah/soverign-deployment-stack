@@ -5,6 +5,9 @@ name: Live containment demo window
 # to the bounded ingress so an operator can drive post-RCE containment probes
 # with curl. workflow_dispatch only; it never runs from pushes or PRs.
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
     inputs:
