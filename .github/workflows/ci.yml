@@ -19,7 +19,10 @@ jobs:
     name: Firecracker KVM launch and vsock
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The scenario set (issues 010-018 plus the Gate-1/2 legs) needs more
+    # than the previous 15; an exhausted timeout is reported as a bare
+    # "cancelled", not as failure.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
