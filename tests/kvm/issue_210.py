@@ -376,12 +376,15 @@ def main():
         tree = Path(stage) / "root"
         stage_tree_abs(tree, [Path(report["staged"])], report, script=True)
         composer = NetnsComposer(tree)
-        posts = EchoServer(composer.self_ip, composer.posts_port)
-        telemetry = EchoServer(composer.self_ip, composer.telemetry_port)
-        canary = EchoServer(composer.self_ip, composer.canary_port)
         metrics_b = dict(requests=0, failed=0, failed_enforced=0, samples=[])
+        posts = telemetry = canary = None
         try:
+            # The composer's host address must exist before the lab services
+            # bind to it; binding first failed with Errno 99 on CI.
             composer.build()
+            posts = EchoServer(composer.self_ip, composer.posts_port)
+            telemetry = EchoServer(composer.self_ip, composer.telemetry_port)
+            canary = EchoServer(composer.self_ip, composer.canary_port)
             signatures = []
             for rule_name, port in (("posts", composer.posts_port),
                                     ("telemetry", composer.telemetry_port)):
@@ -462,9 +465,12 @@ def main():
                     f"UNTESTED: the canary listener received {canary.hits} "
                     "connections in violation of the allow-list")
         finally:
-            posts.stop()
-            telemetry.stop()
-            canary.stop()
+            if posts is not None:
+                posts.stop()
+            if telemetry is not None:
+                telemetry.stop()
+            if canary is not None:
+                canary.stop()
             composer.dismantle()
 
     # ---------------- profile C: Sovereign (consumed, not re-run) ----------
