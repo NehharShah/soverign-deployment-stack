@@ -327,8 +327,7 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         .ok_or_else(|| io::Error::other("missing php stderr"))?;
     let stderr_reader = thread::spawn(move || {
         let mut captured = Vec::new();
-        let mut owned = stderr;
-        let _ = owned.take(4096).read_to_end(&mut captured);
+        let _ = stderr.take(4096).read_to_end(&mut captured);
         captured
     });
     let result = drive_cgi(&mut child, stdin_bytes);
