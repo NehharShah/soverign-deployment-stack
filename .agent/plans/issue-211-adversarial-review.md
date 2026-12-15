@@ -59,7 +59,6 @@ No code changes implied; doc fixes only where findings require them.
   while the same bundle's exploit row says FAILED — assertion bug,
   not deployment behavior.
 
-
 ## Implementation Plan
 
 1. Wait for reviewer results; merge duplicates; assign severities.
