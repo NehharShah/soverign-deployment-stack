@@ -48,7 +48,7 @@ pub struct State {
     // CVE-2012-1823 abuses — and the remainder is the request's stdin.
     cgi: String,
     // Guest-local TCP bridge target port (issue #212): when set, each request body
-    // is dialled as raw bytes to 127.0.0.1:<port> inside the guest and the service's
+    // is dialled as raw bytes to 127.0.0.1:<the armed port> inside the guest and the service's
     // reply bytes (bounded) ride the reply frame back. The host is fixed to the
     // guest's own loopback: the bridge never dials anything outside the guest.
     tcp_port: String,
@@ -373,7 +373,7 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
 }
 
 /// One guest-local TCP transaction (issue #212): the request body is dialled
-/// verbatim to 127.0.0.1:<port> and the service's reply bytes ride back. The
+/// verbatim to 127.0.0.1:<the armed port> and the service's reply bytes ride back. The
 /// connection closes when the reply is collected or the read deadline fires —
 /// stream servers (redis) keep the connection open, so a partial read is ended
 /// by the deadline rather than treated as a failure. Bounded like the other
