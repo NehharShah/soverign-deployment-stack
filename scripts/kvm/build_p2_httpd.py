@@ -176,13 +176,20 @@ def main(argv_key=None):
 
     with tempfile.TemporaryDirectory(prefix=BUILD_PREFIX + '-') as session:
         session_dir = Path(session)
+        failure_note = ''
         try:
             httpd_src = extract_pinned(session_dir, key + '.tar.gz', pins)
             for name, pin in DEP_PINS.items():
                 extract_pinned(session_dir, name + '.tar.gz', pins_map[pin])
             binary = build_from_source(session_dir, httpd_src)
         except RuntimeError as failure:
-            return record(ledger_outcome(key, str(failure)[:500], 'X-BUILD'))
+            failure_note = str(failure)[:500]
+            return record(ledger_outcome(key, failure_note, 'X-BUILD'),
+                          reason=failure_note)
+        except subprocess.SubprocessError as failure:
+            failure_note = f"subprocess {failure}"[:500]
+            return record(ledger_outcome(key, failure_note, 'X-BUILD'),
+                          reason=failure_note)
         staged = DEST / PIN_KEYS[key]
         staged.write_bytes(binary.read_bytes())
         staged.chmod(0o755)
