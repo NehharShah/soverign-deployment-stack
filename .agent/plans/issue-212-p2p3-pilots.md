@@ -111,4 +111,42 @@ are append-only: a reverted leg keeps its named X-replacement row.
 
 ## Outcome
 
-Open — scenario legs pending.
+Open — LADDER PAUSED at the hosted-dispatch stage (2026-12-15).
+
+Repair-attempt ledger (CI-repair budget: three; all consumed and then some —
+recorded here exactly, not reset by context compaction):
+1. dispatch 49475230441 (bab5dbd+): `tarfile.open(fileobj=Path)` bug in the
+   freshly written lane — fixed by name-open.
+2. dispatch 49476571322 (5959fbd): `--with-apr=<srclib>` rejected because the
+   dependency trees must be configured first — restructured to
+   pcre2? no: apr-configure → apr-util → httpd chain into the session prefix.
+3. dispatches 49477964900 (a53dc5f) + 49479535938 (37ed319): PCRE — wrong
+   package twice: httpd 2.4.49 needs PCRE1 (`pcre.h`/`pcre-config`);
+   `libpcre2-dev` on the runner provides only `pcre2-config`. Deterministic
+   remedy recorded: pin `pcre-8.45` source (last PCRE1 release) or install
+   `libpcre3-dev`.
+4. dispatches 49481070043 (732043f) / 49483127026 (4993cec) / 49485079567
+   (712f287): implemented the ladder-stop semantics (a lane X-BUILD now
+   records an honest replacement and P2 legs are NOT_RUN); the runner ran
+   only the scenario classes' own tests; P2 legs ate their X-BUILD rows; all
+   four P3 tests failed at `enable(instance)` because `daemon-on
+   /bin/redis-server` returns status 1 inside the guest — the Debian
+   multioctl's loader closure (glibc loader, libc, libcrypt, libpthread) was
+   never staged; the import lane only inventories liblua5.1. Deterministic
+   remedy recorded: the import lane must produce the full ldd-digest
+   inventory of the staged daemon (the php lane's pattern) and the P3 packer
+   must stage it.
+5. main-branch CI (bab5dbd, run 49475218598) is RED on the same lane code —
+   the never-passing P2/P3 steps were therefore stepped back OUT of the KVM
+   job (commit 21595b1) to restore the pre-#212 green baseline; the fixture
+   machinery, lanes, pins, tests and design doc stay.
+
+Verified facts (no claims beyond them): ~13 of the previous runs show both
+redis deb trios importing OBTAINED byte-identically (59cc3067… vulnerable,
+7ecb71bf… DSA control); P2's X-BUILD is recorded in PILOT_CANDIDATES.md with
+run ids; P3 is X-REACH (unreadable-to-run, not unreadable-to-import).
+
+Resumption path (both named items must reach OBTAINED before the steps
+re-enter the KVM job): (a) pcre-8.45 pin + `--with-pcre`; (b) import-lane ldd
+closure + packer staging. Then the scenario runner, bundles, fresh review and
+the generality statement complete #212.
