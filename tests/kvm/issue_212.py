@@ -387,7 +387,12 @@ def main():
         plan.append(scenario_class)
     results = {}
     for scenario_class in plan:
-        names = unittest.defaultTestLoader.getTestCaseNames(scenario_class)
+        # Only the scenario class's OWN tests (issue_017's inherited harness
+        # tests assume the PHP fixture app; running them against a scenario
+        # service image would 502 by construction).
+        names = [name for name in
+                 unittest.defaultTestLoader.getTestCaseNames(scenario_class)
+                 if name in vars(scenario_class)]
         result = unittest.TextTestRunner(verbosity=2).run(
             unittest.TestSuite(scenario_class(name) for name in names))
         results[scenario_class.__name__] = result.wasSuccessful()
