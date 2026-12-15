@@ -29,6 +29,8 @@ mod manifest {
         scripts: Vec<ManifestEntry>,
         #[serde(default)]
         payloads: Vec<ManifestEntry>,
+        #[serde(default)]
+        interpreter_destination: Option<String>,
     }
 
     pub fn load(path: &Path) -> io::Result<RuntimeApp> {
@@ -71,6 +73,9 @@ mod manifest {
                     pin: pin.to_string(),
                 },
             )?;
+        }
+        if let Some(destination) = &manifest.interpreter_destination {
+            runtime = runtime.with_interpreter_path(destination)?;
         }
         Ok(runtime)
     }

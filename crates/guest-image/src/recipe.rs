@@ -47,6 +47,7 @@ pub struct RuntimeLib {
 #[derive(Debug, Clone)]
 pub struct RuntimeApp {
     interpreter: Vec<u8>,
+    interpreter_path: String,
     libraries: BTreeMap<String, RuntimeLib>,
     scripts: BTreeMap<String, Vec<u8>>,
     payloads: Vec<(String, (Vec<u8>, u32))>,
@@ -183,6 +184,7 @@ impl RuntimeApp {
         }
         Ok(Self {
             interpreter,
+            interpreter_path: "bin/php-cgi".to_owned(),
             libraries,
             scripts,
             payloads: Vec::new(),
@@ -228,6 +230,29 @@ struct AppFixture {
     safe: Vec<u8>,
 }
 
+impl RuntimeApp {
+    /// Override the staged interpreter destination (issue #212): the php-cgi
+    /// default fits the P1 lane; a service lane names its own binary (for
+    /// example `bin/httpd`). Same single-component validation as the payload
+    /// paths, with a collision check against every staged scenario file.
+    pub fn with_interpreter_path(mut self, destination: &str) -> io::Result<Self> {
+        validate_scenario_path(destination, "bin")?;
+        if destination == "bin/php-cgi" {
+            return Ok(self);
+        }
+        if self.libraries.contains_key(destination)
+            || self.scripts.contains_key(destination)
+            || self.payloads.iter().any(|(name, _)| name == destination)
+        {
+            return Err(invalid(
+                "interpreter destination collides with a staged file",
+            ));
+        }
+        self.interpreter_path = destination.to_owned();
+        Ok(self)
+    }
+}
+
 impl Inputs {
     /// BusyBox must match its committed upstream pin; init is a separately built
     /// fixture whose source/compiler/output hashes are recorded by preparation.
@@ -268,7 +293,7 @@ impl Inputs {
         let mut files = BTreeMap::new();
         if let Some(runtime) = &self.runtime {
             files.insert(
-                "bin/php-cgi".into(),
+                runtime.interpreter_path.clone(),
                 (runtime.interpreter.clone(), 0o755u32),
             );
             for (destination, library) in &runtime.libraries {
@@ -1136,6 +1161,7 @@ mod tests {
             .unwrap();
         // Install a conflicting runtime directly: only the combination is invalid.
         inputs.runtime = Some(RuntimeApp {
+            interpreter_path: "bin/php-cgi".to_owned(),
             payloads: Vec::new(),
             interpreter: b"\x7fELFcgi-sapi".to_vec(),
             libraries: BTreeMap::new(),
