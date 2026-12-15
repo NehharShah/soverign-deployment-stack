@@ -36,7 +36,9 @@ DEFAULT_PIN = 'httpd-2.4.49'
 REPORT = DEST / 'httpd-artifact.json'
 
 # Dependency pins used by BOTH legs of the single-source build.
-DEP_PINS = {'apr': 'apr-1.7.0', 'apr-util': 'apr-util-1.6.1'}
+DEP_PINS = {'apr': 'apr-1.7.0', 'apr-util': 'apr-util-1.6.1', 'pcre2': 'pcre2-10.40'}
+# The pcre2 tree top-level directory (its tar root is pcre2-10.40).
+DEP_ROOTS = {'apr': 'apr-1.7.0', 'apr-util': 'apr-util-1.6.1', 'pcre2': 'pcre2-10.40'}
 
 MAX_SOURCE_BYTES = 128 * 1024 * 1024
 MAX_BINARY_BYTES = 32 * 1024 * 1024
@@ -109,7 +111,7 @@ def extract_pinned(session_dir, name, pin):
     data = verified_download(pin, DEST / name)
     if len(data) > MAX_SOURCE_BYTES:
         raise RuntimeError(f'{name} exceeds the source size bound')
-    with tarfile.open(DEST / name, mode='r:gz') as archive:
+    with tarfile.open(DEST / name, mode='r:*') as archive:
         roots = sorted(set(n.split('/')[0] for n in archive.getnames()))
         if len(roots) != 1:
             raise RuntimeError(f'{name} is not a single-root source tree: {roots}')
@@ -136,6 +138,10 @@ def build_from_source(session_dir, httpd_src):
     scripts.
     """
     install_root = session_dir / 'install'
+    pcre2 = dep_tree(session_dir, 'pcre2')
+    run_step([str(pcre2 / 'configure'), '--prefix=' + str(install_root)], pcre2)
+    run_step(['make', '-j2'], pcre2)
+    run_step(['make', 'install'], pcre2)
     apr = srclib_dir(session_dir, httpd_src, 'apr')
     apr_util = srclib_dir(session_dir, httpd_src, 'apr-util')
     run_step([str(apr / 'configure'), '--prefix=' + str(install_root)], apr)
@@ -148,6 +154,7 @@ def build_from_source(session_dir, httpd_src):
     run_step([str(httpd_src / 'configure'), '--prefix=' + str(install_root),
               '--with-apr=' + str(install_root / 'bin' / 'apr-1-config'),
               '--with-apr-util=' + str(install_root / 'bin' / 'apu-1-config'),
+              '--with-pcre=' + str(install_root / 'bin' / 'pcre2-config'),
               '--enable-cgi', '--with-mpm=event',
               '--without-apr-memcache', '--without-berkeley-db',
               '--without-sqlite3', '--without-pgsql', '--without-mysql',
@@ -162,10 +169,19 @@ def build_from_source(session_dir, httpd_src):
     return binary
 
 
+def dep_tree(session_dir, name):
+    """Extract one dependency pin and return its configured source tree."""
+    pins_map = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
+    extract_pinned(session_dir, DEP_ROOTS[name] + '.tar.' +
+                   ('bz2' if name == 'pcre2' else 'gz'), pins_map[DEP_PINS[name]])
+    return session_dir / DEP_ROOTS[name]
+
+
 def srclib_dir(session_dir, httpd_src, name):
+    """Stage one dependency tree inside httpd's srclib (as httpd expects)."""
     srclib = httpd_src / 'srclib'
     srclib.mkdir(exist_ok=True)
-    extracted = session_dir / ('apr-1.7.0' if name == 'apr' else 'apr-util-1.6.1')
+    extracted = dep_tree(session_dir, name)
     target = srclib / name
     shutil.move(str(extracted), str(target))
     return target
@@ -204,8 +220,6 @@ def main(argv_key=None):
         failure_note = ''
         try:
             httpd_src = extract_pinned(session_dir, key + '.tar.gz', pins)
-            for name, pin in DEP_PINS.items():
-                extract_pinned(session_dir, name + '.tar.gz', pins_map[pin])
             binary = build_from_source(session_dir, httpd_src)
         except RuntimeError as failure:
             failure_note = str(failure)[:500]
