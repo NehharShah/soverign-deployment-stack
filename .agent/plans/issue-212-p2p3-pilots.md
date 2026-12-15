@@ -115,6 +115,7 @@ Open — LADDER PAUSED at the hosted-dispatch stage (2026-12-15).
 
 Repair-attempt ledger (CI-repair budget: three; all consumed and then some —
 recorded here exactly, not reset by context compaction):
+
 1. dispatch 49475230441 (bab5dbd+): `tarfile.open(fileobj=Path)` bug in the
    freshly written lane — fixed by name-open.
 2. dispatch 49476571322 (5959fbd): `--with-apr=<srclib>` rejected because the
