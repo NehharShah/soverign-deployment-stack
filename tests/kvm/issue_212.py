@@ -137,7 +137,7 @@ def transaction_images_p2(key):
 
 def transaction_images_p3(key):
     """Import the Debian deb trio for `key` and pack the redis image."""
-    import_p3_redis.main(key)
+    import_p3_redis.main('vulnerable' if '5.0.7' in key else 'fixed')
     report = read_report(import_p3_redis.REPORT)
     if report["outcome"] != "OBTAINED":
         print(json.dumps(dict(scenario="P3", artifact=key,
