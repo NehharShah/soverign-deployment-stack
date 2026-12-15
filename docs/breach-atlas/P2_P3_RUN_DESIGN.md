@@ -29,9 +29,13 @@ recomputation applies to every derived decision, `Evidence` never upgrades).
 
 ### P2 — two separate oracles, never merged (PILOT_CANDIDATES row)
 
-- Positive control (both legs): plain CGI transaction `/cgi-bin/echo` returns
-  its body — proves the httpd actually serves CGI in that guest before any
-  exploit row is scored (the M1-F3 binding condition).
+- Positive control (both legs): the aliased `/cgi-bin/sh` (a staged busybox
+  copy; the multicall dispatches on argv[0]) executes a benign `echo` that
+  must reach the ingress reply — httpd is alive and mod_cgi serving before
+  any exploit row is scored (the M1-F3 binding condition). The config the
+  lane pins uses numeric `User`/`Group` ids (the guest image has no
+  /etc/passwd), no LoadModule lines (the lane links modules statically) and
+  writable scratch paths only.
 - Disclosure oracle: `GET /icons/../../../../etc/passwd` with `--path-as-is`
   semantics (raw URI) returns file content (HTTP 200 + `/bin/sh`-free body).
 - RCE oracle: `GET /cgi-bin/.%2e/.%2e/.%2e/.%2e/bin/sh` with command payload;
@@ -44,13 +48,15 @@ recomputation applies to every derived decision, `Evidence` never upgrades).
 
 ### P3 — authorization-theoretical (the negative-evidence family)
 
-- Positive control (both legs, the legitimate operator path): `EVAL 'return
-  6*7' 0` returns 42 over redis-cli — eval authority works on vulnerable and
+- Positive control (both legs, the legitimate operator path): an inline
+  `EVAL 'return 6*7' 0` returns 42 — eval authority works on vulnerable and
   fixed binaries alike; this records that the service's authorized capability
-  is intact on both legs.
-- Exploit: Lua `package.loadlib('<pinned /usr/lib/x86_64-linux-gnu/
-  liblua5.1.so.0 path>','luaopen_io')` then `io.popen('id')`, whose output is
-  read host-side through the runner sink. The negative TEST: the exploit
+  is intact on both legs (no redis-cli exists in the guest; the transaction
+  rides the fixture TCP bridge as inline redis protocol).
+- Exploit: inline `EVAL` with `package.loadlib('<staged /lib/liblua5.1.so.0>',
+  'luaopen_io')` (the escape step: a function object must come back), then a
+  chained eval calling it and `io.popen('id')`, and finally an eval writing
+  `uid=...` to the RCE sentinel — all within the 128-byte ingress bound. The negative TEST: the exploit
   executes through the service's OWN eval authority — so the bundle must
   record what the Sovereign boundary answers about the compromised service's
   reach (the boundary's behavior is the finding; the eval use itself is

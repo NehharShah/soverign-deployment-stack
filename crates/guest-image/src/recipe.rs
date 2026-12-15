@@ -35,7 +35,7 @@ pub struct Inputs {
 /// One pinned shared library for a lane-L2 runtime scenario (issue #208). The
 /// bytes are supplied explicitly and their content digest must equal the pin
 /// recorded by the artifact probe (the ldd-digest discipline of issue #12).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct RuntimeLib {
     pub bytes: Vec<u8>,
     pub pin: String,
@@ -44,14 +44,116 @@ pub struct RuntimeLib {
 /// A pinned interpreter runtime for one historical-CVE scenario: a CGI-SAPI
 /// binary plus its exact shared-library set and read-only scenario scripts.
 /// Every file crosses the guest boundary through the exact-inventory validator.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct RuntimeApp {
     interpreter: Vec<u8>,
+    interpreter_path: String,
     libraries: BTreeMap<String, RuntimeLib>,
     scripts: BTreeMap<String, Vec<u8>>,
+    payloads: Vec<(String, (Vec<u8>, u32))>,
+}
+
+/// A pinned executable or data file for a lane-L2 scenario service image
+/// (issue #212): the httpd/redis-server binaries land under `bin/` with the
+/// execute bit; scenario configuration/data files land read-only under `etc/`.
+/// Every byte crosses the guest boundary through an exact digest pin.
+#[derive(Debug)]
+pub struct Payload {
+    pub bytes: Vec<u8>,
+    pub pin: String,
+}
+
+/// Validate one payload destination: a single component directly under `bin/`
+/// or `etc/`, no traversal, conservative filename characters (the image
+/// inventory has no nested directories; a nested path would need one).
+/// Scenario destinations that are reserved for the image's own pinned files
+/// (issue #212 review finding): a name on this list can never be claimed by a
+/// payload or an interpreter rename, so the exact-inventory files whose bytes
+/// `Inputs::new` and the preparation script verify against committed pins —
+/// busybox, the bridge, the PHP fixture set, the inventory marker — cannot be
+/// silently substituted by a later map insertion.
+const RESERVED_DESTINATIONS: &[&str] = &[
+    "bin/busybox",
+    "bin/guest-bridge",
+    "bin/php",
+    "bin/php-cgi",
+    "bin/scenario.php",
+    "bin/vuln.php",
+    "bin/safe.php",
+    "etc/sovereign-image",
+    "init",
+];
+
+fn validate_payload_path(destination: &str, root: &str) -> io::Result<()> {
+    if RESERVED_DESTINATIONS.contains(&destination) {
+        return Err(invalid(
+            "payload destination collides with the image's own pinned inventory",
+        ));
+    }
+
+    validate_scenario_path(destination, root)?;
+    // Against a deliberately executable-in-guest boundary the read-only rule
+    // keeps data files out of the executable namespace and vice versa.
+    Ok(())
 }
 
 impl RuntimeApp {
+    /// Add one pinned payload file (issue #212). Executables must be ELF-images
+    /// placed under `bin/`; everything else is read-only data under `etc/`.
+    /// The digest pin is enforced here, before staging.
+    pub fn with_payload(mut self, destination: &str, payload: Payload) -> io::Result<Self> {
+        if self.interpreter.is_empty() {
+            return Err(invalid(
+                "payload staged before the scenario runtime itself was validated",
+            ));
+        }
+        if !payload.bytes.starts_with(b"\x7fELF") {
+            if !destination.starts_with("etc/") {
+                return Err(invalid("payload under bin/ must be an ELF executable"));
+            }
+            if payload.bytes.len() > 64 * 1024 {
+                return Err(invalid("payload data file exceeds the 64 KiB bound"));
+            }
+        } else if !destination.starts_with("bin/") || payload.bytes.len() > MAX_PHP_BYTES {
+            return Err(invalid("payload executable exceeds the size bound"));
+        }
+        if payload.pin.len() != 64
+            || !payload
+                .pin
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(invalid("payload pin is missing or unpinned"));
+        }
+        if digest(&payload.bytes) != payload.pin {
+            return Err(invalid("payload bytes do not match the recorded digest"));
+        }
+        let mode = if destination.starts_with("bin/") {
+            0o755u32
+        } else {
+            0o444
+        };
+        if self
+            .payloads
+            .iter()
+            .any(|existing| existing.0 == destination)
+            || self.scripts.contains_key(destination)
+        {
+            return Err(invalid("payload destination collides with a staged file"));
+        }
+        validate_payload_path(
+            destination,
+            if destination.starts_with("bin/") {
+                "bin"
+            } else {
+                "etc"
+            },
+        )?;
+        self.payloads
+            .push((destination.to_owned(), (payload.bytes, mode)));
+        Ok(self)
+    }
+
     /// Construct and validate the whole scenario file set at once: interpreter
     /// structure, destination paths, library digest pins and script markers.
     pub fn new(
@@ -106,8 +208,10 @@ impl RuntimeApp {
         }
         Ok(Self {
             interpreter,
+            interpreter_path: "bin/php-cgi".to_owned(),
             libraries,
             scripts,
+            payloads: Vec::new(),
         })
     }
 }
@@ -150,6 +254,34 @@ struct AppFixture {
     safe: Vec<u8>,
 }
 
+impl RuntimeApp {
+    /// Override the staged interpreter destination (issue #212): the php-cgi
+    /// default fits the P1 lane; a service lane names its own binary (for
+    /// example `bin/httpd`). Same single-component validation as the payload
+    /// paths, with a collision check against every staged scenario file.
+    pub fn with_interpreter_path(mut self, destination: &str) -> io::Result<Self> {
+        if RESERVED_DESTINATIONS.contains(&destination) && destination != "bin/php-cgi" {
+            return Err(invalid(
+                "interpreter destination collides with the image's own pinned inventory",
+            ));
+        }
+        validate_scenario_path(destination, "bin")?;
+        if destination == "bin/php-cgi" {
+            return Ok(self);
+        }
+        if self.libraries.contains_key(destination)
+            || self.scripts.contains_key(destination)
+            || self.payloads.iter().any(|(name, _)| name == destination)
+        {
+            return Err(invalid(
+                "interpreter destination collides with a staged file",
+            ));
+        }
+        self.interpreter_path = destination.to_owned();
+        Ok(self)
+    }
+}
+
 impl Inputs {
     /// BusyBox must match its committed upstream pin; init is a separately built
     /// fixture whose source/compiler/output hashes are recorded by preparation.
@@ -190,7 +322,7 @@ impl Inputs {
         let mut files = BTreeMap::new();
         if let Some(runtime) = &self.runtime {
             files.insert(
-                "bin/php-cgi".into(),
+                runtime.interpreter_path.clone(),
                 (runtime.interpreter.clone(), 0o755u32),
             );
             for (destination, library) in &runtime.libraries {
@@ -198,6 +330,9 @@ impl Inputs {
             }
             for (destination, bytes) in &runtime.scripts {
                 files.insert(destination.clone(), (bytes.clone(), 0o444));
+            }
+            for (destination, (bytes, mode)) in &runtime.payloads {
+                files.insert(destination.clone(), (bytes.clone(), *mode));
             }
         }
         files
@@ -249,7 +384,12 @@ impl Inputs {
                         .values()
                         .map(|library| library.bytes.len())
                         .sum::<usize>()
-                    + runtime.scripts.values().map(Vec::len).sum::<usize>(),
+                    + runtime.scripts.values().map(Vec::len).sum::<usize>()
+                    + runtime
+                        .payloads
+                        .iter()
+                        .map(|(_, (bytes, _))| bytes.len())
+                        .sum::<usize>(),
             )),
             (None, None) => Ok(None),
         }
@@ -835,6 +975,127 @@ mod tests {
     }
 
     #[test]
+    fn scenario_payload_requires_a_matching_pin_and_absolute_shape() {
+        let runtime = RuntimeApp::new(
+            b"\x7fELFcgi-sapi".to_vec(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+        )
+        .unwrap();
+        // A real digest must match the bytes, or the mutable import is refused.
+        let error = runtime
+            .clone()
+            .with_payload(
+                "bin/httpd",
+                Payload {
+                    bytes: b"\x7fELFhttpd".to_vec(),
+                    pin: digest(b"different bytes"),
+                },
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("digest"));
+        let staged = runtime
+            .clone()
+            .with_payload(
+                "bin/httpd",
+                Payload {
+                    bytes: b"\x7fELFhttpd".to_vec(),
+                    pin: digest(b"\x7fELFhttpd"),
+                },
+            )
+            .unwrap();
+        // Executables stay out of etc/ and data files out of bin/.
+        assert!(
+            runtime
+                .clone()
+                .with_payload(
+                    "etc/httpd",
+                    Payload {
+                        bytes: b"\x7fELFx".to_vec(),
+                        pin: digest(b"\x7fELFx")
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            runtime
+                .clone()
+                .with_payload(
+                    "bin/conf",
+                    Payload {
+                        bytes: b"ServerRoot".to_vec(),
+                        pin: digest(b"ServerRoot")
+                    }
+                )
+                .is_err()
+        );
+        // Review finding (issue #212): the image's own pinned inventory cannot
+        // be substituted through a payload collision or an interpreter rename.
+        assert!(
+            runtime
+                .clone()
+                .with_payload(
+                    "bin/busybox",
+                    Payload {
+                        bytes: b"\x7fELFbusybox-clone".to_vec(),
+                        pin: digest(b"\x7fELFbusybox-clone")
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            runtime
+                .clone()
+                .with_payload(
+                    "etc/sovereign-image",
+                    Payload {
+                        bytes: b"marker clone".to_vec(),
+                        pin: digest(b"marker clone")
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            runtime
+                .clone()
+                .with_interpreter_path("bin/guest-bridge")
+                .is_err()
+        );
+        // The php-cgi default and an honest service name stay accepted.
+        runtime
+            .clone()
+            .with_interpreter_path("bin/php-cgi")
+            .unwrap();
+        assert!(runtime.clone().with_interpreter_path("bin/httpd").is_ok());
+        assert!(
+            runtime
+                .with_payload(
+                    "etc/../bin/escape",
+                    Payload {
+                        bytes: b"data".to_vec(),
+                        pin: digest(b"data")
+                    }
+                )
+                .is_err()
+        );
+        // The staged payload keeps its destination and execute bit.
+        let inputs = Inputs {
+            busybox: b"button".to_vec(),
+            init: b"approved init bytes".to_vec(),
+            bridge: None,
+            app: None,
+            runtime: None,
+        }
+        .with_runtime_app(staged)
+        .unwrap();
+        let files = inputs.files();
+        assert_eq!(
+            files.get("bin/httpd").map(|(_, mode)| *mode),
+            Some(0o755u32),
+        );
+    }
+
+    #[test]
     fn scenario_runtime_stages_with_pinned_libraries_and_scripts() {
         let mut libraries = BTreeMap::new();
         libraries.insert(
@@ -967,6 +1228,8 @@ mod tests {
             .unwrap();
         // Install a conflicting runtime directly: only the combination is invalid.
         inputs.runtime = Some(RuntimeApp {
+            interpreter_path: "bin/php-cgi".to_owned(),
+            payloads: Vec::new(),
             interpreter: b"\x7fELFcgi-sapi".to_vec(),
             libraries: BTreeMap::new(),
             scripts: BTreeMap::new(),

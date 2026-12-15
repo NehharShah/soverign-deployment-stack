@@ -133,7 +133,13 @@ mod fixture {
             "/scratch",
             Some("tmpfs"),
             restricted,
-            Some("size=8388608,mode=0700"),
+            // mode=0777 (issue #212): the scenario service daemons run under a
+            // non-root User, and the P2 RCE oracle needs an unprivileged child
+            // to be able to write the host-visible sentinel here. The tmpfs
+            // keeps nosuid/nodev/noexec, and the whole guest is untrusted lab
+            // territory — the readability change makes the plaintext oracle
+            // reachable, not the boundary weaker.
+            Some("size=8388608,mode=0777"),
         )?;
         println!("SOVEREIGN_010_INVENTORY_BEGIN");
         for (kind, directory) in [("net", "/sys/class/net"), ("block", "/sys/class/block")] {
