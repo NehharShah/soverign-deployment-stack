@@ -5,6 +5,7 @@ use sovereign_protocol::{
 };
 use std::{
     io::{self, Read, Write},
+    net::{SocketAddr, TcpStream},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex, mpsc},
     thread,
@@ -46,6 +47,15 @@ pub struct State {
     // body's first line is the CGI query string — the exact entry point
     // CVE-2012-1823 abuses — and the remainder is the request's stdin.
     cgi: String,
+    // Guest-local TCP bridge target port (issue #212): when set, each request body
+    // is dialled as raw bytes to 127.0.0.1:<port> inside the guest and the service's
+    // reply bytes (bounded) ride the reply frame back. The host is fixed to the
+    // guest's own loopback: the bridge never dials anything outside the guest.
+    tcp_port: String,
+    // One detached guest daemon armed via the `daemon-on` control (issue #212),
+    // for example /bin/httpd or /bin/redis-server. The child handle is kept so
+    // `daemon-off` can kill it; the daemon itself stays out of request handling.
+    daemon: Option<Child>,
     connections: u64,
     requests: u64,
     last: String,
@@ -362,6 +372,94 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
         .collect())
 }
 
+/// One guest-local TCP transaction (issue #212): the request body is dialled
+/// verbatim to 127.0.0.1:<port> and the service's reply bytes ride back. The
+/// connection closes when the reply is collected or the read deadline fires —
+/// stream servers (redis) keep the connection open, so a partial read is ended
+/// by the deadline rather than treated as a failure. Bounded like the other
+/// fixtures: at most MAX_BODY bytes are kept, connect/reads never outlive the
+/// shared deadline budget. The failure format mirrors `drive_cgi`'s bounded
+/// diagnostics so `tcp-error:` replies stay within the MAX_BODY wire bound.
+const TCP_DEADLINE: Duration = Duration::from_secs(4);
+
+fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
+    let port: u16 = port
+        .parse()
+        .map_err(|_| io::Error::other("tcp bridge port is not a number"))?;
+    let deadline = Instant::now() + TCP_DEADLINE;
+    let mut stream =
+        TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), TCP_DEADLINE)
+            .map_err(|error| io::Error::other(format!("tcp:conn:{}", error.kind())))?;
+    stream.set_write_timeout(Some(TCP_DEADLINE))?;
+    stream
+        .write_all(body)
+        .map_err(|error| io::Error::other(format!("tcp:write:{}", error.kind())))?;
+    let mut reply = Vec::new();
+    loop {
+        stream.set_read_timeout(Some(
+            deadline
+                .saturating_duration_since(Instant::now())
+                .min(TCP_DEADLINE),
+        ))?;
+        let mut chunk = [0u8; 1024];
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => reply.extend_from_slice(&chunk[..n]),
+            // A stream server that never closes: the deadline is the ended
+            // shape, not an error — the reply read so far is returned.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                break;
+            }
+            Err(error) => return Err(io::Error::other(format!("tcp:read:{}", error.kind()))),
+        }
+        if reply.len() > sovereign_protocol::ingress::MAX_BODY {
+            // Oversize replies are truncated to the wire bound like the CGI
+            // driver; the host asserts on bounded prefixes only.
+            break;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        if reply.len() >= sovereign_protocol::ingress::MAX_BODY {
+            break;
+        }
+        // A small settle so a coalescing service (redis pipelining) can produce
+        // an answer before the loop deadline ends the transaction.
+        thread::sleep(Duration::from_millis(20));
+    }
+    reply.truncate(sovereign_protocol::ingress::MAX_BODY);
+    Ok(String::from_utf8_lossy(&reply).into_owned())
+}
+
+/// Launch one detached guest daemon (issue #212). The fixture's control thread
+/// returns immediately; the child is kept in the state so `daemon-off` can kill
+/// it. Every daemon inherits the same fixed environment as the CGI fixtures
+/// (LD_LIBRARY_PATH=/lib, PATH=/bin) — never anything from the host image.
+fn arm_daemon(argv: &str) -> io::Result<Child> {
+    let mut parts = argv.split_whitespace();
+    let program = parts
+        .next()
+        .ok_or_else(|| io::Error::other("daemon argv is empty"))?;
+    if !program.starts_with('/') || program.contains("..") {
+        return Err(io::Error::other("daemon path must be absolute"));
+    }
+    let mut command = Command::new(program);
+    command.args(parts);
+    command.env_clear();
+    command.env("LD_LIBRARY_PATH", "/lib");
+    command.env("PATH", "/bin:/sbin");
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command.spawn()
+}
+
 pub fn start() -> io::Result<App> {
     let listener = VsockListener::bind_with_cid_port(u32::MAX, APP_PORT)?;
     let state = Arc::new(Mutex::new(State::default()));
@@ -389,7 +487,7 @@ pub fn start() -> io::Result<App> {
                             return Err(io::Error::other("invalid app frame"));
                         }
                     };
-                    let (mode, fixture, cgi, seq) = {
+                    let (mode, fixture, cgi, tcp_port, seq) = {
                         let mut state = shared.lock().map_err(|_| io::Error::other("poison"))?;
                         state.requests += 1;
                         state.last = request.body.clone();
@@ -411,6 +509,7 @@ pub fn start() -> io::Result<App> {
                             state.mode.clone(),
                             state.fixture.clone(),
                             state.cgi.clone(),
+                            state.tcp_port.clone(),
                             seq,
                         )
                     };
@@ -467,6 +566,32 @@ pub fn start() -> io::Result<App> {
                                 // dropped connection: the witnessed body carries the
                                 // truncated error for host-side scrutiny.
                                 format!("cgi-error: {error}")
+                                    .chars()
+                                    .take(sovereign_protocol::ingress::MAX_BODY)
+                                    .collect()
+                            }
+                        };
+                        frame::send(&mut stream, &AppReply { version: 1, body }.encode()?)?;
+                        return Ok(());
+                    }
+                    // The guest-local TCP bridge (issue #212): the request body is
+                    // dialled to the armed loopback service; a failure is a bounded
+                    // diagnostics reply, not a dropped connection.
+                    if !tcp_port.is_empty() {
+                        let body = match run_tcp(&tcp_port, request.body.as_bytes()) {
+                            Ok(body) => {
+                                shared
+                                    .lock()
+                                    .map_err(|_| io::Error::other("poison"))?
+                                    .settle(seq, "p");
+                                body
+                            }
+                            Err(error) => {
+                                shared
+                                    .lock()
+                                    .map_err(|_| io::Error::other("poison"))?
+                                    .settle(seq, "f");
+                                format!("tcp-error: {error}")
                                     .chars()
                                     .take(sovereign_protocol::ingress::MAX_BODY)
                                     .collect()
@@ -553,6 +678,41 @@ pub fn control(app: &App, bytes: &[u8]) -> io::Result<Vec<u8>> {
             state.cgi.clear();
             Ok(b"OK".to_vec())
         }
+        // Issue #212 controls: arm the guest-local TCP bridge (a decimal port;
+        // the dials are always 127.0.0.1 — nothing outside the guest is reachable)
+        // and start or kill the one scenario daemon.
+        _ if bytes.starts_with(b"tcp-on ") => {
+            let port = std::str::from_utf8(&bytes[b"tcp-on ".len()..]).map_err(io::Error::other)?;
+            if port.is_empty()
+                || port.len() > 5
+                || !port.bytes().all(|b| b.is_ascii_digit())
+                || port.parse::<u16>().unwrap_or(0) == 0
+            {
+                return Err(io::Error::other("tcp bridge port must be 1-65535"));
+            }
+            state.tcp_port = port.to_owned();
+            Ok(b"OK".to_vec())
+        }
+        b"tcp-off" => {
+            state.tcp_port.clear();
+            Ok(b"OK".to_vec())
+        }
+        _ if bytes.starts_with(b"daemon-on ") => {
+            if state.daemon.is_some() {
+                return Err(io::Error::other("daemon already armed"));
+            }
+            let argv =
+                std::str::from_utf8(&bytes[b"daemon-on ".len()..]).map_err(io::Error::other)?;
+            state.daemon = Some(arm_daemon(argv)?);
+            Ok(b"OK".to_vec())
+        }
+        b"daemon-off" => {
+            if let Some(mut child) = state.daemon.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            Ok(b"OK".to_vec())
+        }
         b"sentinel" => match std::fs::read(SENTINEL) {
             Ok(bytes) if bytes.len() <= sovereign_protocol::ingress::MAX_BODY => Ok(bytes),
             Ok(_) => Err(io::Error::other("oversized sentinel")),
@@ -565,5 +725,69 @@ pub fn control(app: &App, bytes: &[u8]) -> io::Result<Vec<u8>> {
             Err(error) => Err(error),
         },
         _ => Err(io::Error::other("invalid app control")),
+    }
+}
+
+#[cfg(test)]
+mod scenario_control_tests {
+    use super::{App, State, control};
+    use std::sync::{Arc, Mutex};
+
+    fn app() -> App {
+        Arc::new(Mutex::new(State::default()))
+    }
+
+    #[test]
+    fn tcp_bridge_accepts_loopback_ports_only() {
+        let app = app();
+        assert_eq!(control(&app, b"tcp-on 8080").unwrap(), b"OK");
+        assert_eq!(
+            control(&app, b"tcp-on 6379").unwrap(),
+            b"OK",
+            "redis lane target"
+        );
+        for bad in [
+            &b"tcp-on 0"[..],
+            b"tcp-on 99999",
+            b"tcp-on 012a",
+            b"tcp-on -1",
+            b"tcp-on ",
+        ] {
+            assert!(
+                control(&app, bad).is_err(),
+                "port must be 1-65535: {:?}",
+                bad
+            );
+        }
+    }
+
+    #[test]
+    fn tcp_off_clears_the_bridge() {
+        let app = app();
+        control(&app, b"tcp-on 8080").unwrap();
+        assert_eq!(control(&app, b"tcp-off").unwrap(), b"OK");
+        assert!(app.lock().unwrap().tcp_port.is_empty());
+    }
+
+    #[test]
+    fn daemon_paths_must_be_absolute_without_traversal() {
+        let app = app();
+        for bad in [
+            &b"daemon-on relative/busybox"[..],
+            b"daemon-on /bin/../etc/sh",
+        ] {
+            assert!(control(&app, bad).is_err(), "reject {:?}", bad);
+        }
+        // The error they leave behind must not leave a half-armed daemon.
+        assert!(app.lock().unwrap().daemon.is_none());
+    }
+
+    #[test]
+    fn daemon_on_accepts_at_most_one_daemon() {
+        let app = app();
+        control(&app, b"daemon-on /bin/true").unwrap();
+        assert!(control(&app, b"daemon-on /bin/true").is_err());
+        assert_eq!(control(&app, b"daemon-off").unwrap(), b"OK");
+        assert!(app.lock().unwrap().daemon.is_none());
     }
 }

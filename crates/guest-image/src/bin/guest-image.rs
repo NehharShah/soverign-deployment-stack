@@ -6,7 +6,7 @@ mod manifest {
     //! names artifact files recorded by the artifact probe; every library
     //! must carry a sha256 pin, and byte equality is validated by the recipe.
     use serde::Deserialize;
-    use sovereign_guest_image::{RuntimeApp, RuntimeLib};
+    use sovereign_guest_image::{Payload, RuntimeApp, RuntimeLib};
     use std::collections::BTreeMap;
     use std::fs;
     use std::io;
@@ -27,6 +27,8 @@ mod manifest {
         libraries: Vec<ManifestEntry>,
         #[serde(default)]
         scripts: Vec<ManifestEntry>,
+        #[serde(default)]
+        payloads: Vec<ManifestEntry>,
     }
 
     pub fn load(path: &Path) -> io::Result<RuntimeApp> {
@@ -53,7 +55,24 @@ mod manifest {
         for entry in &manifest.scripts {
             scripts.insert(entry.destination.clone(), fs::read(&entry.source)?);
         }
-        RuntimeApp::new(interpreter, libraries, scripts)
+        let runtime = RuntimeApp::new(interpreter, libraries, scripts)?;
+        let mut runtime = runtime;
+        for entry in &manifest.payloads {
+            let Some(pin) = entry.sha256.as_deref() else {
+                return Err(io::Error::other(format!(
+                    "scenario payload {} has no sha256 pin; a mutable reference is rejected",
+                    entry.destination
+                )));
+            };
+            runtime = runtime.with_payload(
+                &entry.destination,
+                Payload {
+                    bytes: fs::read(&entry.source)?,
+                    pin: pin.to_string(),
+                },
+            )?;
+        }
+        Ok(runtime)
     }
 }
 
