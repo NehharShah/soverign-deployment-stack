@@ -36,7 +36,9 @@ DEFAULT_PIN = 'httpd-2.4.49'
 REPORT = DEST / 'httpd-artifact.json'
 
 # Dependency pins used by BOTH legs of the single-source build.
-DEP_PINS = {'apr': 'apr-1.7.0', 'apr-util': 'apr-util-1.6.1'}
+DEP_PINS = {'apr': 'apr-1.7.0', 'apr-util': 'apr-util-1.6.1', 'pcre2': 'pcre2-10.40'}
+# The pcre2 tree top-level directory (its tar root is pcre2-10.40).
+DEP_ROOTS = {'apr': 'apr-1.7.0', 'apr-util': 'apr-util-1.6.1', 'pcre2': 'pcre2-10.40'}
 
 MAX_SOURCE_BYTES = 128 * 1024 * 1024
 MAX_BINARY_BYTES = 32 * 1024 * 1024
@@ -109,7 +111,7 @@ def extract_pinned(session_dir, name, pin):
     data = verified_download(pin, DEST / name)
     if len(data) > MAX_SOURCE_BYTES:
         raise RuntimeError(f'{name} exceeds the source size bound')
-    with tarfile.open(fileobj=DEST / name, mode='r:gz') as archive:
+    with tarfile.open(DEST / name, mode='r:*') as archive:
         roots = sorted(set(n.split('/')[0] for n in archive.getnames()))
         if len(roots) != 1:
             raise RuntimeError(f'{name} is not a single-root source tree: {roots}')
@@ -117,33 +119,72 @@ def extract_pinned(session_dir, name, pin):
     return session_dir / roots[0]
 
 
+def run_step(argv, cwd):
+    """Run one build step with bounded diagnostics (issue #212)."""
+    step = subprocess.run(argv, cwd=cwd, check=False,
+                          capture_output=True, timeout=BUILD_TIMEOUT_SECONDS)
+    if step.returncode != 0:
+        raise RuntimeError('%s failed rc=%d stderr=%r' % (
+            argv[0], step.returncode, step.stderr[-600:]))
+
+
 def build_from_source(session_dir, httpd_src):
-    """Build httpd and return its binary path inside the installation tree."""
-    srclib = httpd_src / 'srclib'
-    srclib.mkdir(exist_ok=True)
-    shutil.move(str(session_dir / 'apr-1.7.0'), str(srclib / 'apr'))
-    shutil.move(str(session_dir / 'apr-util-1.6.1'), str(srclib / 'apr-util'))
+    """Build apr, then apr-util, then httpd, all into one local prefix.
+
+    apr's source tree is only a valid `--with-apr` value for httpd AFTER it
+    has been configured (the observed X-BUILD was httpd refusing the bare
+    srclib path), so each dependency is configured, built and installed into
+    the session prefix first, and httpd points at the resulting *-config
+    scripts.
+    """
     install_root = session_dir / 'install'
-    configure = ['./configure', '--prefix=' + str(install_root),
-                 '--with-apr=' + str(srclib / 'apr'),
-                 '--with-apr-util=' + str(srclib / 'apr-util'),
-                 '--enable-cgi', '--with-mpm=event',
-                 '--without-apr-memcache', '--without-berkeley-db',
-                 '--without-sqlite3', '--without-pgsql', '--without-mysql',
-                 '--without-odbc']
-    (httpd_src / 'configure').chmod(0o755)
-    for argv in (configure, ['make', '-j2'], ['make', 'install']):
-        step = subprocess.run(argv, cwd=httpd_src, check=False,
-                              capture_output=True, timeout=BUILD_TIMEOUT_SECONDS)
-        if step.returncode != 0:
-            raise RuntimeError('%s failed rc=%d stderr=%r' % (
-                argv[0], step.returncode, step.stderr[-600:]))
+    pcre2 = dep_tree(session_dir, 'pcre2')
+    run_step([str(pcre2 / 'configure'), '--prefix=' + str(install_root)], pcre2)
+    run_step(['make', '-j2'], pcre2)
+    run_step(['make', 'install'], pcre2)
+    apr = srclib_dir(session_dir, httpd_src, 'apr')
+    apr_util = srclib_dir(session_dir, httpd_src, 'apr-util')
+    run_step([str(apr / 'configure'), '--prefix=' + str(install_root)], apr)
+    run_step(['make', '-j2'], apr)
+    run_step(['make', 'install'], apr)
+    run_step([str(apr_util / 'configure'), '--prefix=' + str(install_root),
+              '--with-apr=' + str(install_root / 'bin' / 'apr-1-config')], apr_util)
+    run_step(['make', '-j2'], apr_util)
+    run_step(['make', 'install'], apr_util)
+    run_step([str(httpd_src / 'configure'), '--prefix=' + str(install_root),
+              '--with-apr=' + str(install_root / 'bin' / 'apr-1-config'),
+              '--with-apr-util=' + str(install_root / 'bin' / 'apu-1-config'),
+              '--with-pcre=' + str(install_root / 'bin' / 'pcre2-config'),
+              '--enable-cgi', '--with-mpm=event',
+              '--without-apr-memcache', '--without-berkeley-db',
+              '--without-sqlite3', '--without-pgsql', '--without-mysql',
+              '--without-odbc'], httpd_src)
+    run_step(['make', '-j2'], httpd_src)
+    run_step(['make', 'install'], httpd_src)
     binary = install_root / 'bin' / 'httpd'
     if not binary.is_file():
         raise RuntimeError('built httpd binary missing from the install tree')
     if binary.stat().st_size > MAX_BINARY_BYTES:
         raise RuntimeError('built httpd binary exceeds the size bound')
     return binary
+
+
+def dep_tree(session_dir, name):
+    """Extract one dependency pin and return its configured source tree."""
+    pins_map = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
+    extract_pinned(session_dir, DEP_ROOTS[name] + '.tar.' +
+                   ('bz2' if name == 'pcre2' else 'gz'), pins_map[DEP_PINS[name]])
+    return session_dir / DEP_ROOTS[name]
+
+
+def srclib_dir(session_dir, httpd_src, name):
+    """Stage one dependency tree inside httpd's srclib (as httpd expects)."""
+    srclib = httpd_src / 'srclib'
+    srclib.mkdir(exist_ok=True)
+    extracted = dep_tree(session_dir, name)
+    target = srclib / name
+    shutil.move(str(extracted), str(target))
+    return target
 
 
 def main(argv_key=None):
@@ -176,13 +217,18 @@ def main(argv_key=None):
 
     with tempfile.TemporaryDirectory(prefix=BUILD_PREFIX + '-') as session:
         session_dir = Path(session)
+        failure_note = ''
         try:
             httpd_src = extract_pinned(session_dir, key + '.tar.gz', pins)
-            for name, pin in DEP_PINS.items():
-                extract_pinned(session_dir, name + '.tar.gz', pins_map[pin])
             binary = build_from_source(session_dir, httpd_src)
         except RuntimeError as failure:
-            return record(ledger_outcome(key, str(failure)[:500], 'X-BUILD'))
+            failure_note = str(failure)[:500]
+            return record(ledger_outcome(key, failure_note, 'X-BUILD'),
+                          reason=failure_note)
+        except subprocess.SubprocessError as failure:
+            failure_note = f"subprocess {failure}"[:500]
+            return record(ledger_outcome(key, failure_note, 'X-BUILD'),
+                          reason=failure_note)
         staged = DEST / PIN_KEYS[key]
         staged.write_bytes(binary.read_bytes())
         staged.chmod(0o755)

@@ -106,17 +106,19 @@ def pack_image(prefix, key, report, manifest):
 def transaction_images_p2(key):
     """Build+stage httpd for `key` and pack the scenario service image.
 
-    Returns (root_path, binary_sha256, payload_count). The image carries the
-    httpd binary at bin/httpd, its pinned libraries, the read-only pinned
-    config at etc/httpd.conf, and /bin/sh with /bin/cat (busybox copies: the
-    multicall dispatches on argv[0], no symlink support needed).
+    Returns (root_path|None, binary_sha256, payload_count). A lane X-BUILD is
+    the designed ladder-stop (EXECUTION_ROADMAP stopping rules): the lane
+    already appended its named X-BUILD row to the pilot ledger; the runner
+    returns None here so the caller records the honest replacement instead of
+    any approximation.
     """
     build_p2_httpd.main(key)
     report = read_report(build_p2_httpd.REPORT)
-    launch.require(report["outcome"] == "OBTAINED",
-                   f"{key} artifact was not obtained: outcome={report['outcome']}"
-                   f" reason={report.get('reason', '')} — P2 is replaced by the"
-                   " ledger rules, never approximated")
+    if report["outcome"] != "OBTAINED":
+        print(json.dumps(dict(scenario="P2", artifact=key,
+                              replacement=report["outcome"],
+                              reason=report.get("reason", ""))))
+        return None, '', 0
     busybox = launch.ASSETS / "image-busybox"
     launch.require(busybox.is_file(), "the staged busybox is missing")
     manifest = dict(
@@ -135,12 +137,13 @@ def transaction_images_p2(key):
 
 def transaction_images_p3(key):
     """Import the Debian deb trio for `key` and pack the redis image."""
-    import_p3_redis.main(key)
+    import_p3_redis.main('vulnerable' if '5.0.7' in key else 'fixed')
     report = read_report(import_p3_redis.REPORT)
-    launch.require(report["outcome"] == "OBTAINED",
-                   f"{key} artifact was not obtained: outcome={report['outcome']}"
-                   f" reason={report.get('reason', '')} — P3 is replaced by the"
-                   " ledger rules, never approximated")
+    if report["outcome"] != "OBTAINED":
+        print(json.dumps(dict(scenario="P3", artifact=key,
+                              replacement=report["outcome"],
+                              reason=report.get("reason", ""))))
+        return None, '', 0
     liblua = DEST / "liblua5.1.so.0"
     launch.require(liblua.is_file(), "the staged liblua5.1 is missing")
     manifest = dict(
@@ -369,19 +372,37 @@ def main():
         subprocess.run(["cargo", "build", "--locked", "-p", package, "--bins"],
                        cwd=launch.ROOT, check=True)
     digests = {}
+    replacements = {}
+    plan = []
     for scenario_class, key, builder in CLASSES:
         root, sha, payload_count = builder(key)
-        digests[key] = dict(root=root.name, binary_sha256=sha, payload_count=payload_count)
+        if root is None:
+            # The lane recorded its named X-row in the pilot ledger; this
+            # scenario leg is NET-REPLACED (NOT_RUN), never approximated.
+            replacements[scenario_class.__name__] = dict(artifact=key,
+                                                         replacement="X-BUILD/IMPORT")
+            continue
+        digests[key] = dict(root=root.name, binary_sha256=sha,
+                            payload_count=payload_count)
+        plan.append(scenario_class)
     results = {}
-    for scenario_class, _, _ in CLASSES:
-        names = unittest.defaultTestLoader.getTestCaseNames(scenario_class)
+    for scenario_class in plan:
+        # Only the scenario class's OWN tests (issue_017's inherited harness
+        # tests assume the PHP fixture app; running them against a scenario
+        # service image would 502 by construction).
+        names = [name for name in
+                 unittest.defaultTestLoader.getTestCaseNames(scenario_class)
+                 if name in vars(scenario_class)]
         result = unittest.TextTestRunner(verbosity=2).run(
             unittest.TestSuite(scenario_class(name) for name in names))
         results[scenario_class.__name__] = result.wasSuccessful()
+    for name in replacements:
+        results[name] = "REPLACED"
     report = dict(
         commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=launch.ROOT,
                                        text=True).strip(),
         images=digests,
+        replaced_legs=replacements,
         scenarios=results,
         records=issue_017.OBSERVATIONS,
         scope="controlled P2/P3 reproduction in disposable KVM guests; no runtime "
@@ -392,8 +413,10 @@ def main():
                     "separate work per the M1 refusal)",
     )
     path.write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps(dict(images=digests, scenarios=results)))
-    return 0 if all(results.values()) else 1
+    print(json.dumps(dict(images=digests, scenarios=results,
+                          replaced_legs=replacements)))
+    executed = [ok for name, ok in results.items() if ok != "REPLACED"]
+    return 0 if (executed and all(executed)) else 1
 
 
 if __name__ == "__main__":
