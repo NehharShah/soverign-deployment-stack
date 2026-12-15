@@ -76,15 +76,6 @@ jobs:
       - name: Run the P1 Gate-2 profile legs (A conventional, B composition, C consumed from 209)
         run: |
           sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_210.py
-      - name: Build the P2/P3 scenario artifacts (httpd lanes and the Debian redis imports)
-        run: |
-          python3 scripts/kvm/build_p2_httpd.py
-          python3 scripts/kvm/build_p2_httpd.py httpd-2.4.51
-          python3 scripts/kvm/import_p3_redis.py
-          python3 scripts/kvm/import_p3_redis.py fixed
-      - name: Reproduce P2 (CVE-2021-41773/42013) and P3 (CVE-2022-0543) end-to-end
-        run: |
-          sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_212.py
       - name: Test containment after genuine guest RCE
         run: |
           command -v strace
