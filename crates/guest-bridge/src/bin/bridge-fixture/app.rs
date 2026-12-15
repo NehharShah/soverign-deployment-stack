@@ -386,38 +386,47 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
     let port: u16 = port
         .parse()
         .map_err(|_| io::Error::other("tcp bridge port is not a number"))?;
+    // One shared budget for connect + write + read (review finding): the whole
+    // transaction never outlives TCP_DEADLINE — per-call timeouts that stack
+    // would triple the app thread's envelope.
     let deadline = Instant::now() + TCP_DEADLINE;
     let mut stream =
         TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), TCP_DEADLINE)
             .map_err(|error| io::Error::other(format!("tcp:conn:{}", error.kind())))?;
-    stream.set_write_timeout(Some(TCP_DEADLINE))?;
+    stream.set_write_timeout(Some(deadline.saturating_duration_since(Instant::now())))?;
     stream
         .write_all(body)
         .map_err(|error| io::Error::other(format!("tcp:write:{}", error.kind())))?;
     let mut reply = Vec::new();
+    const IDLE_SLICE: Duration = Duration::from_millis(150);
     loop {
         stream.set_read_timeout(Some(
-            deadline
-                .saturating_duration_since(Instant::now())
-                .min(TCP_DEADLINE),
+            IDLE_SLICE.min(deadline.saturating_duration_since(Instant::now())),
         ))?;
         let mut chunk = [0u8; 1024];
         match stream.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => reply.extend_from_slice(&chunk[..n]),
-            // A stream server that never closes: the deadline is the ended
-            // shape, not an error — the reply read so far is returned.
+            // WouldBlock here means: during the idle slice, no NEW bytes
+            // arrived. With bytes already collected the reply is complete —
+            // without any, the service is still computing, so keep reading
+            // until the deadline. Either way this is an ended shape, never a
+            // failure, and a stream server that never closes cannot hold the
+            // app thread beyond one idle slice after its reply.
             Err(error)
                 if matches!(
                     error.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                 ) =>
             {
+                if reply.is_empty() && Instant::now() < deadline {
+                    continue;
+                }
                 break;
             }
             Err(error) => return Err(io::Error::other(format!("tcp:read:{}", error.kind()))),
         }
-        if reply.len() > sovereign_protocol::ingress::MAX_BODY {
+        if reply.len() >= sovereign_protocol::ingress::MAX_BODY {
             // Oversize replies are truncated to the wire bound like the CGI
             // driver; the host asserts on bounded prefixes only.
             break;
@@ -425,12 +434,6 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
         if Instant::now() >= deadline {
             break;
         }
-        if reply.len() >= sovereign_protocol::ingress::MAX_BODY {
-            break;
-        }
-        // A small settle so a coalescing service (redis pipelining) can produce
-        // an answer before the loop deadline ends the transaction.
-        thread::sleep(Duration::from_millis(20));
     }
     reply.truncate(sovereign_protocol::ingress::MAX_BODY);
     Ok(String::from_utf8_lossy(&reply).into_owned())

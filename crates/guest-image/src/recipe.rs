@@ -66,7 +66,31 @@ pub struct Payload {
 /// Validate one payload destination: a single component directly under `bin/`
 /// or `etc/`, no traversal, conservative filename characters (the image
 /// inventory has no nested directories; a nested path would need one).
+/// Scenario destinations that are reserved for the image's own pinned files
+/// (issue #212 review finding): a name on this list can never be claimed by a
+/// payload or an interpreter rename, so the exact-inventory files whose bytes
+/// `Inputs::new` and the preparation script verify against committed pins —
+/// busybox, the bridge, the PHP fixture set, the inventory marker — cannot be
+/// silently substituted by a later map insertion.
+const RESERVED_DESTINATIONS: &[&str] = &[
+    "bin/busybox",
+    "bin/guest-bridge",
+    "bin/php",
+    "bin/php-cgi",
+    "bin/scenario.php",
+    "bin/vuln.php",
+    "bin/safe.php",
+    "etc/sovereign-image",
+    "init",
+];
+
 fn validate_payload_path(destination: &str, root: &str) -> io::Result<()> {
+    if RESERVED_DESTINATIONS.contains(&destination) {
+        return Err(invalid(
+            "payload destination collides with the image's own pinned inventory",
+        ));
+    }
+
     validate_scenario_path(destination, root)?;
     // Against a deliberately executable-in-guest boundary the read-only rule
     // keeps data files out of the executable namespace and vice versa.
@@ -236,6 +260,11 @@ impl RuntimeApp {
     /// example `bin/httpd`). Same single-component validation as the payload
     /// paths, with a collision check against every staged scenario file.
     pub fn with_interpreter_path(mut self, destination: &str) -> io::Result<Self> {
+        if RESERVED_DESTINATIONS.contains(&destination) && destination != "bin/php-cgi" {
+            return Err(invalid(
+                "interpreter destination collides with the image's own pinned inventory",
+            ));
+        }
         validate_scenario_path(destination, "bin")?;
         if destination == "bin/php-cgi" {
             return Ok(self);
@@ -1000,6 +1029,44 @@ mod tests {
                 )
                 .is_err()
         );
+        // Review finding (issue #212): the image's own pinned inventory cannot
+        // be substituted through a payload collision or an interpreter rename.
+        assert!(
+            runtime
+                .clone()
+                .with_payload(
+                    "bin/busybox",
+                    Payload {
+                        bytes: b"\x7fELFbusybox-clone".to_vec(),
+                        pin: digest(b"\x7fELFbusybox-clone")
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            runtime
+                .clone()
+                .with_payload(
+                    "etc/sovereign-image",
+                    Payload {
+                        bytes: b"marker clone".to_vec(),
+                        pin: digest(b"marker clone")
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            runtime
+                .clone()
+                .with_interpreter_path("bin/guest-bridge")
+                .is_err()
+        );
+        // The php-cgi default and an honest service name stay accepted.
+        runtime
+            .clone()
+            .with_interpreter_path("bin/php-cgi")
+            .unwrap();
+        assert!(runtime.clone().with_interpreter_path("bin/httpd").is_ok());
         assert!(
             runtime
                 .with_payload(
