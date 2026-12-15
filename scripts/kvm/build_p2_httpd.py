@@ -45,34 +45,32 @@ BUILD_TIMEOUT_SECONDS = 40 * 60
 BUILD_PREFIX = 'httpd-artifacts'
 PIPE = '|'
 
-# The exact server configuration that makes 2.4.49 exploitable, pinned here
-# (PILOT_CANDIDATES.md: the vuln config is small and pinned in the bundle).
+# The exact server configuration that makes 2.4.49 exploitable, pinned
+# here (PILOT_CANDIDATES.md). Modules are statically linked by this lane, so
+# the config carries no LoadModule lines; User/Group use numeric ids because
+# the guest image has no /etc/passwd; DocumentRoot/PidFile live on the
+# writable scratch tmpfs.
 # Written next to the staged binary so the runner image packs the same digest.
 HTTPD_CONF = b"""\
-ServerRoot "/srv/apache"
+ServerRoot "/scratch/apache-root"
 Listen 127.0.0.1:8080
-LoadModule mpm_event_module modules/mod_mpm_event.so
-LoadModule authz_core_module modules/mod_authz_core.so
-LoadModule unixd_module modules/mod_unixd.so
-LoadModule dir_module modules/mod_dir.so
-LoadModule cgi_module modules/mod_cgi.so
-User www-data
-Group www-data
-PidFile /run/httpd.pid
+User "#65534"
+Group "#65534"
+PidFile /scratch/httpd.pid
 ErrorLog /dev/stderr
-CustomLog /dev/stdout common
-DocumentRoot "/srv/apache/htdocs"
+CustomLog /dev/null common
+DocumentRoot "/scratch"
 <Directory "/">
     AllowOverride None
     Require all denied
 </Directory>
-<Directory "/srv/apache/htdocs">
+<Directory "/scratch">
     Options Indexes FollowSymLinks
     AllowOverride None
     Require all granted
 </Directory>
-ScriptAlias /cgi-bin/ "/srv/apache/cgi-bin/"
-<Directory "/srv/apache/cgi-bin">
+ScriptAlias /cgi-bin/ "/scratch/cgi-bin/"
+<Directory "/scratch/cgi-bin">
     AllowOverride None
     Options None
     Require all granted
