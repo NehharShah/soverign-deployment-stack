@@ -109,7 +109,7 @@ def extract_pinned(session_dir, name, pin):
     data = verified_download(pin, DEST / name)
     if len(data) > MAX_SOURCE_BYTES:
         raise RuntimeError(f'{name} exceeds the source size bound')
-    with tarfile.open(fileobj=DEST / name, mode='r:gz') as archive:
+    with tarfile.open(DEST / name, mode='r:gz') as archive:
         roots = sorted(set(n.split('/')[0] for n in archive.getnames()))
         if len(roots) != 1:
             raise RuntimeError(f'{name} is not a single-root source tree: {roots}')
