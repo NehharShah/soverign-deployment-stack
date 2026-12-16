@@ -43,6 +43,9 @@ replacements that stop the ladder per `EXECUTION_ROADMAP.md`.
 - [ ] P2/P3 scenario runners (issue_212 lanes) with positive controls,
       disclosure/RCE oracles (P2, separate rows) and the eval-authority
       negative-evidence record (P3).
+- [x] Runtime closure and PCRE1 resumption fixes (2026-12-16): pcre-8.45
+      pin + `--with-pcre`; pinned buster glibc/libatomic/hiredis/jemalloc/
+      gcc closure; loader-prefixed daemon-on; imports verify OBTAINED.
 - [ ] Hosted-KVM dispatch run; bundles → `runs/` with sha256 rows; ledger
       execution rows; generality statement or honest X-replacements.
 
@@ -151,3 +154,35 @@ Resumption path (both named items must reach OBTAINED before the steps
 re-enter the KVM job): (a) pcre-8.45 pin + `--with-pcre`; (b) import-lane ldd
 closure + packer staging. Then the scenario runner, bundles, fresh review and
 the generality statement complete #212.
+
+## 2026-12-16 resumption step 1 (this commit)
+
+Both named resumption items are implemented; the P2 leg still needs the
+hosted Linux build to flip X-BUILD → OBTAINED (PCRE1 compiles only there, and
+apr 1.7.0 does not build on macOS clang):
+
+(a) P2: `pcre2-10.40` pin REPLACED by `pcre-8.45` (PCRE1 — httpd
+    2.4.49/2.4.51 predate PCRE2; the lane passes
+    `--with-pcre=$prefix/bin/pcre-config`). Offline regression tests
+    `test_p2_dependency_is_pcre1_not_pcre2` +
+    `test_p2_lane_passes_pcre_config_not_pcre2_config` pin the F1-shape rule.
+(b) P3: the daemons' FULL runtime closure is now pinned, imported and staged:
+    buster libc6 2.28-10 (loader ld-2.28.so → staged as
+    lib/ld-linux-x86-64.so.2; libc/libm/libpthread/libdl/libcrypt/librt — the
+    deb's soname entries are symlinks, the real -2.28.so files are extracted)
+    PLUS libatomic1, libhiredis0.14, libjemalloc2, libgcc1, libstdc++6,
+    lua-bitop, lua-cjson (redis-tools 5.0.7-2 Depends are the record). Both
+    legs import OBTAINED on macOS with a 16-digest closure
+    (59cc3067… vulnerable daemon, 7ecb71bf… DSA control — identical to the
+    earlier dispatches). The packer stages every closure entry; the runner
+    invokes BOTH daemons through the staged loader (`daemon-on
+    /lib/ld-linux-x86-64.so.2 /bin/httpd|redis-server …`), the issue-#209
+    cgi-on pattern.
+
+Experience notes: the Orca workspace directory
+auto-...-20261216T0500 vanished mid-session and then served INCONSISTENT
+views of the same paths (edits appearing on Read and reverting on shell
+reads); all #212 work moved to the stable worktree at
+~/Documents/issue212-work via `git worktree add --force`. Write-vanishing
+protocol (verify line counts/md5 after every edit) caught the vanishing AND
+a duplicated closure-extraction block that silently discarded the extras.

@@ -30,6 +30,42 @@ from prepare import DEST, ROOT, digest, verified_download
 PIN_KEYS = {'vulnerable': 'redis-server-5.0.7-2', 'fixed': 'redis-server-5.0.14-1+deb10u2'}
 TOOLS_KEYS = {'vulnerable': 'redis-tools-5.0.7-2', 'fixed': 'redis-tools-5.0.14-1+deb10u2'}
 LIBLUA_PIN = 'liblua5.1-0'
+# The buster glibc 2.28-10 deb carries the daemons' ENTIRE loader closure
+# (glibc 2.28 still packs libcrypt/libpthread/libdl/librt inside libc6);
+# without it the imported buster ELFs die status 1 in the minimal guest
+# (issue #212 resumption finding). Both P3 legs use the same libc digest.
+LIBC6_PIN = 'libc6-2.28-10'
+# The daemons' full runtime closure beyond glibc — redis-tools 5.0.7-2
+# Depends lines are the record: libatomic1, libhiredis0.14, libjemalloc2
+# (itself pulling libgcc1/libstdc++6), liblua5.1 plus Debian's lua-bitop /
+# lua-cjson. (member path in the deb, staged soname under lib/)
+EXTRA_PINS = (
+    ('libatomic1-8.3.0-6', 'usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0',
+     'libatomic.so.1'),
+    ('libgcc1-8.3.0-6', 'lib/x86_64-linux-gnu/libgcc_s.so.1', 'libgcc_s.so.1'),
+    ('libstdc++6-8.3.0-6', 'usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.25',
+     'libstdc++.so.6'),
+    ('libhiredis0.14-0.14.0-3', 'usr/lib/x86_64-linux-gnu/libhiredis.so.0.14',
+     'libhiredis.so.0.14'),
+    ('libjemalloc2-5.1.0-3', 'usr/lib/x86_64-linux-gnu/libjemalloc.so.2',
+     'libjemalloc.so.2'),
+    ('lua-bitop-1.0.2-5', 'usr/lib/x86_64-linux-gnu/liblua5.1-bitop.so.0.0.0',
+     'liblua5.1-bitop.so.0'),
+    ('lua-cjson-2.1.0+dfsg-2.1',
+     'usr/lib/x86_64-linux-gnu/liblua5.1-cjson.so.0.0.0', 'liblua5.1-cjson.so.0'),
+)
+# Members WITHIN the pinned libc6 deb (its soname entries are symlinks; stage
+# the real versioned -2.28.so files under the soname names the guest expects
+# relative to the staged lib/ directory).
+LIBC_MEMBERS = (
+    ('lib/x86_64-linux-gnu/ld-2.28.so', 'ld-linux-x86-64.so.2'),
+    ('lib/x86_64-linux-gnu/libc-2.28.so', 'libc.so.6'),
+    ('lib/x86_64-linux-gnu/libm-2.28.so', 'libm.so.6'),
+    ('lib/x86_64-linux-gnu/libpthread-2.28.so', 'libpthread.so.0'),
+    ('lib/x86_64-linux-gnu/libdl-2.28.so', 'libdl.so.2'),
+    ('lib/x86_64-linux-gnu/libcrypt-2.28.so', 'libcrypt.so.1'),
+    ('lib/x86_64-linux-gnu/librt-2.28.so', 'librt.so.1'),
+)
 REPORT = DEST / 'redis-artifact.json'
 
 MAX_DEB_BYTES = 8 * 1024 * 1024
@@ -104,18 +140,31 @@ def deb_binary(data, wanted):
 
 
 def import_deb_stack(key):
+    DEST.mkdir(parents=True, exist_ok=True)
     pins_map = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
-    pins = [pins_map[key_a] for key_a in (
-        PIN_KEYS[key], TOOLS_KEYS[key], LIBLUA_PIN)]
+    pins = [pins_map[key_a] for key_a in
+            ((PIN_KEYS[key], TOOLS_KEYS[key], LIBLUA_PIN, LIBC6_PIN)
+             + tuple(pin_key for pin_key, _, _ in EXTRA_PINS))]
     for pin in pins:
         if not pin['url'].startswith('https://'):
             raise SystemExit('url pin is not an https source: ' + pin['url'])
         if len(pin['sha256']) != 64 or set(pin['sha256']) - set('0123456789abcdef'):
             raise SystemExit('pin is not a sha256 digest: ' + pin['url'])
 
-    server_deb, tools_deb, liblua_deb = (
+    server_deb, tools_deb, liblua_deb, libc6_deb = (
         verified_download(pin, DEST / pin['url'].rsplit('/', 1)[-1])
-        for pin in pins)
+        for pin in pins[:4])
+    libc_closing = {}
+    for member_path, staged_name in LIBC_MEMBERS:
+        blob = deb_binary(libc6_deb, member_path)
+        require_x86_64_elf(blob)
+        libc_closing[staged_name] = blob
+    for pin_key, member_path, staged_name in EXTRA_PINS:
+        extra_deb = verified_download(pins_map[pin_key],
+                                      DEST / pins_map[pin_key]['url'].rsplit('/', 1)[-1])
+        blob = deb_binary(extra_deb, member_path)
+        require_x86_64_elf(blob)
+        libc_closing[staged_name] = blob
     server_blob = deb_binary(tools_deb, 'usr/bin/redis-check-rdb')
     require_x86_64_elf(server_blob)
     liblua_blob = deb_binary(liblua_deb, 'usr/lib/x86_64-linux-gnu/liblua5.1.so.0.0.0')
@@ -134,6 +183,11 @@ def import_deb_stack(key):
 
     inventory = {'redis-server': digest(server_blob),
                  'liblua5.1.so.0': digest(liblua_blob)}
+    for staged_name, blob in libc_closing.items():
+        library_staged = DEST / staged_name
+        library_staged.write_bytes(blob)
+        library_staged.chmod(0o755)
+        inventory[staged_name] = digest(blob)
     if platform.system() == 'Linux':
         # The loader-level ldd-digest; the structural string check above stays
         # authoritative for the packaging fault, ldd only records the closure.

@@ -95,11 +95,59 @@
     "url": "https://archive.debian.org/debian/pool/main/r/redis/redis-server_5.0.14-1+deb10u2_amd64.deb",
     "sha256": "f3ca8e21d179771309e04ba74bd4d7fe10006d48f0a381d41d0e961b7f7e5afc"
   },
-  "pcre2-10.40": {
-    "version": "10.40-source-x86_64",
-    "comment": "P2 httpd build dependency pin (issue #212): httpd 2.4.49/2.4.51 configure requires PCRE and the hosted runner provides no pcre-config (Ubuntu 24.04 ships pcre2-config only), so the lane builds this pinned PCRE2 into the session prefix and passes its pcre2-config to httpd. Digest computed on 2026-12-15.",
-    "url": "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.40/pcre2-10.40.tar.bz2",
-    "sha256": "14e4b83c4783933dc17e964318e6324f7cae1bc75d8f3c79bc6969f00c159d68"
+  "pcre-8.45": {
+    "version": "8.45-source-x86_64",
+    "comment": "P2 httpd build dependency pin (issue #212): httpd 2.4.49 and 2.4.51 predate PCRE2 support — their configure only accepts pcre-config from PCRE1, and a pcre2-config path is rejected. The lane builds this pinned PCRE1 into the session prefix and passes its pcre-config to httpd. Digest computed from sourceforge on 2026-12-16.",
+    "url": "https://downloads.sourceforge.net/project/pcre/pcre/8.45/pcre-8.45.tar.gz",
+    "sha256": "4e6ce03e0336e8b4a3d6c2b70b1c5e18590a5673a98186da90d4f33c23defc09"
+  },
+  "libc6-2.28-10": {
+    "version": "2.28-10-debian-buster-amd64",
+    "comment": "Scenario P3 import (issue #212): buster's glibc 2.28-10, pinned because the imported redis-server daemons (5.0.7-2 and the DSA fix control) and liblua5.1 are buster ELF images whose FULL loader closure (libc-2.28.so loader ld-2.28.so, libc, libm, libpthread, libdl, libcrypt — glibc 2.28 still packs libcrypt/libpthread/libdl inside libc6; the soname entries in the deb are symlinks so the lane stages the real -2.28.so files) must be staged into the minimal guest or daemon-on fails status 1. Period-correct snapshot matching the 5.0.7-2 import date; both P3 legs use the same libc digest. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/glibc/libc6_2.28-10_amd64.deb",
+    "sha256": "6f703e27185f594f8633159d00180ea1df12d84f152261b6e88af75667195a79"
+  },
+  "libatomic1-8.3.0-6": {
+    "version": "8.3.0-6-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libatomic1; the daemon links libatomic.so.1 which must be staged into the minimal guest or daemon-on fails status 1. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libatomic1_8.3.0-6_amd64.deb",
+    "sha256": "f3aed76145c49f0b6be3eb6840abc4245eebf24448b55c8ed0736fc1d45e5f8a"
+  },
+  "libgcc1-8.3.0-6": {
+    "version": "1:8.3.0-6-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): libjemalloc2 links libgcc_s.so.1 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libgcc1_8.3.0-6_amd64.deb",
+    "sha256": "b1bb7611f3372732889d502cb1d09fe572b5fbb5288a4a8b1ed0363fecc3555a"
+  },
+  "libstdc++6-8.3.0-6": {
+    "version": "8.3.0-6-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): libjemalloc2 links libstdc++.so.6 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libstdc++6_8.3.0-6_amd64.deb",
+    "sha256": "5cc70625329655ff9382580971d4616db8aa39af958b7c995ee84598f142a4ee"
+  },
+  "libhiredis0.14-0.14.0-3": {
+    "version": "0.14.0-3-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libhiredis0.14; the daemon links libhiredis.so.0.14 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/h/hiredis/libhiredis0.14_0.14.0-3_amd64.deb",
+    "sha256": "c78fdb6480b5b54e162306cec9373e1e2c3e234d3f04e9245e88a0a2142368d2"
+  },
+  "libjemalloc2-5.1.0-3": {
+    "version": "5.1.0-3-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libjemalloc2; the daemon links libjemalloc.so.2 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/j/jemalloc/libjemalloc2_5.1.0-3_amd64.deb",
+    "sha256": "ecd3a4bbe5056dafc7eca4967a2b20c91c1fe6cdbbd9bbaab06896aa3e35afcd"
+  },
+  "lua-bitop-1.0.2-5": {
+    "version": "1.0.2-5-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends lua-bitop; the daemon links liblua5.1-bitop.so.0 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua-bitop/lua-bitop_1.0.2-5_amd64.deb",
+    "sha256": "e7a286f04b4fced769b4da574e13a058dac1e6ad23660998643bf1af8a875b1a"
+  },
+  "lua-cjson-2.1.0+dfsg-2.1": {
+    "version": "2.1.0+dfsg-2.1-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends lua-cjson; the daemon links liblua5.1-cjson.so.0 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua-cjson/lua-cjson_2.1.0+dfsg-2.1_amd64.deb",
+    "sha256": "4bdf90fe39c1de756c22c3c52332bc6e694c53645c4059932e2e0917e9f07517"
   },
   "redis-tools-5.0.14-1+deb10u2": {
     "version": "5:5.0.14-1+deb10u2-debian-buster-amd64-binary",
