@@ -35,10 +35,13 @@ PIN_KEYS = {'httpd-2.4.49': 'httpd', 'httpd-2.4.51': 'httpd-2.4.51'}
 DEFAULT_PIN = 'httpd-2.4.49'
 REPORT = DEST / 'httpd-artifact.json'
 
-# Dependency pins used by BOTH legs of the single-source build.
-DEP_PINS = {'apr': 'apr-1.7.0', 'apr-util': 'apr-util-1.6.1', 'pcre2': 'pcre2-10.40'}
-# The pcre2 tree top-level directory (its tar root is pcre2-10.40).
-DEP_ROOTS = {'apr': 'apr-1.7.0', 'apr-util': 'apr-util-1.6.1', 'pcre2': 'pcre2-10.40'}
+# Dependency pins used by BOTH legs of the single-source build. httpd
+# 2.4.49/2.4.51 predate PCRE2: their configure only accepts pcre-config from
+# PCRE1, so the PCRE1 8.45 pin (never pcre2-*) is built into the prefix.
+DEP_PINS = {'apr': 'apr-1.7.0', 'apr-util': 'apr-util-1.6.1', 'pcre': 'pcre-8.45'}
+# The dependency tree top-level directories (each dep's tar root).
+DEP_ROOTS = {'apr': 'apr-1.7.0', 'apr-util': 'apr-util-1.6.1', 'pcre': 'pcre-8.45'}
+DEP_EXTENSIONS = {'apr': 'gz', 'apr-util': 'gz', 'pcre': 'gz'}
 
 MAX_SOURCE_BYTES = 128 * 1024 * 1024
 MAX_BINARY_BYTES = 32 * 1024 * 1024
@@ -138,10 +141,11 @@ def build_from_source(session_dir, httpd_src):
     scripts.
     """
     install_root = session_dir / 'install'
-    pcre2 = dep_tree(session_dir, 'pcre2')
-    run_step([str(pcre2 / 'configure'), '--prefix=' + str(install_root)], pcre2)
-    run_step(['make', '-j2'], pcre2)
-    run_step(['make', 'install'], pcre2)
+    pcre = dep_tree(session_dir, 'pcre')
+    run_step([str(pcre / 'configure'), '--prefix=' + str(install_root),
+              '--enable-utf', '--enable-unicode-properties'], pcre)
+    run_step(['make', '-j2'], pcre)
+    run_step(['make', 'install'], pcre)
     apr = srclib_dir(session_dir, httpd_src, 'apr')
     apr_util = srclib_dir(session_dir, httpd_src, 'apr-util')
     run_step([str(apr / 'configure'), '--prefix=' + str(install_root)], apr)
@@ -154,7 +158,7 @@ def build_from_source(session_dir, httpd_src):
     run_step([str(httpd_src / 'configure'), '--prefix=' + str(install_root),
               '--with-apr=' + str(install_root / 'bin' / 'apr-1-config'),
               '--with-apr-util=' + str(install_root / 'bin' / 'apu-1-config'),
-              '--with-pcre=' + str(install_root / 'bin' / 'pcre2-config'),
+              '--with-pcre=' + str(install_root / 'bin' / 'pcre-config'),
               '--enable-cgi', '--with-mpm=event',
               '--without-apr-memcache', '--without-berkeley-db',
               '--without-sqlite3', '--without-pgsql', '--without-mysql',
@@ -172,8 +176,8 @@ def build_from_source(session_dir, httpd_src):
 def dep_tree(session_dir, name):
     """Extract one dependency pin and return its configured source tree."""
     pins_map = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
-    extract_pinned(session_dir, DEP_ROOTS[name] + '.tar.' +
-                   ('bz2' if name == 'pcre2' else 'gz'), pins_map[DEP_PINS[name]])
+    extract_pinned(session_dir, DEP_ROOTS[name] + '.tar.' + DEP_EXTENSIONS[name],
+                   pins_map[DEP_PINS[name]])
     return session_dir / DEP_ROOTS[name]
 
 
@@ -253,6 +257,7 @@ def main(argv_key=None):
                       source_sha256=digest((DEST / (key + '.tar.gz')).read_bytes()),
                       apr_sha256=str(pins_map[DEP_PINS['apr']]['sha256']),
                       apr_util_sha256=str(pins_map[DEP_PINS['apr-util']]['sha256']),
+                      pcre_sha256=str(pins_map[DEP_PINS['pcre']]['sha256']),
                       binary_sha256=digest(staged.read_bytes()),
                       libraries={name: entry['sha256'] for name, entry in libraries.items()},
                       library_paths={name: entry['path'] for name, entry in libraries.items()},

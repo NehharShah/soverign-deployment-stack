@@ -46,7 +46,10 @@ from prepare import DEST
 # and /cgi-bin/ aliases... actually the config aliases /cgi-bin/ to /scratch/;
 # the .%2e traversal escapes it into the guest filesystem (PILOT_CANDIDATES
 # P2: the `--path-as-is` traversal payload, entities URL-decoded by httpd).
-P2_HTTPDAEMON_ON = b"daemon-on /bin/httpd -f /etc/httpd.conf"
+# Both daemons are buster/Ubuntu-glibc ELFs run through their STAGED loader
+# (the minimal musl guest has none): the php lane's cgi-on pattern (issue
+# #209), applied to daemon-on here.
+P2_HTTPDAEMON_ON = b"daemon-on /lib/ld-linux-x86-64.so.2 /bin/httpd -f /etc/httpd.conf"
 P2_TCP_ON = b"tcp-on 8080"
 P2_SH = b"/cgi-bin/.%2e/.%2e/.%2e/bin/sh"
 P2_CAT = b"/cgi-bin/.%2e/.%2e/.%2e/bin/cat?"
@@ -54,7 +57,8 @@ MARKER_LINE = b"sovereign minimal image experiment v1"
 
 # P3 — the pre-declared transactions (inline redis protocol; EVAL is the
 # service's own authorized eval authority — the negative-evidence family).
-P3_DAEMON_ON = b"daemon-on /bin/redis-server --port 6379 --dir /scratch"
+P3_DAEMON_ON = (b"daemon-on /lib/ld-linux-x86-64.so.2 /bin/redis-server "
+                b"--port 6379 --dir /scratch")
 P3_TCP_ON = b"tcp-on 6379"
 P3_EVAL_OK = b"EVAL 'return 6*7' 0\r\n"
 P3_LIBLUA = b"/lib/liblua5.1.so.0"
@@ -121,8 +125,17 @@ def transaction_images_p2(key):
         return None, '', 0
     busybox = launch.ASSETS / "image-busybox"
     launch.require(busybox.is_file(), "the staged busybox is missing")
+    launch.require(report.get("library_paths"),
+                   "the httpd lane recorded no ldd closure; the built Ubuntu-glibc "
+                   "ELFs cannot run in the minimal guest without it (issue #212 "
+                   "resumption finding)")
     manifest = dict(
         interpreter=report["staged"],
+        libraries=[{"destination": f"lib/{name}",
+                    "source": report["library_paths"][name],
+                    "sha256": digest_value}
+                   for name, digest_value
+                   in report.get("libraries", {}).items()],
         payloads=[
             {"destination": "etc/httpd.conf",
              "source": str(DEST / "httpd-scenario.conf")},
@@ -146,11 +159,24 @@ def transaction_images_p3(key):
         return None, '', 0
     liblua = DEST / "liblua5.1.so.0"
     launch.require(liblua.is_file(), "the staged liblua5.1 is missing")
+    # The buster ELFs need their whole runtime closure staged (issue #212
+    # resumption finding): glibc loader + libc/libm/libpthread/libdl/libcrypt/
+    # librt from the pinned buster libc6 deb, liblua5.1, and the daemon's
+    # libatomic/libgcc/libstdc++/libhiredis/libjemalloc/liblua-bitop/
+    # liblua-cjson links (redis-tools 5.0.7-2 Depends are the record).
+    libraries = []
+    for name, sha in report["binaries"].items():
+        if name == "redis-server":
+            continue
+        staged_lib = DEST / name
+        launch.require(staged_lib.is_file(),
+                       f"the staged glibc closure is incomplete: {name} is missing")
+        libraries.append({"destination": f"lib/{name}",
+                          "source": str(staged_lib),
+                          "sha256": sha})
     manifest = dict(
         interpreter=report["staged"],
-        libraries=[{"destination": "lib/liblua5.1.so.0",
-                    "source": str(liblua),
-                    "sha256": report["binaries"]["liblua5.1.so.0"]}],
+        libraries=libraries,
         payloads=[],
     )
     manifest["interpreter_destination"] = "bin/redis-server"
