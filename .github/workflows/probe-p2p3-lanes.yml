@@ -1,0 +1,38 @@
+name: Probe the issue-212 P2 build and P3 import lanes
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The 2026-12-15 X-BUILD root cause was httpd 2.4.49/2.4.51 refusing
+      # pcre2-config: this probe verifies the PCRE1 8.45 pin build flips both
+      # legs to OBTAINED on the hosted Linux runner before the scenario steps
+      # re-enter the KVM job (issue-212 ExecPlan ladder rule).
+      - name: Build both pinned httpd legs (2.4.49 and the 2.4.51 control)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq build-essential > /dev/null
+          python3 scripts/kvm/build_p2_httpd.py httpd-2.4.49
+          python3 scripts/kvm/build_p2_httpd.py httpd-2.4.51
+
+      # The 2026-12-15 X-REACH root cause was the unstaged loader closure.
+      - name: Import both redis legs with their full runtime closure
+        run: |
+          python3 scripts/kvm/import_p3_redis.py
+          python3 scripts/kvm/import_p3_redis.py fixed
+
+      - name: Retain the lane probes
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-p2p3-lanes-${{ github.sha }}
+          path: .local/kvm/*.json
+          if-no-files-found: warn
+          retention-days: 7
