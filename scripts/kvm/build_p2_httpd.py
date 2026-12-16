@@ -192,6 +192,7 @@ def srclib_dir(session_dir, httpd_src, name):
 
 
 def main(argv_key=None):
+    DEST.mkdir(parents=True, exist_ok=True)
     key = argv_key or DEFAULT_PIN
     if key not in PIN_KEYS:
         raise SystemExit(f'unknown artifact key: {key} ({PIPE.join(PIN_KEYS)})')
