@@ -46,6 +46,15 @@ replacements that stop the ladder per `EXECUTION_ROADMAP.md`.
 - [x] Runtime closure and PCRE1 resumption fixes (2026-12-16): pcre-8.45
       pin + `--with-pcre`; pinned buster glibc/libatomic/hiredis/jemalloc/
       gcc closure; loader-prefixed daemon-on; imports verify OBTAINED.
+- [x] Ladder step 1 verified by hosted dispatch (probe-p2p3-lanes run
+      49727272605 on the merged main 80f96e8): FOUR lane outcomes
+      OBTAINED — httpd-2.4.49 and httpd-2.4.51 built from pinned PCRE1
+      (flipping X-BUILD), and both Debian redis imports with the full
+      runtime closure (flipping the P3 reachability blocker). Two
+      plumbing defects found and fixed by the probe: the lanes must
+      create the .local/kvm staging directory before the first download
+      (P2), and the built httpd bytes must be passed to the ELF
+      validator (Path is not bytes). Merged as PRs 262-264.
 - [ ] Hosted-KVM dispatch run; bundles → `runs/` with sha256 rows; ledger
       execution rows; generality statement or honest X-replacements.
 
