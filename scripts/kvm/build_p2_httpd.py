@@ -238,7 +238,7 @@ def main(argv_key=None):
         staged.write_bytes(binary.read_bytes())
         staged.chmod(0o755)
         from build_php_cgi import elf_interpreter, library_inventory, require_x86_64_elf
-        require_x86_64_elf(staged)
+        require_x86_64_elf(staged.read_bytes())
         libraries = library_inventory(staged)
         interp = elf_interpreter(staged)
         if interp is not None:
