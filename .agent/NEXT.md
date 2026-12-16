@@ -16,17 +16,17 @@
   conditions in ADVERSARIAL_REVIEW.md. Gate 1 re-confirmed.
 - Active 2026-12-16: issue #212 resumption step 1 (branch
   issue-212-pcre-ldd) — both 2026-12-15 dispatch root causes fixed:
-  (a) P2 now pins PCRE1 pcre-8.45 and passes `--with-pcre=…
-    /pcre-config` (httpd 2.4.49/2.4.51 predate PCRE2; regression tests
-    pin the rule); (b) P3 imports and stages the daemons' full
-    buster/runtime closure (libc6 2.28-10 loader+libc+libm+libpthread
-    +libdl+libcrypt+librt; libatomic1, libgcc1, libstdc++6,
-    libhiredis0.14, libjemalloc2, lua-bitop, lua-cjson — redis-tools
-    5.0.7-2 Depends are the record); both P3 legs re-verify OBTAINED
-    with the 16-digest closure and both daemons run through the staged
-    loader. Next: hosted-KVM dispatch of the P2/P3 scenario legs;
-    flip P2's X-BUILD to OBTAINED; then steps may re-enter the KVM
-    job; bundles, fresh review, generality statement.
+  (a) P2 pins PCRE1 pcre-8.45 with `--with-pcre=.../pcre-config`
+  (httpd 2.4.49/2.4.51 predate PCRE2; regression tests pin the rule);
+  (b) P3 imports and stages the daemons' full buster runtime closure
+  (libc6 2.28-10 loader+libc+libm+libpthread+libdl+libcrypt+librt;
+  libatomic1, libgcc1, libstdc++6, libhiredis0.14, libjemalloc2,
+  lua-bitop, lua-cjson — redis-tools 5.0.7-2 Depends are the record);
+  both P3 legs re-verify OBTAINED with the 16-digest closure and both
+  daemons run through the staged loader. Next: hosted-KVM dispatch of
+  the P2/P3 scenario legs; flip P2's X-BUILD to OBTAINED; then the
+  steps may re-enter the KVM job; bundles, fresh review, generality
+  statement.
 - Remaining backlog: #212 (M2 scenario runs + runner generality —
   inherits the Gate-2 re-run conditions as binding prerequisites),
   #213 (M3).
