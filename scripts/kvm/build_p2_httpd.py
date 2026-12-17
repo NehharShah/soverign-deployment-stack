@@ -58,6 +58,7 @@ PIPE = '|'
 # Written next to the staged binary so the runner image packs the same digest.
 HTTPD_CONF = b"""\
 ServerRoot "/scratch"
+ServerName 127.0.0.1
 Listen 127.0.0.1:8080
 User "#65534"
 Group "#65534"
