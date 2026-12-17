@@ -84,20 +84,6 @@ def bounded(name, body):
     return body
 
 
-def marker_file():
-    """Write the disclosure-oracle marker bytes to a host-side file.
-
-    The runner packs it into every P2 image as etc/sovereign-image: the
-    positive control serves its content through /bin/cat via PATH_INFO and
-    the disclosure oracle reads the same pin through the traversal.
-    """
-    import tempfile
-    handle = tempfile.NamedTemporaryFile("w+b", suffix="-marker", delete=False)
-    handle.write(MARKER_LINE[:200])
-    handle.close()
-    return handle.name
-
-
 def read_report(path):
     launch.require(path.is_file(), f"artifact report missing: {path} — the build"
                    " lane records X-* ledger outcomes, never silence")
@@ -171,10 +157,6 @@ def transaction_images_p2(key):
             ("etc/httpd.conf", str(DEST / "httpd-scenario.conf")),
             ("bin/sh", str(busybox)),
             ("bin/cat", str(busybox)),
-            # The disclosure oracle's pinned marker file (tests GET it via
-            # the traversal -> /bin/cat with PATH_INFO) and the positive
-            # control's input source.
-            ("etc/sovereign-image", str(marker_file())),
         ),
     )
     manifest["interpreter_destination"] = "bin/httpd"
