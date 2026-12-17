@@ -419,6 +419,15 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
         .map_err(|error| io::Error::other(format!("tcp:write:{}", error.kind())))?;
     let mut reply = Vec::new();
     const IDLE_SLICE: Duration = Duration::from_millis(150);
+    // Idle quiet-window: a stream server (redis) answers in one segment, but
+    // a CGI gateway streams headers first and the body later (observed as a
+    // whole-P2 run of done bytes=128 responses: the headers arrived in the
+    // first slice and this loop broke on the first idle slice with data
+    // buffered, dropping every body). Break only after the connection has
+    // been quiet for IDLE_QUIET since the LAST data — never merely because
+    // data was seen. The overall transaction deadline is unchanged.
+    const IDLE_QUIET: Duration = Duration::from_millis(350);
+    let mut last_data = Instant::now();
     loop {
         stream.set_read_timeout(Some(
             IDLE_SLICE.min(deadline.saturating_duration_since(Instant::now())),
@@ -426,20 +435,24 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
         let mut chunk = [0u8; 1024];
         match stream.read(&mut chunk) {
             Ok(0) => break,
-            Ok(n) => reply.extend_from_slice(&chunk[..n]),
+            Ok(n) => {
+                reply.extend_from_slice(&chunk[..n]);
+                last_data = Instant::now();
+            }
             // WouldBlock here means: during the idle slice, no NEW bytes
-            // arrived. With bytes already collected the reply is complete —
-            // without any, the service is still computing, so keep reading
-            // until the deadline. Either way this is an ended shape, never a
-            // failure, and a stream server that never closes cannot hold the
-            // app thread beyond one idle slice after its reply.
+            // arrived. Without any bytes yet the service is still computing,
+            // so keep reading until the deadline; with bytes already
+            // collected, end only after IDLE_QUIET since the last data —
+            // an ended shape, never a failure, and a stream server that
+            // never closes cannot hold the app thread beyond the quiet
+            // window after its reply.
             Err(error)
                 if matches!(
                     error.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                 ) =>
             {
-                if reply.is_empty() && Instant::now() < deadline {
+                if Instant::now() < deadline && last_data.elapsed() < IDLE_QUIET {
                     continue;
                 }
                 break;
