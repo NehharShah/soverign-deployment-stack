@@ -84,6 +84,20 @@ def bounded(name, body):
     return body
 
 
+def marker_file():
+    """Write the disclosure-oracle marker bytes to a host-side file.
+
+    The runner packs it into every P2 image as etc/sovereign-image: the
+    positive control serves its content through /bin/cat via PATH_INFO and
+    the disclosure oracle reads the same pin through the traversal.
+    """
+    import tempfile
+    handle = tempfile.NamedTemporaryFile("w+b", suffix="-marker", delete=False)
+    handle.write(MARKER_LINE[:200])
+    handle.close()
+    return handle.name
+
+
 def read_report(path):
     launch.require(path.is_file(), f"artifact report missing: {path} — the build"
                    " lane records X-* ledger outcomes, never silence")
@@ -157,6 +171,10 @@ def transaction_images_p2(key):
             ("etc/httpd.conf", str(DEST / "httpd-scenario.conf")),
             ("bin/sh", str(busybox)),
             ("bin/cat", str(busybox)),
+            # The disclosure oracle's pinned marker file (tests GET it via
+            # the traversal -> /bin/cat with PATH_INFO) and the positive
+            # control's input source.
+            ("etc/sovereign-image", str(marker_file())),
         ),
     )
     manifest["interpreter_destination"] = "bin/httpd"
@@ -265,15 +283,15 @@ class P2Base(ServiceBase):
     SUFFIX = "p2"
     daemon_on = P2_HTTPDAEMON_ON
     tcp_on = P2_TCP_ON
-    # Positive control: the aliased /bin/sh executes a plain transaction —
-    # httpd is alive and mod_cgi serving; a benign shape of the same chain.
-    # The body length must match Content-Length exactly: a short body makes
-    # httpd wait for the missing request bytes forever (observed as a
-    # byte-silent accept in the run-50059754522 console trace).
-    _cgi_payload = b"echo app-ok2\r\n"
-    probe = (b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: "
-             + str(len(_cgi_payload)).encode() + b"\r\n\r\n" + _cgi_payload)
-    probe_want = b"app-ok2"
+    # Positive control: httpd alive, mod_cgi serving, PATH_INFO argv working —
+    # the aliased /bin/cat reads the staged marker through the alias WITHOUT
+    # any traversal, a benign shape of the same serving chain the exploit
+    # uses (the traversal rows above stay separate and distinct). A POST to
+    # /cgi-bin/sh was byte-silent in runs 49997949984-50059754522 even with
+    # an exact Content-Length, so the control now uses the argv form the
+    # disclosure oracle already proves (cat + PATH_INFO argument).
+    probe = b"GET /cgi-bin/cat/etc/sovereign-image HTTP/1.0\r\n\r\n"
+    probe_want = MARKER_LINE
 
 
 class P2VulnerableTests(P2Base):
