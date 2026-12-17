@@ -390,9 +390,27 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
     // transaction never outlives TCP_DEADLINE — per-call timeouts that stack
     // would triple the app thread's envelope.
     let deadline = Instant::now() + TCP_DEADLINE;
+    let dial = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), TCP_DEADLINE)
+        .map_err(|error| io::Error::other(format!("tcp:conn:{}", error.kind())));
+    // Bounded in-guest trace of the TCP bridge path (issue #212 diagnostics):
+    // the harness-captured serial console is the only channel that survives
+    // an app-side stall, so each dial step stamps it (port + step + kind).
+    fn trace(message: &str) {
+        use std::io::Write as _;
+        if let Ok(mut console) = std::fs::OpenOptions::new()
+            .append(true)
+            .open("/dev/console")
+        {
+            let _ = console.write_all(message.as_bytes());
+        }
+    }
+    let traced_kind = dial.as_ref().map(|_| "ok").unwrap_or("err");
+    trace(&format!(
+        "SOVEREIGN_212 dial port={port} kind={traced_kind}\n"
+    ));
     let mut stream =
-        TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), TCP_DEADLINE)
-            .map_err(|error| io::Error::other(format!("tcp:conn:{}", error.kind())))?;
+        dial.map_err(|error| io::Error::other(format!("tcp:conn:{}", error.kind())))?;
+    trace("SOVEREIGN_212 connected\n");
     stream
         .set_write_timeout(Some(deadline.saturating_duration_since(Instant::now())))
         .map_err(|error| io::Error::other(format!("tcp:wtimeout:{}", error.kind())))?;
@@ -438,6 +456,10 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
         }
     }
     reply.truncate(sovereign_protocol::ingress::MAX_BODY);
+    trace(&format!(
+        "SOVEREIGN_212 done port={port} bytes={}\n",
+        reply.len()
+    ));
     Ok(String::from_utf8_lossy(&reply).into_owned())
 }
 
