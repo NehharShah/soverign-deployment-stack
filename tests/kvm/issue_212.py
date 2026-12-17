@@ -238,9 +238,23 @@ class ServiceBase(issue_017.RceTests):
             peek = self.app(instance, b"daemon-peek")
         except Exception as error:  # the fixture may already be gone
             peek = f"unavailable: {error}".encode()[:160]
+        # The daemon's stderr rides the serial console the harness captures
+        # per machine; surface its diagnostics lines as bounded evidence.
+        console = b""
+        try:
+            import re as _re
+            text = (launch.OUTPUT / f"{instance[0].name}.log").read_bytes()
+            keep = b"|".join([b"AH0", b"Invalid command", b"httpd", b"Failed",
+                              b"error"])
+            lines = [line for line in text.splitlines()
+                     if _re.search(keep, line, _re.I) and line.isascii()]
+            console = b" | ".join(line[-119:] for line in lines[-3:])[:200]
+        except Exception:
+            pass
         self.fail(f"positive-control probe never served on "
                   f"{instance[1].principal}: last probe {last[0]} "
-                  f"{last[1][:100]!r} daemon-peek {peek[:160]!r}")
+                  f"{last[1][:100]!r} daemon-peek {peek[:160]!r} "
+                  f"daemon-console {console!r}")
 
     def sentinel(self, instance):
         return self.app(instance, b"sentinel")

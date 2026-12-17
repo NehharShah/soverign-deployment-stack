@@ -393,7 +393,9 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
     let mut stream =
         TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), TCP_DEADLINE)
             .map_err(|error| io::Error::other(format!("tcp:conn:{}", error.kind())))?;
-    stream.set_write_timeout(Some(deadline.saturating_duration_since(Instant::now())))?;
+    stream
+        .set_write_timeout(Some(deadline.saturating_duration_since(Instant::now())))
+        .map_err(|error| io::Error::other(format!("tcp:wtimeout:{}", error.kind())))?;
     stream
         .write_all(body)
         .map_err(|error| io::Error::other(format!("tcp:write:{}", error.kind())))?;
