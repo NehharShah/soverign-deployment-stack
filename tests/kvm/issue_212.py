@@ -246,10 +246,11 @@ class ServiceBase(issue_017.RceTests):
             text = (launch.OUTPUT / f"{instance[0].name}.log").read_bytes()
             keep = b"|".join([b"AH0", b"Invalid command", b"httpd", b"Failed",
                               b"error", b"Fatal", b"8080", b"bind",
-                              b"Permission"])
+                              b"Permission", b"panic", b"Sovereign",
+                              b"fixture"])
             lines = [line for line in text.splitlines()
                      if _re.search(keep, line, _re.I) and line.isascii()]
-            console = b" | ".join(line[-199:] for line in lines[-6:])[:900]
+            console = b" | ".join(line[-199:] for line in lines[-8:])[:1100]
         except Exception:
             pass
         self.fail(f"positive-control probe never served on "
