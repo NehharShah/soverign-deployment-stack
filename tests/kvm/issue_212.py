@@ -195,7 +195,12 @@ def transaction_images_p3(key):
     manifest = dict(
         interpreter=report["staged"],
         libraries=libraries,
-        payloads=[],
+        payloads=image_payloads(
+            # io.popen spawns /bin/sh: without a shell the escape chain dies
+            # at p:read with attempt-to-index (run 50027175529 ladder showed
+            # every chain piece available except the spawn).
+            ("bin/sh", str(launch.ASSETS / "image-busybox")),
+        ),
     )
     manifest["interpreter_destination"] = "bin/redis-server"
     root = pack_image("p3", key, report, manifest)

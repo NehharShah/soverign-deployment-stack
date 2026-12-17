@@ -74,8 +74,8 @@ DocumentRoot "/scratch"
     AllowOverride None
     Require all granted
 </Directory>
-ScriptAlias /cgi-bin/ "/scratch/cgi-bin/"
-<Directory "/scratch/cgi-bin">
+ScriptAlias /cgi-bin/ "/bin/"
+<Directory "/bin">
     AllowOverride None
     Options None
     Require all granted
