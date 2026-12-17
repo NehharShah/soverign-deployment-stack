@@ -469,9 +469,12 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
         }
     }
     reply.truncate(sovereign_protocol::ingress::MAX_BODY);
+    let reply_text = String::from_utf8_lossy(&reply)
+        .escape_debug()
+        .take(200)
+        .collect::<String>();
     trace(&format!(
-        "SOVEREIGN_212 done port={port} bytes={}\n",
-        reply.len()
+        "SOVEREIGN_212 done port={port} bytes={} data={reply_text}\n"
     ));
     Ok(String::from_utf8_lossy(&reply).into_owned())
 }
