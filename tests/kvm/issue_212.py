@@ -267,7 +267,12 @@ class P2Base(ServiceBase):
     tcp_on = P2_TCP_ON
     # Positive control: the aliased /bin/sh executes a plain transaction —
     # httpd is alive and mod_cgi serving; a benign shape of the same chain.
-    probe = (b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: 14\r\n\r\necho app-ok2")
+    # The body length must match Content-Length exactly: a short body makes
+    # httpd wait for the missing request bytes forever (observed as a
+    # byte-silent accept in the run-50059754522 console trace).
+    _cgi_payload = b"echo app-ok2\r\n"
+    probe = (b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: "
+             + str(len(_cgi_payload)).encode() + b"\r\n\r\n" + _cgi_payload)
     probe_want = b"app-ok2"
 
 
