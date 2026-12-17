@@ -84,6 +84,14 @@ def bounded(name, body):
     return body
 
 
+def cgi_marker_file():
+    """A CGI-shaped marker response on the host for the positive control."""
+    handle = tempfile.NamedTemporaryFile("w+b", suffix="-cgi-marker", delete=False)
+    handle.write(b"Content-Type: text/plain\r\n\r\n" + MARKER_LINE)
+    handle.close()
+    return handle.name
+
+
 def read_report(path):
     launch.require(path.is_file(), f"artifact report missing: {path} — the build"
                    " lane records X-* ledger outcomes, never silence")
@@ -157,6 +165,11 @@ def transaction_images_p2(key):
             ("etc/httpd.conf", str(DEST / "httpd-scenario.conf")),
             ("bin/sh", str(busybox)),
             ("bin/cat", str(busybox)),
+            # The positive control's CGI response: mod_cgi requires the
+            # script's output to START with a header block ('malformed
+            # header from script cat', run-hash of the raw-marker attempt),
+            # so the control serves a header-wrapped marker byte frame.
+            ("etc/sovereign-cgi", str(cgi_marker_file())),
         ),
     )
     manifest["interpreter_destination"] = "bin/httpd"
@@ -274,7 +287,7 @@ class P2Base(ServiceBase):
     # PATH_INFO is never argv ('End of script output before headers: cat',
     # run 50103365401 console), and a POST to /cgi-bin/sh was byte-silent
     # in runs 49997949984-50059754522.
-    probe = b"GET /cgi-bin/cat?/etc/sovereign-image HTTP/1.0\r\n\r\n"
+    probe = b"GET /cgi-bin/cat?/etc/sovereign-cgi HTTP/1.0\r\n\r\n"
     probe_want = MARKER_LINE
 
 
