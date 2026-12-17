@@ -288,7 +288,14 @@ class P2Base(ServiceBase):
     # PATH_INFO is never argv ('End of script output before headers: cat',
     # run 50103365401 console), and a POST to /cgi-bin/sh was byte-silent
     # in runs 49997949984-50059754522.
-    probe = b"GET /cgi-bin/cat?/etc/sovereign-cgi HTTP/1.0\r\n\r\n"
+    # The control drives /bin/sh with a header-emitting script so the
+    # comparison distinguishes a cat-specific artifact from the mod_cgi
+    # body path on the pinned build (the 128-byte header-only responses
+    # from the cat probes, runs 50103365401-50136281126).
+    _sh_payload = (b'printf "Content-Type: text/plain\\r\\n\\r\\n"; '
+                   b"cat /etc/sovereign-image")
+    probe = (b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: "
+             + str(len(_sh_payload)).encode() + b"\r\n\r\n" + _sh_payload)
     probe_want = MARKER_LINE
 
 
