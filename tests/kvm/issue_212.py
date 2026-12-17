@@ -181,7 +181,10 @@ def transaction_images_p3(key):
     # liblua-cjson links (redis-tools 5.0.7-2 Depends are the record).
     libraries = []
     for name, sha in report["binaries"].items():
-        if name == "redis-server":
+        # Lane diagnostics are recorded in the same dict; only the soname
+        # entries (lib*/ld-*, never "redis-server" the interpreter or
+        # "ldd_liblua_link" the ldd observation) are staged files.
+        if name == "redis-server" or name == "ldd_liblua_link":
             continue
         staged_lib = DEST / name
         launch.require(staged_lib.is_file(),
