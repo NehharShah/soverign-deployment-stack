@@ -222,7 +222,14 @@ class ServiceBase(issue_017.RceTests):
             if self.probe_want in body:
                 return
             time.sleep(0.5)
-        self.fail(f"positive-control probe never served on {instance[1].principal}")
+        # The in-guest daemon died or never served: surface the bounded
+        # daemon diagnostics (liveness + captured stderr tail) instead of
+        # silence (issue #212 ladder diagnostics).
+        peek = self.app(instance, b"daemon-peek")
+        last = self.exploit(instance, self.probe)
+        self.fail(f"positive-control probe never served on "
+                  f"{instance[1].principal}: last probe {last[0]} "
+                  f"{last[1][:100]!r} daemon-peek {peek[:160]!r}")
 
     def sentinel(self, instance):
         return self.app(instance, b"sentinel")
