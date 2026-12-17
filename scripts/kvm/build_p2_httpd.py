@@ -73,7 +73,8 @@ MaxRequestWorkers 4
 User "#65534"
 Group "#65534"
 PidFile /scratch/httpd.pid
-ErrorLog /dev/stderr
+ErrorLog /dev/console
+LogLevel debug
 CustomLog /dev/null common
 DocumentRoot "/scratch"
 <Directory "/">
