@@ -267,14 +267,14 @@ class P2Base(ServiceBase):
     SUFFIX = "p2"
     daemon_on = P2_HTTPDAEMON_ON
     tcp_on = P2_TCP_ON
-    # Positive control: httpd alive, mod_cgi serving, PATH_INFO argv working —
-    # the aliased /bin/cat reads the staged marker through the alias WITHOUT
-    # any traversal, a benign shape of the same serving chain the exploit
-    # uses (the traversal rows above stay separate and distinct). A POST to
-    # /cgi-bin/sh was byte-silent in runs 49997949984-50059754522 even with
-    # an exact Content-Length, so the control now uses the argv form the
-    # disclosure oracle already proves (cat + PATH_INFO argument).
-    probe = b"GET /cgi-bin/cat/etc/sovereign-image HTTP/1.0\r\n\r\n"
+    # Positive control: httpd alive and mod_cgi executing — the aliased
+    # /bin/cat reads the staged marker WITHOUT traversal. mod_cgi passes the
+    # QUERY STRING to the script as argv (split on '+', the NCSA rule the
+    # php lane relies on), so the file argument arrives as a query string;
+    # PATH_INFO is never argv ('End of script output before headers: cat',
+    # run 50103365401 console), and a POST to /cgi-bin/sh was byte-silent
+    # in runs 49997949984-50059754522.
+    probe = b"GET /cgi-bin/cat?/etc/sovereign-image HTTP/1.0\r\n\r\n"
     probe_want = MARKER_LINE
 
 
