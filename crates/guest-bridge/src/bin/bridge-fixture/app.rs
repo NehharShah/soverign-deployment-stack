@@ -466,10 +466,16 @@ fn arm_daemon(argv: &str) -> io::Result<Child> {
 /// One writable in-guest sink for daemon diagnostics (issue #212 ladder).
 /// The scenario daemons are buster/glibc ELFs run through the staged loader;
 /// when one dies before serving, the host side previously saw silence. The
-/// daemon's stderr lands here (truncated on each arm) so `daemon-peek` can
-/// surface a bounded tail. Missing /scratch falls back to null stderr.
+/// daemon's stderr lands on the SERIAL CONSOLE (the harness captures
+/// /dev/console and the KVM job logs it) so a dead daemon's own error text
+/// is durable evidence even when the fixture itself is gone; /scratch is
+/// the fallback (truncated per arm) for the `daemon-peek` tail, and null
+/// stderr is the last resort.
 fn daemon_stderr() -> Stdio {
     use std::fs::OpenOptions;
+    if let Ok(console) = OpenOptions::new().append(true).open("/dev/console") {
+        return Stdio::from(console);
+    }
     OpenOptions::new()
         .create(true)
         .write(true)
