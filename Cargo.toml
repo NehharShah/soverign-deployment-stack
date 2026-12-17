@@ -20,7 +20,7 @@ description = "Authority declarations, scoped evidence metadata and bootstrap CL
 # do not treat the feature flag as the chrono fix; the deny.toml ignore
 # with its revisit-on-bump commitment is the live control.
 cedar-policy = { version = "=4.15.0", default-features = false }
-sha2 = "=0.10.9"
+sha2 = "=0.11.3"
 # Pinned pairing with sha2 (RustCrypto): the AWS SigV4 signing-key derivation
 # is HMAC-SHA256. Adding the AWS SDK's sigv4 crate was rejected: it pulls the
 # smithy/SDK dependency chain for one primitive; this pairing is the audited
