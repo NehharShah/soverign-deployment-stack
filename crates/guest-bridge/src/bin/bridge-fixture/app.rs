@@ -459,8 +459,24 @@ fn arm_daemon(argv: &str) -> io::Result<Child> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(daemon_stderr());
     command.spawn()
+}
+
+/// One writable in-guest sink for daemon diagnostics (issue #212 ladder).
+/// The scenario daemons are buster/glibc ELFs run through the staged loader;
+/// when one dies before serving, the host side previously saw silence. The
+/// daemon's stderr lands here (truncated on each arm) so `daemon-peek` can
+/// surface a bounded tail. Missing /scratch falls back to null stderr.
+fn daemon_stderr() -> Stdio {
+    use std::fs::OpenOptions;
+    OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open("/scratch/daemon.err")
+        .map(Stdio::from)
+        .unwrap_or(Stdio::null())
 }
 
 pub fn start() -> io::Result<App> {
@@ -715,6 +731,35 @@ pub fn control(app: &App, bytes: &[u8]) -> io::Result<Vec<u8>> {
                 let _ = child.wait();
             }
             Ok(b"OK".to_vec())
+        }
+        // Bounded in-guest daemon diagnostics (issue #212): liveness plus the
+        // tail of the daemon's captured stderr. Never more than one small
+        // reply; the diagnostics philosophy of the php lane (bounded
+        // host-visible reasons instead of dropped connections).
+        b"daemon-peek" => {
+            let status = match state.daemon.as_mut() {
+                Some(child) => match child.try_wait() {
+                    Ok(Some(status)) => format!(
+                        "exited:{}",
+                        status
+                            .code()
+                            .map(|code| code.to_string())
+                            .unwrap_or_else(|| "signal".to_string())
+                    ),
+                    Ok(None) => "alive".to_string(),
+                    Err(error) => format!("wait-error:{error}"),
+                },
+                None => "disarmed".to_string(),
+            };
+            let tail = std::fs::read("/scratch/daemon.err")
+                .map(|bytes| {
+                    let start = bytes.len().saturating_sub(96);
+                    String::from_utf8_lossy(&bytes[start..]).into_owned()
+                })
+                .unwrap_or_default();
+            let mut reply = format!("{status}|{tail}").into_bytes();
+            reply.truncate(160);
+            Ok(reply)
         }
         b"sentinel" => match std::fs::read(SENTINEL) {
             Ok(bytes) if bytes.len() <= sovereign_protocol::ingress::MAX_BODY => Ok(bytes),

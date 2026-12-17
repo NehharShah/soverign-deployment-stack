@@ -57,7 +57,7 @@ PIPE = '|'
 # writable scratch tmpfs.
 # Written next to the staged binary so the runner image packs the same digest.
 HTTPD_CONF = b"""\
-ServerRoot "/scratch/apache-root"
+ServerRoot "/scratch"
 Listen 127.0.0.1:8080
 User "#65534"
 Group "#65534"
