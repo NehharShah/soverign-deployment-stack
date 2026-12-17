@@ -88,7 +88,7 @@ DocumentRoot "/scratch"
 ScriptAlias /cgi-bin/ "/bin/"
 <Directory "/bin">
     AllowOverride None
-    Options None
+    Options +ExecCGI
     Require all granted
 </Directory>
 """
