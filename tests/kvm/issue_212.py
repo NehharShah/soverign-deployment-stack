@@ -269,7 +269,7 @@ class ServiceBase(issue_017.RceTests):
             pass
         self.fail(f"positive-control probe never served on "
                   f"{instance[1].principal}: last probe {last[0]} "
-                  f"{last[1][:260]!r} daemon-peek {peek[:160]!r} "
+                  f"{last[1][:900]!r} daemon-peek {peek[:160]!r} "
                   f"daemon-console {console!r}")
 
     def sentinel(self, instance):
