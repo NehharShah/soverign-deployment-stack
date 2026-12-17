@@ -36,8 +36,12 @@ fn run() -> std::io::Result<()> {
     std::process::Command::new("/bin/busybox")
         .args(["ifconfig", "lo", "127.0.0.1", "up"])
         .status()
-        .and_then(|status| if status.success() { Ok(()) } else {
-            Err(error("loopback bring-up failed"))
+        .and_then(|status| {
+            if status.success() {
+                Ok(())
+            } else {
+                Err(error("loopback bring-up failed"))
+            }
         })?;
     let early_mounts = fs::read_to_string("/proc/mounts")?;
     let dev_mount = early_mounts
