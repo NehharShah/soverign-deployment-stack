@@ -240,6 +240,14 @@ def main(argv_key=None):
         from build_php_cgi import elf_interpreter, library_inventory, require_x86_64_elf
         require_x86_64_elf(staged.read_bytes())
         libraries = library_inventory(staged)
+        # Stage the whole ldd closure durably under DEST: the inventory paths
+        # live in this session's TemporaryDirectory (deleted on return), and
+        # the runner image packs these sources AFTER the lane exits. Digests
+        # differ per key (distinct apr/pcre builds), so stage per key.
+        libs_dir = DEST / f'httpd-libs-{key}'
+        if libs_dir.is_dir():
+            shutil.rmtree(str(libs_dir))
+        libs_dir.mkdir(parents=True, exist_ok=True)
         interp = elf_interpreter(staged)
         if interp is not None:
             if not Path(interp).is_file():
@@ -251,6 +259,11 @@ def main(argv_key=None):
                 'path': interp,
             }
             libraries = dict(sorted(libraries.items()))
+        for name, entry in libraries.items():
+            staged_library = libs_dir / name
+            staged_library.write_bytes(Path(entry['path']).read_bytes())
+            staged_library.chmod(0o755)
+            entry['path'] = str(staged_library)
         conf_path = DEST / 'httpd-scenario.conf'
         conf_path.write_bytes(HTTPD_CONF)
         return record('OBTAINED',
