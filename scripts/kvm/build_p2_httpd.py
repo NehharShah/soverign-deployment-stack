@@ -60,6 +60,16 @@ HTTPD_CONF = b"""\
 ServerRoot "/scratch"
 ServerName 127.0.0.1
 Listen 127.0.0.1:8080
+# The machine cgroup caps pids at 64 (the digests run shows the whole
+# guest's budget); mpm_event's default pool (up to ~4 children times
+# many threads each) exceeds it, so the children die in a silent loop
+# before the accept backlog is ever drained - the observed dial-ok
+# bytes=0. A small prefork-style budget fits the cap by design.
+StartServers 2
+ServerLimit 4
+MinSpareServers 1
+MaxSpareServers 3
+MaxRequestWorkers 4
 User "#65534"
 Group "#65534"
 PidFile /scratch/httpd.pid
@@ -163,7 +173,7 @@ def build_from_source(session_dir, httpd_src):
               '--enable-cgi=static', '--enable-unixd=static',
               '--enable-log-config=static', '--enable-alias=static',
               '--enable-authz-core=static',
-              '--with-mpm=event',
+              '--with-mpm=prefork',
               '--without-apr-memcache', '--without-berkeley-db',
               '--without-sqlite3', '--without-pgsql', '--without-mysql',
               '--without-odbc'], httpd_src)
