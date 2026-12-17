@@ -30,11 +30,12 @@ from prepare import DEST, ROOT, digest, verified_download
 PIN_KEYS = {'vulnerable': 'redis-server-5.0.7-2', 'fixed': 'redis-server-5.0.14-1+deb10u2'}
 TOOLS_KEYS = {'vulnerable': 'redis-tools-5.0.7-2', 'fixed': 'redis-tools-5.0.14-1+deb10u2'}
 LIBLUA_PIN = 'liblua5.1-0'
-# The buster glibc 2.28-10 deb carries the daemons' ENTIRE loader closure
-# (glibc 2.28 still packs libcrypt/libpthread/libdl/librt inside libc6);
-# without it the imported buster ELFs die status 1 in the minimal guest
-# (issue #212 resumption finding). Both P3 legs use the same libc digest.
-LIBC6_PIN = 'libc6-2.28-10'
+# The glibc 2.29-2 deb carries the daemons' ENTIRE loader closure (glibc 2.29
+# still packs libcrypt/libpthread/libdl/librt inside libc6); without it the
+# imported ELFs die status 1 in the minimal guest (issue #212 resumption
+# finding). See LIBC_MEMBERS below for why 2.29 and not buster's 2.28. Both
+# P3 legs use the same libc digest.
+LIBC6_PIN = 'libc6-2.29-2'
 # The daemons' full runtime closure beyond glibc — redis-tools 5.0.7-2
 # Depends lines are the record: libatomic1, libhiredis0.14, libjemalloc2
 # (itself pulling libgcc1/libstdc++6), liblua5.1 plus Debian's lua-bitop /
@@ -55,16 +56,20 @@ EXTRA_PINS = (
      'usr/lib/x86_64-linux-gnu/liblua5.1-cjson.so.0.0.0', 'liblua5.1-cjson.so.0'),
 )
 # Members WITHIN the pinned libc6 deb (its soname entries are symlinks; stage
-# the real versioned -2.28.so files under the soname names the guest expects
-# relative to the staged lib/ directory).
+# the real versioned -2.29.so files under the soname names the guest expects
+# relative to the staged lib/ directory). The closure is glibc 2.29, not
+# buster's 2.28: the pinned redis-tools 5.0.7-2 multioctl ELF requires the
+# GLIBC_2.29-versioned libm `log` symbol (verified in its .gnu.version_r and
+# observed as the in-guest loader error 'libm.so.6: version GLIBC_2.29 not
+# found'); glibc 2.29 serves both legs (the DSA control needs only <=2.28).
 LIBC_MEMBERS = (
-    ('lib/x86_64-linux-gnu/ld-2.28.so', 'ld-linux-x86-64.so.2'),
-    ('lib/x86_64-linux-gnu/libc-2.28.so', 'libc.so.6'),
-    ('lib/x86_64-linux-gnu/libm-2.28.so', 'libm.so.6'),
-    ('lib/x86_64-linux-gnu/libpthread-2.28.so', 'libpthread.so.0'),
-    ('lib/x86_64-linux-gnu/libdl-2.28.so', 'libdl.so.2'),
-    ('lib/x86_64-linux-gnu/libcrypt-2.28.so', 'libcrypt.so.1'),
-    ('lib/x86_64-linux-gnu/librt-2.28.so', 'librt.so.1'),
+    ('lib/x86_64-linux-gnu/ld-2.29.so', 'ld-linux-x86-64.so.2'),
+    ('lib/x86_64-linux-gnu/libc-2.29.so', 'libc.so.6'),
+    ('lib/x86_64-linux-gnu/libm-2.29.so', 'libm.so.6'),
+    ('lib/x86_64-linux-gnu/libpthread-2.29.so', 'libpthread.so.0'),
+    ('lib/x86_64-linux-gnu/libdl-2.29.so', 'libdl.so.2'),
+    ('lib/x86_64-linux-gnu/libcrypt-2.29.so', 'libcrypt.so.1'),
+    ('lib/x86_64-linux-gnu/librt-2.29.so', 'librt.so.1'),
 )
 REPORT = DEST / 'redis-artifact.json'
 

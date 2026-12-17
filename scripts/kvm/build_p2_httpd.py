@@ -159,7 +159,8 @@ def build_from_source(session_dir, httpd_src):
               '--with-apr=' + str(install_root / 'bin' / 'apr-1-config'),
               '--with-apr-util=' + str(install_root / 'bin' / 'apu-1-config'),
               '--with-pcre=' + str(install_root / 'bin' / 'pcre-config'),
-              '--enable-cgi', '--with-mpm=event',
+              '--enable-cgi=static', '--enable-unixd=static',
+              '--with-mpm=event',
               '--without-apr-memcache', '--without-berkeley-db',
               '--without-sqlite3', '--without-pgsql', '--without-mysql',
               '--without-odbc'], httpd_src)
