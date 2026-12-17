@@ -136,3 +136,33 @@ reproduce (5.4.3 keys the argv-getopt skip on the '='-free RAW query). The
 pinned 5.4.2 intermediate control remains recorded with the CVE-2012-2311
 note: its fix checks the decoded query and leaves the '='-bearing
 decoded-argv path exploitable.
+
+### Ledger row for P2 (httpd-2.4.49, X-BUILD)
+
+Recorded 2026-12-15 by `scripts/kvm/build_p2_httpd.py` on the hosted
+workflow_dispatch runs (49481070043, 49483127026, 49485079567; head 4993cec and
+ancestors): the apr 1.7.0 and apr-util 1.6.1 dependency chains build and install
+cleanly into the session prefix on the hosted x86_64 runner, and httpd's
+configure advances past apr; the build fails at `util_pcre.c` because httpd
+2.4.49 predates PCRE2 support and requires PCRE1 (`pcre.h`/`pcre-config`),
+which neither the runner image nor the pinned PCRE2 tree provides. The
+remediation recorded for the follow-up dispatch is a `pcre-8.45` source pin
+(the last PCRE1 release) built into the session prefix with
+`--with-pcre=<prefix>/bin/pcre-config`, or the runner's `libpcre3-dev`. P2 is
+NOT executed; nothing about CVE-2021-41773/42013 is claimed. The X-BUILD
+replaces the scenario leg per the stopping rules; the machinery (fixture TCP
+bridge, payload staging, runner) is reviewed and merged.
+
+### Ledger row for P3 (redis-server 5.0.7-2, X-REACH — not executed)
+
+Recorded 2026-12-15 by `scripts/kvm/import_p3_redis.py` and
+`tests/kvm/issue_212.py`: both deb trios import OBTAINED with recorded
+multioctl digests (59cc3067… vulnerable, 7ecb71bf… DSA-5081 control, identical
+liblua5.1 payload be3d9f03…) on every dispatch, and both scenario images pack
+but the `daemon-on /bin/redis-server` control fails inside the guest (status
+1): the Debian multioctl's loader closure (buster glibc loader, libc,
+libcrypt, libpthread) was never staged — only liblua5.1 passed the manifest.
+Remediation recorded for the follow-up dispatch: the import lane must record
+the full ldd-digest library inventory of the staged daemon (the build_php_cgi
+lane already does exactly this) and the P3 packer must stage it. P3 is NOT
+executed; nothing about CVE-2022-0543 is claimed.

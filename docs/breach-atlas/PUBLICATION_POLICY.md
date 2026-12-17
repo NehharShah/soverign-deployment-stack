@@ -8,7 +8,15 @@ attackers could still do after compromise" — is permitted only after
 Gate 1/2 evidence exists per `EXECUTION_ROADMAP.md` and the M1 adversarial
 review has dispositioned every HIGH/CRITICAL finding. Today the honest
 headline for this repository is "research and audit stage": M0 docs,
-three accepted candidates, zero executed CVE scenarios.
+three accepted candidates, zero executed CVE scenarios. Status
+refreshed 2026-12-14 (M1 review, issue #211): Gate 1 (issue #209) has
+executed — one CVE genuinely reproduced in KVM guests with host-side
+evidence; Gate 2 (issue #210) executed once but its comparison bundle
+is REFUSED by the M1 adversarial review (zero valid baseline
+comparisons — ADVERSARIAL_REVIEW.md, M1-F1 through M1-F8; the raw
+bundle is retained under runs/ with a refusal verdict). The honest
+headline remains "research and audit stage": one reproduced scenario,
+no comparison claim.
 
 ## Required public counters (the M5 read-only site)
 

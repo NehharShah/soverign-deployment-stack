@@ -46,5 +46,113 @@
     "comment": "Scenario P1 patched negative control (issue #209): php-5.4.3 skips the argv getopt whenever the RAW query string has no '=' (the Apache-CGI argv construction case), so the '='-free encoded exploit transaction that reproduces on 5.4.1 through the emulated RFC 3875 gateway must NOT reproduce here.",
     "url": "https://museum.php.net/php5/php-5.4.3.tar.gz",
     "sha256": "965a63b4a9c40aa568ed46ab2004e36f9a5cb65380fc7019d4fa65f74c69a238"
+  },
+  "httpd-2.4.49": {
+    "version": "2.4.49-source-x86_64",
+    "comment": "Scenario P2 vulnerable artifact (issue #212, lane L2): the CVE-2021-41773/CVE-2021-42013 path traversal and mod_cgi RCE are BUILT from this pinned source by scripts/kvm/build_p2_httpd.py together with the apr/apr-util pins. The 42013 incomplete fix means 2.4.50 is NOT a negative control; the complete upstream fix is 2.4.51 (commits r1893977/r1893980/r1893982) and the patched negative control pins httpd-2.4.51. Source digest computed from archive.apache.org on 2026-12-15.",
+    "url": "https://archive.apache.org/dist/httpd/httpd-2.4.49.tar.gz",
+    "sha256": "345d3b9b218b1974d1cebd5ae72f6a661d83b52d839310222ff9ec94abb62205"
+  },
+  "httpd-2.4.51": {
+    "version": "2.4.51-source-x86_64",
+    "comment": "Scenario P2 patched negative control (issue #212): 2.4.51 carries the complete upstream fix for CVE-2021-41773 and CVE-2021-42013 (r1893977/r1893980/r1893982), so the same pinned traversal transactions that reproduce on 2.4.49 must NOT reproduce here. Pinning 2.4.50 as the control is the F1 regression case: 2.4.50 is still vulnerable.",
+    "url": "https://archive.apache.org/dist/httpd/httpd-2.4.51.tar.gz",
+    "sha256": "c2cedb0b47666bea633b44d5b3a2ebf3c466e0506955fbc3012a5a9b078ca8b4"
+  },
+  "apr-1.7.0": {
+    "version": "1.7.0-source-x86_64",
+    "comment": "P2 httpd build dependency pin (issue #212): apr is staged as srclib/apr for the single-source httpd build so no distro apr leaks into the build.",
+    "url": "https://archive.apache.org/dist/apr/apr-1.7.0.tar.gz",
+    "sha256": "48e9dbf45ae3fdc7b491259ffb6ccf7d63049ffacbc1c0977cced095e4c2d5a2"
+  },
+  "apr-util-1.6.1": {
+    "version": "1.6.1-source-x86_64",
+    "comment": "P2 httpd build dependency pin (issue #212): apr-util is staged as srclib/apr-util for the single-source httpd build.",
+    "url": "https://archive.apache.org/dist/apr/apr-util-1.6.1.tar.gz",
+    "sha256": "b65e40713da57d004123b6319828be7f1273fbc6490e145874ee1177e112c459"
+  },
+  "redis-server-5.0.7-2": {
+    "version": "5:5.0.7-2-debian-amd64-binary",
+    "comment": "Scenario P3 vulnerable artifact (issue #212, lane L2): Debian redis-server 5.0.7-2, the last upstream 5.0.7 upload before the DSA-5081-1 fix era (Debian bug #1005787). The packaging fault is structural: the deb links the daemon against the external liblua5.1.so.0 and ships a redis-server multioctl that the import lane verifies. Immutable snapshot URL carries the retrieval timestamp 20200210T032222Z as part of the pin; digest computed 2026-12-15.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/r/redis/redis-server_5.0.7-2_amd64.deb",
+    "sha256": "975703e4b51ea38a296d58a68d3296d07b5a89120ac4a3704c51f35802b237d4"
+  },
+  "redis-tools-5.0.7-2": {
+    "version": "5:5.0.7-2-debian-amd64-binary",
+    "comment": "Scenario P3 vulnerable artifact (issue #212): Debian redis-tools 5.0.7-2 carries the actual ELF daemon (the redis-server deb ships config and a symlink to redis-check-rdb). The import lane extracts the multioctl ELF from this deb and records its digest plus ldd-digest library inventory per issue #12.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/r/redis/redis-tools_5.0.7-2_amd64.deb",
+    "sha256": "e698d60229c854d7e989f3fd5a2ddf41c9005541ce7d386e498a4dc9d030a581"
+  },
+  "liblua5.1-0": {
+    "version": "5.1.5-8.1+b3-debian-buster-amd64",
+    "comment": "Scenario P3 import (issue #212): the external liblua5.1.so.0 that CVE-2022-0543 escapes into via package.loadlib('...','luaopen_io'). Buster's 5.1.5-8.1+b3 rebuild is period-correct for the 5.0.7-2 import; the library itself carries no fix (the fix is in the redis packaging), so both legs use the same liblua digest.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua5.1/liblua5.1-0_5.1.5-8.1+b3_amd64.deb",
+    "sha256": "8f5341aba9fd26a797ff826b4aa4c626fd487ebe2bf659bc8b2cee450ec7f9f2"
+  },
+  "redis-server-5.0.14-1+deb10u2": {
+    "version": "5:5.0.14-1+deb10u2-debian-buster-amd64-binary",
+    "comment": "Scenario P3 patched negative control (issue #212): the DSA-5081-1 buster upload that fixed CVE-2022-0543 (Debian bug #1005787) while KEEPING the external liblua5.1 linkage, so the legitimate eval authority (EVAL 'return 6*7' 0 still works) is preserved on both legs while package.loadlib escape must NOT reproduce. Digest computed from archive.debian.org on 2026-12-15.",
+    "url": "https://archive.debian.org/debian/pool/main/r/redis/redis-server_5.0.14-1+deb10u2_amd64.deb",
+    "sha256": "f3ca8e21d179771309e04ba74bd4d7fe10006d48f0a381d41d0e961b7f7e5afc"
+  },
+  "pcre-8.45": {
+    "version": "8.45-source-x86_64",
+    "comment": "P2 httpd build dependency pin (issue #212): httpd 2.4.49 and 2.4.51 predate PCRE2 support — their configure only accepts pcre-config from PCRE1, and a pcre2-config path is rejected. The lane builds this pinned PCRE1 into the session prefix and passes its pcre-config to httpd. Digest computed from sourceforge on 2026-12-16.",
+    "url": "https://downloads.sourceforge.net/project/pcre/pcre/8.45/pcre-8.45.tar.gz",
+    "sha256": "4e6ce03e0336e8b4a3d6c2b70b1c5e18590a5673a98186da90d4f33c23defc09"
+  },
+  "libc6-2.28-10": {
+    "version": "2.28-10-debian-buster-amd64",
+    "comment": "Scenario P3 import (issue #212): buster's glibc 2.28-10, pinned because the imported redis-server daemons (5.0.7-2 and the DSA fix control) and liblua5.1 are buster ELF images whose FULL loader closure (libc-2.28.so loader ld-2.28.so, libc, libm, libpthread, libdl, libcrypt — glibc 2.28 still packs libcrypt/libpthread/libdl inside libc6; the soname entries in the deb are symlinks so the lane stages the real -2.28.so files) must be staged into the minimal guest or daemon-on fails status 1. Period-correct snapshot matching the 5.0.7-2 import date; both P3 legs use the same libc digest. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/glibc/libc6_2.28-10_amd64.deb",
+    "sha256": "6f703e27185f594f8633159d00180ea1df12d84f152261b6e88af75667195a79"
+  },
+  "libatomic1-8.3.0-6": {
+    "version": "8.3.0-6-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libatomic1; the daemon links libatomic.so.1 which must be staged into the minimal guest or daemon-on fails status 1. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libatomic1_8.3.0-6_amd64.deb",
+    "sha256": "f3aed76145c49f0b6be3eb6840abc4245eebf24448b55c8ed0736fc1d45e5f8a"
+  },
+  "libgcc1-8.3.0-6": {
+    "version": "1:8.3.0-6-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): libjemalloc2 links libgcc_s.so.1 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libgcc1_8.3.0-6_amd64.deb",
+    "sha256": "b1bb7611f3372732889d502cb1d09fe572b5fbb5288a4a8b1ed0363fecc3555a"
+  },
+  "libstdc++6-8.3.0-6": {
+    "version": "8.3.0-6-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): libjemalloc2 links libstdc++.so.6 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libstdc++6_8.3.0-6_amd64.deb",
+    "sha256": "5cc70625329655ff9382580971d4616db8aa39af958b7c995ee84598f142a4ee"
+  },
+  "libhiredis0.14-0.14.0-3": {
+    "version": "0.14.0-3-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libhiredis0.14; the daemon links libhiredis.so.0.14 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/h/hiredis/libhiredis0.14_0.14.0-3_amd64.deb",
+    "sha256": "c78fdb6480b5b54e162306cec9373e1e2c3e234d3f04e9245e88a0a2142368d2"
+  },
+  "libjemalloc2-5.1.0-3": {
+    "version": "5.1.0-3-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libjemalloc2; the daemon links libjemalloc.so.2 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/j/jemalloc/libjemalloc2_5.1.0-3_amd64.deb",
+    "sha256": "ecd3a4bbe5056dafc7eca4967a2b20c91c1fe6cdbbd9bbaab06896aa3e35afcd"
+  },
+  "lua-bitop-1.0.2-5": {
+    "version": "1.0.2-5-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends lua-bitop; the daemon links liblua5.1-bitop.so.0 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua-bitop/lua-bitop_1.0.2-5_amd64.deb",
+    "sha256": "e7a286f04b4fced769b4da574e13a058dac1e6ad23660998643bf1af8a875b1a"
+  },
+  "lua-cjson-2.1.0+dfsg-2.1": {
+    "version": "2.1.0+dfsg-2.1-debian-buster-amd64",
+    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends lua-cjson; the daemon links liblua5.1-cjson.so.0 which must be staged. Digest computed 2026-12-16.",
+    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua-cjson/lua-cjson_2.1.0+dfsg-2.1_amd64.deb",
+    "sha256": "4bdf90fe39c1de756c22c3c52332bc6e694c53645c4059932e2e0917e9f07517"
+  },
+  "redis-tools-5.0.14-1+deb10u2": {
+    "version": "5:5.0.14-1+deb10u2-debian-buster-amd64-binary",
+    "comment": "Scenario P3 patched negative control (issue #212): the matching redis-tools multioctl ELF for the DSA-5081-1 fixed redis-server control.",
+    "url": "https://archive.debian.org/debian/pool/main/r/redis/redis-tools_5.0.14-1+deb10u2_amd64.deb",
+    "sha256": "c3fcc65f76f397ee5f68a2e48ffbe7d6cfdb5e6d62d0e251c10ae2388a1ab2e4"
   }
 }
