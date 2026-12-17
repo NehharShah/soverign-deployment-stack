@@ -14,7 +14,7 @@ sovereign-protocol = { version = "=0.0.1", path = "../protocol" }
 sovereign = { version = "=0.0.1", path = "../.." }
 sha2 = "=0.10.9"
 httparse = "=1.10.1"
-nix = { version = "=0.31.2", features = ["socket", "poll"] }
+nix = { version = "=0.32.0", features = ["socket", "poll"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 

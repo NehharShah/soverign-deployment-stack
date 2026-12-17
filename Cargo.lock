@@ -794,9 +794,22 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nix"
-version = "0.31.2"
+version = "0.31.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d6d0705320c1e6ba1d912b5e37cf18071b6c2e9b7fa8215a1e8a7651966f5d3"
+checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
+dependencies = [
+ "bitflags",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+ "memoffset",
+]
+
+[[package]]
+name = "nix"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
 dependencies = [
  "bitflags",
  "cfg-if",
@@ -1233,7 +1246,7 @@ dependencies = [
 name = "sovereign-guest-bridge"
 version = "0.0.1"
 dependencies = [
- "nix",
+ "nix 0.32.0",
  "serde_json",
  "sovereign-protocol",
  "vsock",
@@ -1243,7 +1256,7 @@ dependencies = [
 name = "sovereign-guest-image"
 version = "0.0.1"
 dependencies = [
- "nix",
+ "nix 0.32.0",
  "serde",
  "serde_json",
  "sha2",
@@ -1263,7 +1276,7 @@ name = "sovereign-transport"
 version = "0.0.1"
 dependencies = [
  "httparse",
- "nix",
+ "nix 0.32.0",
  "serde",
  "serde_json",
  "sha2",
@@ -1469,7 +1482,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ba782755fc073877e567c2253c0be48e4aa9a254c232d36d3985dfae0bd5205"
 dependencies = [
  "libc",
- "nix",
+ "nix 0.31.4",
 ]
 
 [[package]]
