@@ -50,7 +50,8 @@ from prepare import DEST
 # Both daemons are buster/Ubuntu-glibc ELFs run through their STAGED loader
 # (the minimal musl guest has none): the php lane's cgi-on pattern (issue
 # #209), applied to daemon-on here.
-P2_HTTPDAEMON_ON = b"daemon-on /lib/ld-linux-x86-64.so.2 /bin/httpd -f /etc/httpd.conf"
+P2_HTTPDAEMON_ON = (b"daemon-on /lib/ld-linux-x86-64.so.2 /bin/httpd "
+                    b"-DFOREGROUND -f /etc/httpd.conf")
 P2_TCP_ON = b"tcp-on 8080"
 P2_SH = b"/cgi-bin/.%2e/.%2e/.%2e/bin/sh"
 P2_CAT = b"/cgi-bin/.%2e/.%2e/.%2e/bin/cat?"
