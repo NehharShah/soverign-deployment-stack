@@ -262,8 +262,9 @@ class ServiceBase(issue_017.RceTests):
                               b"Permission", b"panic", b"handler",
                               b"Sovereign", b"fixture", b"core"])
             lines = [line for line in text.splitlines()
-                     if _re.search(b"SOVEREIGN_212", line) is None
-                     and _re.search(keep, line, _re.I) and line.isascii()]
+                     if _re.search(b"SOVEREIGN_212 done", line) is not None
+                     or (_re.search(b"SOVEREIGN_212", line) is None
+                         and _re.search(keep, line, _re.I) and line.isascii())]
             console = b" | ".join(line[-199:] for line in lines[-30:])[:2400]
         except Exception:
             pass
