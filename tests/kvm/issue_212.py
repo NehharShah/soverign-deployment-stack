@@ -24,6 +24,7 @@ Requires scripts/kvm/prepare*.py preparation and a disposable KVM host (root
 A non-reproducing exploit records FAILED plus the recorded limitation.
 """
 
+import hashlib
 import json
 from pathlib import Path
 import platform
@@ -88,6 +89,21 @@ def read_report(path):
     return json.loads(path.read_text())
 
 
+def image_payloads(*pairs):
+    """Digest-pinned payload manifest entries.
+
+    The guest-image builder refuses any scenario payload without an explicit
+    sha256 pin (a mutable reference cannot back an immutable executable), so
+    every payload entry carries the digest of its source bytes.
+    """
+    entries = []
+    for destination, source in pairs:
+        bytes_data = Path(source).read_bytes()
+        entries.append({"destination": destination, "source": source,
+                        "sha256": hashlib.sha256(bytes_data).hexdigest()})
+    return entries
+
+
 def pack_image(prefix, key, report, manifest):
     """Build one guest scenario image from a validated manifest."""
     with tempfile.TemporaryDirectory(dir=launch.ASSETS, prefix=f"{prefix}-img-") as stage_name:
@@ -136,12 +152,11 @@ def transaction_images_p2(key):
                     "sha256": digest_value}
                    for name, digest_value
                    in report.get("libraries", {}).items()],
-        payloads=[
-            {"destination": "etc/httpd.conf",
-             "source": str(DEST / "httpd-scenario.conf")},
-            {"destination": "bin/sh", "source": str(busybox)},
-            {"destination": "bin/cat", "source": str(busybox)},
-        ],
+        payloads=image_payloads(
+            ("etc/httpd.conf", str(DEST / "httpd-scenario.conf")),
+            ("bin/sh", str(busybox)),
+            ("bin/cat", str(busybox)),
+        ),
     )
     manifest["interpreter_destination"] = "bin/httpd"
     root = pack_image("p2", key, report, manifest)
