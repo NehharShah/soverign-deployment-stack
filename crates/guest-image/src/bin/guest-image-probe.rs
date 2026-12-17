@@ -15,6 +15,10 @@ fn run() -> std::io::Result<()> {
     };
     let error = |message| io::Error::other(message);
     let restricted = MsFlags::MS_NOSUID | MsFlags::MS_NODEV | MsFlags::MS_NOEXEC;
+    // Bring loopback up: the kernel only registers the lo device, it never
+    // assigns 127.0.0.1 — the guests are minimal (no ifup/netbase), and the
+    // issue-212 tcp bridge dials 127.0.0.1 in-guest (ENETUNREACH otherwise,
+    // observed run 50004459949). Busybox needs /proc mounted for ifconfig.
     mount(
         Some("proc"),
         "/proc",
@@ -29,6 +33,12 @@ fn run() -> std::io::Result<()> {
         restricted | MsFlags::MS_RDONLY,
         None::<&str>,
     )?;
+    std::process::Command::new("/bin/busybox")
+        .args(["ifconfig", "lo", "127.0.0.1", "up"])
+        .status()
+        .and_then(|status| if status.success() { Ok(()) } else {
+            Err(error("loopback bring-up failed"))
+        })?;
     let early_mounts = fs::read_to_string("/proc/mounts")?;
     let dev_mount = early_mounts
         .lines()
