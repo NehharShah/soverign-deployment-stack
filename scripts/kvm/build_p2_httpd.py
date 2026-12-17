@@ -161,6 +161,7 @@ def build_from_source(session_dir, httpd_src):
               '--with-pcre=' + str(install_root / 'bin' / 'pcre-config'),
               '--enable-cgi=static', '--enable-unixd=static',
               '--enable-log-config=static', '--enable-alias=static',
+              '--enable-authz-core=static',
               '--with-mpm=event',
               '--without-apr-memcache', '--without-berkeley-db',
               '--without-sqlite3', '--without-pgsql', '--without-mysql',
