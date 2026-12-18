@@ -73,6 +73,12 @@ MaxRequestWorkers 4
 User "#65534"
 Group "#65534"
 PidFile /scratch/httpd.pid
+# mod_cgid (replaces the mod_cgi path) needs a writable socket path next to
+# the rest of the runtime state; run 50233182475 showed the statically
+# linked mod_cgi cutting the CGI body after its first socket write (raw
+# ~headers + 'sovereign\n', then EOF), so the lane serves the same
+# ScriptAlias tree through the cgid daemon instead.
+ScriptSock "/scratch/cgid.sock"
 ErrorLog /dev/console
 LogLevel debug
 CustomLog /dev/null common
@@ -171,7 +177,7 @@ def build_from_source(session_dir, httpd_src):
               '--with-apr=' + str(install_root / 'bin' / 'apr-1-config'),
               '--with-apr-util=' + str(install_root / 'bin' / 'apu-1-config'),
               '--with-pcre=' + str(install_root / 'bin' / 'pcre-config'),
-              '--enable-cgi=static', '--enable-unixd=static',
+              '--enable-cgid=static', '--enable-unixd=static',
               '--enable-log-config=static', '--enable-alias=static',
               '--enable-authz-core=static',
               '--with-mpm=prefork',
