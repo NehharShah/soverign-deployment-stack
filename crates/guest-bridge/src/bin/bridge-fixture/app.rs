@@ -502,16 +502,23 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
     // wire-bound prefix from an actually short reply. `data` is the shaped
     // bytes the host received.
     let raw_bytes = reply.len();
-    let mut reply = condense_http_reply(reply);
+    let condense_source = std::mem::take(&mut reply);
+    let mut reply = condense_http_reply(condense_source.clone());
     let shaped = raw_bytes != reply.len();
     reply.truncate(sovereign_protocol::ingress::MAX_BODY);
     let reply_text = String::from_utf8_lossy(&reply)
         .escape_debug()
         .take(200)
         .collect::<String>();
+    // The RAW prefix is the httpd-side truth (its own advertised
+    // Content-Length etc.); the shaped `data` is what the host received.
+    let raw_text = String::from_utf8_lossy(&condense_source)
+        .escape_debug()
+        .take(160)
+        .collect::<String>();
     trace(&format!(
         "SOVEREIGN_212 done port={port} raw_bytes={raw_bytes} shaped={shaped} \
-         wire={} data={reply_text}\n",
+         wire={} data={reply_text} raw={raw_text}\n",
         reply.len()
     ));
     Ok(String::from_utf8_lossy(&reply).into_owned())
