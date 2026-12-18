@@ -76,7 +76,7 @@ PidFile /scratch/httpd.pid
 # mod_cgid (replaces the mod_cgi path) needs a writable socket path next to
 # the rest of the runtime state; run 50233182475 showed the statically
 # linked mod_cgi cutting the CGI body after its first socket write (raw
-# ~headers + 'sovereign\n', then EOF), so the lane serves the same
+# ~headers + one short body write, then EOF), so the lane serves the same
 # ScriptAlias tree through the cgid daemon instead.
 ScriptSock "/scratch/cgid.sock"
 ErrorLog /dev/console
