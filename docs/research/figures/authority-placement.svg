@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" role="img" aria-label="Conventional deployments let a compromised guest reach the network, the metadata service and mounted credentials. In Sovereign, the only path out is a bounded vsock request to a host gateway that performs one modeled operation.">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0b0b0b"/></marker>
+  </defs>
+  <rect width="960" height="400" fill="#ffffff"/>
+  <g font-family="Inter, Helvetica, Arial, sans-serif" font-size="13" fill="#0b0b0b">
+    <text x="20" y="26" font-weight="700" font-size="16">Conventional VM or container</text>
+    <rect x="20" y="60" width="170" height="250" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+    <text x="105" y="88" text-anchor="middle" font-weight="600">Compromised guest</text>
+    <text x="105" y="108" text-anchor="middle">root + kernel</text>
+    <text x="105" y="128" text-anchor="middle">mounted token</text>
+    <line x1="190" y1="120" x2="330" y2="90" stroke="#0b0b0b" stroke-width="1.5" marker-end="url(#ar)"/>
+    <text x="260" y="88" text-anchor="middle" font-size="12">NIC: any route</text>
+    <line x1="190" y1="190" x2="330" y2="190" stroke="#0b0b0b" stroke-width="1.5" marker-end="url(#ar)"/>
+    <text x="260" y="180" text-anchor="middle" font-size="12">169.254.169.254</text>
+    <line x1="190" y1="260" x2="330" y2="290" stroke="#0b0b0b" stroke-width="1.5" marker-end="url(#ar)"/>
+    <text x="258" y="262" text-anchor="middle" font-size="12">ambient creds</text>
+    <rect x="335" y="70" width="120" height="40" fill="none" stroke="#0b0b0b"/><text x="395" y="95" text-anchor="middle">internet</text>
+    <rect x="335" y="170" width="120" height="40" fill="none" stroke="#0b0b0b"/><text x="395" y="195" text-anchor="middle">node IAM role</text>
+    <rect x="335" y="270" width="120" height="40" fill="none" stroke="#0b0b0b"/><text x="395" y="295" text-anchor="middle">cloud APIs</text>
+    <text x="20" y="350" font-size="12">The attacker inherits whatever the workload</text>
+    <text x="20" y="368" font-size="12">could reach.</text>
+
+    <line x1="490" y1="40" x2="490" y2="380" stroke="#0b0b0b" stroke-dasharray="3 5" opacity=".5"/>
+
+    <text x="520" y="26" font-weight="700" font-size="16">Sovereign</text>
+    <rect x="520" y="60" width="150" height="250" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+    <text x="595" y="88" text-anchor="middle" font-weight="600">Compromised guest</text>
+    <text x="595" y="108" text-anchor="middle">root + kernel</text>
+    <text x="595" y="128" text-anchor="middle">only lo, no NIC</text>
+    <text x="595" y="148" text-anchor="middle">no route table</text>
+    <line x1="670" y1="200" x2="738" y2="200" stroke="#0b0b0b" stroke-width="2.5" marker-end="url(#ar)"/>
+    <text x="704" y="190" text-anchor="middle" font-size="12">vsock</text>
+    <text x="704" y="222" text-anchor="middle" font-size="12">bounded frame</text>
+    <rect x="742" y="120" width="120" height="160" fill="none" stroke="#0b0b0b" stroke-width="3"/>
+    <text x="802" y="146" text-anchor="middle" font-weight="600">Host gateway</text>
+    <text x="802" y="172" text-anchor="middle" font-size="12">host identity</text>
+    <text x="802" y="192" text-anchor="middle" font-size="12">policy snapshot</text>
+    <text x="802" y="212" text-anchor="middle" font-size="12">grant budget</text>
+    <text x="802" y="232" text-anchor="middle" font-size="12">short-lived creds</text>
+    <text x="802" y="258" text-anchor="middle" font-size="12">evidence report</text>
+    <line x1="862" y1="200" x2="920" y2="200" stroke="#0b0b0b" stroke-width="1.5" marker-end="url(#ar)"/>
+    <text x="935" y="180" text-anchor="end" font-size="12">one modeled</text>
+    <text x="935" y="226" text-anchor="end" font-size="12">operation</text>
+    <text x="520" y="350" font-size="12">Credentials, identity, policy and routes all originate</text>
+    <text x="520" y="368" font-size="12">on the host. None of them come from the guest.</text>
+  </g>
+</svg>
