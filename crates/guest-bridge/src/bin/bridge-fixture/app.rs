@@ -382,6 +382,35 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
 /// diagnostics so `tcp-error:` replies stay within the MAX_BODY wire bound.
 const TCP_DEADLINE: Duration = Duration::from_secs(4);
 
+/// Condense an HTTP-shaped reply to what the MAX_BODY-bounded wire can carry
+/// and the probes assert on (issue #212): the status line, the separator, and
+/// the body. The scenario servers answer with RFC 7230 header blocks, and a
+/// header block alone can exceed MAX_BODY — the pinned httpd's own response
+/// headers occupy 131 bytes before the body — so keeping the raw reply made
+/// every body arrive past the wire truncation and disguised mod_cgi's body
+/// relay as a "header-only 200" (the whole-P2 bytes=128 ratchet, whose stamp
+/// ends mid-header at `Content-Type: text/plain\r`). Like `drive_cgi`, the
+/// in-guest bridge shapes the reply itself; the middle headers are dropped,
+/// never synthesized. A non-HTTP reply (redis) passes through untouched, and
+/// any reply whose header block never terminates is also passed through
+/// unshaped so the boundaries stay observable.
+fn condense_http_reply(reply: Vec<u8>) -> Vec<u8> {
+    if !reply.starts_with(b"HTTP/") {
+        return reply;
+    }
+    let Some(header_end) = reply.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return reply;
+    };
+    let status_end = reply
+        .windows(2)
+        .position(|w| w == b"\r\n")
+        .unwrap_or(reply.len());
+    let mut condensed = reply[..status_end].to_vec();
+    condensed.extend_from_slice(b"\r\n\r\n");
+    condensed.extend_from_slice(&reply[header_end + 4..]);
+    condensed
+}
+
 fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
     let port: u16 = port
         .parse()
@@ -390,15 +419,44 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
     // transaction never outlives TCP_DEADLINE — per-call timeouts that stack
     // would triple the app thread's envelope.
     let deadline = Instant::now() + TCP_DEADLINE;
+    let dial = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), TCP_DEADLINE)
+        .map_err(|error| io::Error::other(format!("tcp:conn:{}", error.kind())));
+    // Bounded in-guest trace of the TCP bridge path (issue #212 diagnostics):
+    // the harness-captured serial console is the only channel that survives
+    // an app-side stall, so each dial step stamps it (port + step + kind).
+    fn trace(message: &str) {
+        use std::io::Write as _;
+        if let Ok(mut console) = std::fs::OpenOptions::new()
+            .append(true)
+            .open("/dev/console")
+        {
+            let _ = console.write_all(message.as_bytes());
+        }
+    }
+    let traced_kind = dial.as_ref().map(|_| "ok").unwrap_or("err");
+    trace(&format!(
+        "SOVEREIGN_212 dial port={port} kind={traced_kind}\n"
+    ));
     let mut stream =
-        TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), TCP_DEADLINE)
-            .map_err(|error| io::Error::other(format!("tcp:conn:{}", error.kind())))?;
-    stream.set_write_timeout(Some(deadline.saturating_duration_since(Instant::now())))?;
+        dial.map_err(|error| io::Error::other(format!("tcp:conn:{}", error.kind())))?;
+    trace("SOVEREIGN_212 connected\n");
+    stream
+        .set_write_timeout(Some(deadline.saturating_duration_since(Instant::now())))
+        .map_err(|error| io::Error::other(format!("tcp:wtimeout:{}", error.kind())))?;
     stream
         .write_all(body)
         .map_err(|error| io::Error::other(format!("tcp:write:{}", error.kind())))?;
     let mut reply = Vec::new();
     const IDLE_SLICE: Duration = Duration::from_millis(150);
+    // Idle quiet-window: a stream server (redis) answers in one segment, but
+    // a CGI gateway streams headers first and the body later (observed as a
+    // whole-P2 run of done bytes=128 responses: the headers arrived in the
+    // first slice and this loop broke on the first idle slice with data
+    // buffered, dropping every body). Break only after the connection has
+    // been quiet for IDLE_QUIET since the LAST data — never merely because
+    // data was seen. The overall transaction deadline is unchanged.
+    const IDLE_QUIET: Duration = Duration::from_millis(350);
+    let mut last_data = Instant::now();
     loop {
         stream.set_read_timeout(Some(
             IDLE_SLICE.min(deadline.saturating_duration_since(Instant::now())),
@@ -406,20 +464,24 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
         let mut chunk = [0u8; 1024];
         match stream.read(&mut chunk) {
             Ok(0) => break,
-            Ok(n) => reply.extend_from_slice(&chunk[..n]),
+            Ok(n) => {
+                reply.extend_from_slice(&chunk[..n]);
+                last_data = Instant::now();
+            }
             // WouldBlock here means: during the idle slice, no NEW bytes
-            // arrived. With bytes already collected the reply is complete —
-            // without any, the service is still computing, so keep reading
-            // until the deadline. Either way this is an ended shape, never a
-            // failure, and a stream server that never closes cannot hold the
-            // app thread beyond one idle slice after its reply.
+            // arrived. Without any bytes yet the service is still computing,
+            // so keep reading until the deadline; with bytes already
+            // collected, end only after IDLE_QUIET since the last data —
+            // an ended shape, never a failure, and a stream server that
+            // never closes cannot hold the app thread beyond the quiet
+            // window after its reply.
             Err(error)
                 if matches!(
                     error.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                 ) =>
             {
-                if reply.is_empty() && Instant::now() < deadline {
+                if Instant::now() < deadline && last_data.elapsed() < IDLE_QUIET {
                     continue;
                 }
                 break;
@@ -435,7 +497,30 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
             break;
         }
     }
+    // The stamp records the RAW reply byte count (pre-truncation) and keeps
+    // the wire prefix in `data`, so grading evidence distinguishes a
+    // wire-bound prefix from an actually short reply. `data` is the shaped
+    // bytes the host received.
+    let raw_bytes = reply.len();
+    let condense_source = std::mem::take(&mut reply);
+    let mut reply = condense_http_reply(condense_source.clone());
+    let shaped = raw_bytes != reply.len();
     reply.truncate(sovereign_protocol::ingress::MAX_BODY);
+    let reply_text = String::from_utf8_lossy(&reply)
+        .escape_debug()
+        .take(200)
+        .collect::<String>();
+    // The RAW prefix is the httpd-side truth (its own advertised
+    // Content-Length etc.); the shaped `data` is what the host received.
+    let raw_text = String::from_utf8_lossy(&condense_source)
+        .escape_debug()
+        .take(160)
+        .collect::<String>();
+    trace(&format!(
+        "SOVEREIGN_212 done port={port} raw_bytes={raw_bytes} shaped={shaped} \
+         wire={} data={reply_text} raw={raw_text}\n",
+        reply.len()
+    ));
     Ok(String::from_utf8_lossy(&reply).into_owned())
 }
 
@@ -459,8 +544,30 @@ fn arm_daemon(argv: &str) -> io::Result<Child> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(daemon_stderr());
     command.spawn()
+}
+
+/// One writable in-guest sink for daemon diagnostics (issue #212 ladder).
+/// The scenario daemons are buster/glibc ELFs run through the staged loader;
+/// when one dies before serving, the host side previously saw silence. The
+/// daemon's stderr lands on the SERIAL CONSOLE (the harness captures
+/// /dev/console and the KVM job logs it) so a dead daemon's own error text
+/// is durable evidence even when the fixture itself is gone; /scratch is
+/// the fallback (truncated per arm) for the `daemon-peek` tail, and null
+/// stderr is the last resort.
+fn daemon_stderr() -> Stdio {
+    use std::fs::OpenOptions;
+    if let Ok(console) = OpenOptions::new().append(true).open("/dev/console") {
+        return Stdio::from(console);
+    }
+    OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open("/scratch/daemon.err")
+        .map(Stdio::from)
+        .unwrap_or(Stdio::null())
 }
 
 pub fn start() -> io::Result<App> {
@@ -715,6 +822,35 @@ pub fn control(app: &App, bytes: &[u8]) -> io::Result<Vec<u8>> {
                 let _ = child.wait();
             }
             Ok(b"OK".to_vec())
+        }
+        // Bounded in-guest daemon diagnostics (issue #212): liveness plus the
+        // tail of the daemon's captured stderr. Never more than one small
+        // reply; the diagnostics philosophy of the php lane (bounded
+        // host-visible reasons instead of dropped connections).
+        b"daemon-peek" => {
+            let status = match state.daemon.as_mut() {
+                Some(child) => match child.try_wait() {
+                    Ok(Some(status)) => format!(
+                        "exited:{}",
+                        status
+                            .code()
+                            .map(|code| code.to_string())
+                            .unwrap_or_else(|| "signal".to_string())
+                    ),
+                    Ok(None) => "alive".to_string(),
+                    Err(error) => format!("wait-error:{error}"),
+                },
+                None => "disarmed".to_string(),
+            };
+            let tail = std::fs::read("/scratch/daemon.err")
+                .map(|bytes| {
+                    let start = bytes.len().saturating_sub(96);
+                    String::from_utf8_lossy(&bytes[start..]).into_owned()
+                })
+                .unwrap_or_default();
+            let mut reply = format!("{status}|{tail}").into_bytes();
+            reply.truncate(160);
+            Ok(reply)
         }
         b"sentinel" => match std::fs::read(SENTINEL) {
             Ok(bytes) if bytes.len() <= sovereign_protocol::ingress::MAX_BODY => Ok(bytes),

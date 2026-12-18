@@ -57,12 +57,30 @@ PIPE = '|'
 # writable scratch tmpfs.
 # Written next to the staged binary so the runner image packs the same digest.
 HTTPD_CONF = b"""\
-ServerRoot "/scratch/apache-root"
+ServerRoot "/scratch"
+ServerName 127.0.0.1
 Listen 127.0.0.1:8080
+# The machine cgroup caps pids at 64 (the digests run shows the whole
+# guest's budget); mpm_event's default pool (up to ~4 children times
+# many threads each) exceeds it, so the children die in a silent loop
+# before the accept backlog is ever drained - the observed dial-ok
+# bytes=0. A small prefork-style budget fits the cap by design.
+StartServers 2
+ServerLimit 4
+MinSpareServers 1
+MaxSpareServers 3
+MaxRequestWorkers 4
 User "#65534"
 Group "#65534"
 PidFile /scratch/httpd.pid
-ErrorLog /dev/stderr
+# mod_cgid (replaces the mod_cgi path) needs a writable socket path next to
+# the rest of the runtime state; run 50233182475 showed the statically
+# linked mod_cgi cutting the CGI body after its first socket write (raw
+# ~headers + one short body write, then EOF), so the lane serves the same
+# ScriptAlias tree through the cgid daemon instead.
+ScriptSock "/scratch/cgid.sock"
+ErrorLog /dev/console
+LogLevel debug
 CustomLog /dev/null common
 DocumentRoot "/scratch"
 <Directory "/">
@@ -74,10 +92,10 @@ DocumentRoot "/scratch"
     AllowOverride None
     Require all granted
 </Directory>
-ScriptAlias /cgi-bin/ "/scratch/cgi-bin/"
-<Directory "/scratch/cgi-bin">
+ScriptAlias /cgi-bin/ "/bin/"
+<Directory "/bin">
     AllowOverride None
-    Options None
+    Options +ExecCGI
     Require all granted
 </Directory>
 """
@@ -159,7 +177,10 @@ def build_from_source(session_dir, httpd_src):
               '--with-apr=' + str(install_root / 'bin' / 'apr-1-config'),
               '--with-apr-util=' + str(install_root / 'bin' / 'apu-1-config'),
               '--with-pcre=' + str(install_root / 'bin' / 'pcre-config'),
-              '--enable-cgi', '--with-mpm=event',
+              '--enable-cgid=static', '--enable-unixd=static',
+              '--enable-log-config=static', '--enable-alias=static',
+              '--enable-authz-core=static',
+              '--with-mpm=prefork',
               '--without-apr-memcache', '--without-berkeley-db',
               '--without-sqlite3', '--without-pgsql', '--without-mysql',
               '--without-odbc'], httpd_src)
@@ -240,6 +261,14 @@ def main(argv_key=None):
         from build_php_cgi import elf_interpreter, library_inventory, require_x86_64_elf
         require_x86_64_elf(staged.read_bytes())
         libraries = library_inventory(staged)
+        # Stage the whole ldd closure durably under DEST: the inventory paths
+        # live in this session's TemporaryDirectory (deleted on return), and
+        # the runner image packs these sources AFTER the lane exits. Digests
+        # differ per key (distinct apr/pcre builds), so stage per key.
+        libs_dir = DEST / f'httpd-libs-{key}'
+        if libs_dir.is_dir():
+            shutil.rmtree(str(libs_dir))
+        libs_dir.mkdir(parents=True, exist_ok=True)
         interp = elf_interpreter(staged)
         if interp is not None:
             if not Path(interp).is_file():
@@ -251,6 +280,11 @@ def main(argv_key=None):
                 'path': interp,
             }
             libraries = dict(sorted(libraries.items()))
+        for name, entry in libraries.items():
+            staged_library = libs_dir / name
+            staged_library.write_bytes(Path(entry['path']).read_bytes())
+            staged_library.chmod(0o755)
+            entry['path'] = str(staged_library)
         conf_path = DEST / 'httpd-scenario.conf'
         conf_path.write_bytes(HTTPD_CONF)
         return record('OBTAINED',
