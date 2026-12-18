@@ -92,6 +92,17 @@ server class (P2), database service class (P3). It stays a private-lab
 statement and inherits `PUBLICATION_POLICY.md`'s refusal rule: no favorable
 headline claim from a bundle lacking Gate evidence.
 
+## Executed (2026-12-18, run 50272884398)
+
+All three classes executed in the same KVM job — see
+`docs/evidence/212.md` and the bundle `runs/issue212-report.json`
+(every scenario leg true, no replaced legs). The generality claim is
+NOW made in that private-lab scope: same runner, taxonomy and host-side
+oracle machinery across PHP-CGI, httpd and redis; three distinct
+ingress lanes; P3 carries the negative-evidence property. The
+availability-family gap recorded in `SCENARIO_SELECTION.md` still
+stands; nothing here publishes a diversity claim.
+
 ## Hardware gate and failure recording
 
 Both scenario legs run on the disposable hosted-KVM runner path via the
