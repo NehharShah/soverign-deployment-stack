@@ -38,6 +38,10 @@ a named commit.
 - [research/landscape.md](research/landscape.md): the collision and
   falsification review behind the research decision, with per-project
   comparisons and evidence gaps recorded.
+- [research/bounding-the-weird-machine.md](research/bounding-the-weird-machine.md):
+  research note on post-compromise authority, written in response to
+  AI-driven exploit reliability; summarizes evidence 018 and the Breach
+  Atlas gates without adding new claims.
 
 ## Integration and enterprise boundaries
 
