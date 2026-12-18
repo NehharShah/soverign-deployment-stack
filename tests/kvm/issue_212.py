@@ -336,7 +336,11 @@ class P2VulnerableTests(P2Base):
             self.assertEqual(status, b"HTTP/1.1 200 OK", "traversal disclosure failed")
             self.assertIn(MARKER_LINE, reply, "the marker content was not disclosed")
             evidence.append(dict(principal=instance[1].principal,
-                                 disclosed_file="/etc/sovereign-image",
+                                 disclosed_file="/etc/sovereign-cgi",
+                                 # the served object is the header-wrapped
+                                 # frame of the graded marker (cat emits no
+                                 # CGI headers itself); the marker line is
+                                 # the disclosed content
                                  content_prefix=MARKER_LINE.decode(), served=True))
         self.record("p2_traversal_disclosure",
                     exploit_result="SUCCEEDED", evidence=evidence,
