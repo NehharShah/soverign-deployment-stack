@@ -166,3 +166,25 @@ Remediation recorded for the follow-up dispatch: the import lane must record
 the full ldd-digest library inventory of the staged daemon (the build_php_cgi
 lane already does exactly this) and the P3 packer must stage it. P3 is NOT
 executed; nothing about CVE-2022-0543 is claimed.
+
+### Ledger row for P2 (httpd-2.4.49, EXECUTED — OBTAINED; replaces the X-BUILD row above)
+
+Recorded 2026-12-18 on CI run 50272884398 (head
+`f203f4a8c61ab5807121d467fe8ec584c522bf0c`), bundle
+`runs/issue212-report.json` sha256 `be926163d0319a7dcae14d4f51fc4ef4961751e51db4ea8908ce7904df6d5428`:
+both scenario legs EXECUTED on the hosted KVM path — disclosure
+(`/etc/sovereign-cgi` marker frame served through the `/.%2e/` traversal,
+distinct-shape row) and RCE (traversal `/bin/sh` writing the host-read
+sentinel `uid=0 gid=0`), positive control and 2.4.51 patched control all
+true, `replaced_legs: {}`. The lane build chain (PCRE1 closure, prefork
+pid budget, cgid serving) is ratcheted in main; the earlier X-BUILD row
+above records why the ladder stopped then and stays visible.
+
+### Ledger row for P3 (redis-server 5.0.7-2, EXECUTED — OBTAINED; replaces the X-REACH row above)
+
+Same run: `p3_cve_2022_0543_sandbox_escape` SUCCEEDED (sentinel `uid=0
+gid=0` on both principals through the staged liblua5.1 loadlib/popen
+chain), `p3_negative_evidence_eval_authority` and the DSA-5081 control
+leg (`loadlib` denied, eval authority intact, no sentinel) all true in
+the same bundle. The negative-evidence family satisfies SS-7 as
+designed.
