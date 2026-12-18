@@ -55,8 +55,17 @@ replacements that stop the ladder per `EXECUTION_ROADMAP.md`.
       create the .local/kvm staging directory before the first download
       (P2), and the built httpd bytes must be passed to the ELF
       validator (Path is not bytes). Merged as PRs 262-264.
-- [ ] Hosted-KVM dispatch run; bundles → `runs/` with sha256 rows; ledger
+- [x] Hosted-KVM dispatch run; bundles → `runs/` with sha256 rows; ledger
       execution rows; generality statement or honest X-replacements.
+      Executed 2026-12-18: CI run 50272884398, all four scenario legs
+      true, bundle `runs/issue212-report.json` (sha256 be926163…)
+      committed verbatim, ledger rows appended, evidence
+      `docs/evidence/212.md`, generality statement in
+      `P2_P3_RUN_DESIGN.md`. Ladder record: the executed-leg ratchets
+      are PRs #314-#322 (fixture wire-bound condensation; payload CGI
+      contract; cgid lane; conf escape; raw-reply stamping; no-CL
+      payloads; quoted argv tail — the field-splitting root cause;
+      write-leg status honesty; disclosure record honesty).
 
 ## Decisions
 
