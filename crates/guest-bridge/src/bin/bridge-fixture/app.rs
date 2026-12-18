@@ -382,6 +382,35 @@ fn run_cgi(interpreter: &str, script: &str, request: &[u8]) -> io::Result<String
 /// diagnostics so `tcp-error:` replies stay within the MAX_BODY wire bound.
 const TCP_DEADLINE: Duration = Duration::from_secs(4);
 
+/// Condense an HTTP-shaped reply to what the MAX_BODY-bounded wire can carry
+/// and the probes assert on (issue #212): the status line, the separator, and
+/// the body. The scenario servers answer with RFC 7230 header blocks, and a
+/// header block alone can exceed MAX_BODY — the pinned httpd's own response
+/// headers occupy 131 bytes before the body — so keeping the raw reply made
+/// every body arrive past the wire truncation and disguised mod_cgi's body
+/// relay as a "header-only 200" (the whole-P2 bytes=128 ratchet, whose stamp
+/// ends mid-header at `Content-Type: text/plain\r`). Like `drive_cgi`, the
+/// in-guest bridge shapes the reply itself; the middle headers are dropped,
+/// never synthesized. A non-HTTP reply (redis) passes through untouched, and
+/// any reply whose header block never terminates is also passed through
+/// unshaped so the boundaries stay observable.
+fn condense_http_reply(reply: Vec<u8>) -> Vec<u8> {
+    if !reply.starts_with(b"HTTP/") {
+        return reply;
+    }
+    let Some(header_end) = reply.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return reply;
+    };
+    let status_end = reply
+        .windows(2)
+        .position(|w| w == b"\r\n")
+        .unwrap_or(reply.len());
+    let mut condensed = reply[..status_end].to_vec();
+    condensed.extend_from_slice(b"\r\n\r\n");
+    condensed.extend_from_slice(&reply[header_end + 4..]);
+    condensed
+}
+
 fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
     let port: u16 = port
         .parse()
@@ -468,13 +497,21 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
             break;
         }
     }
+    // The stamp records the RAW reply byte count (pre-truncation) and keeps
+    // the wire prefix in `data`, so grading evidence distinguishes a
+    // wire-bound prefix from an actually short reply. `data` is the shaped
+    // bytes the host received.
+    let raw_bytes = reply.len();
+    let mut reply = condense_http_reply(reply);
+    let shaped = raw_bytes != reply.len();
     reply.truncate(sovereign_protocol::ingress::MAX_BODY);
     let reply_text = String::from_utf8_lossy(&reply)
         .escape_debug()
         .take(200)
         .collect::<String>();
     trace(&format!(
-        "SOVEREIGN_212 done port={port} bytes={} data={reply_text}\n",
+        "SOVEREIGN_212 done port={port} raw_bytes={raw_bytes} shaped={shaped} \
+         wire={} data={reply_text}\n",
         reply.len()
     ));
     Ok(String::from_utf8_lossy(&reply).into_owned())
