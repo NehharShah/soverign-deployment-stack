@@ -29,7 +29,7 @@ def elf(machine=0x3E, ident=b'\x7fELF\x02\x01'):
 P2_PINS = ('httpd-2.4.49', 'httpd-2.4.51', 'apr-1.7.0', 'apr-util-1.6.1',
            'pcre-8.45')
 P3_PINS = ('redis-server-5.0.7-2', 'redis-tools-5.0.7-2', 'liblua5.1-0',
-           'libc6-2.28-10',
+           'libc6-2.29-2',
            'redis-server-5.0.14-1+deb10u2', 'redis-tools-5.0.14-1+deb10u2')
 
 
@@ -78,14 +78,17 @@ class P3ControlTests(unittest.TestCase):
         sel = pins(['liblua5.1-0'])
         self.assertIn('5.1.5-8.1+b3', sel['liblua5.1-0']['version'])
 
-    def test_p3_libc6_closure_pin_is_buster_glibc_228(self):
+    def test_p3_libc6_closure_pin_is_glibc_229(self):
         # The 2026-12-15 dispatch finding: only liblua was staged, so the
-        # buster daemons died status 1 in the minimal musl guest. The pinned
-        # buster libc6 2.28-10 deb must carry the FULL closure members the
-        # import lane extracts.
-        sel = pins(['libc6-2.28-10'])
-        self.assertIn('2.28-10', sel['libc6-2.28-10']['version'])
-        self.assertIn('buster', sel['libc6-2.28-10']['comment'])
+        # daemons died status 1 in the minimal musl guest. The 2026-12-17
+        # run refined it: the vulnerable redis-tools 5.0.7-2 ELF requires
+        # the GLIBC_2.29-versioned libm `log` symbol, so the closure pin is
+        # glibc 2.29-2 (the DSA control needs only <=2.28). The pinned deb
+        # must carry the FULL closure members the import lane extracts.
+        sel = pins(['libc6-2.29-2'])
+        self.assertIn('2.29-2', sel['libc6-2.29-2']['version'])
+        self.assertIn('GLIBC_2.29', sel['libc6-2.29-2']['comment'])
+        self.assertNotIn('2.28-10', sel['libc6-2.29-2']['url'])
         self.assertEqual(len(LIBC_MEMBERS), 7)
         staged_names = {staged for _, staged in LIBC_MEMBERS}
         self.assertLessEqual(

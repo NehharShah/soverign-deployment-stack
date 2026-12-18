@@ -141,6 +141,21 @@ mod fixture {
             // reachable, not the boundary weaker.
             Some("size=8388608,mode=0777"),
         )?;
+        // Bring loopback up: the kernel only registers the lo device, it never
+        // assigns 127.0.0.1 — the scenario guest has no ifup/netbase, and the
+        // issue-212 tcp bridge dials 127.0.0.1 in-guest (ENETUNREACH otherwise,
+        // observed run 50011417002 even with the probe init fixed: scenario
+        // images run THIS binary as init, not guest-image-probe).
+        std::process::Command::new("/bin/busybox")
+            .args(["ifconfig", "lo", "127.0.0.1", "up"])
+            .status()
+            .and_then(|status| {
+                if status.success() {
+                    Ok(())
+                } else {
+                    Err(io::Error::other("loopback bring-up failed"))
+                }
+            })?;
         println!("SOVEREIGN_010_INVENTORY_BEGIN");
         for (kind, directory) in [("net", "/sys/class/net"), ("block", "/sys/class/block")] {
             let mut entries: Vec<_> = fs::read_dir(directory)?

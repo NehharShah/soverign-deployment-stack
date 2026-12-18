@@ -14,22 +14,20 @@
   M0-F2 policed only by doc wording) is removed. PUBLICATION_POLICY
   refusal recorded; Gate 2 remains NOT PASSED with binding re-run
   conditions in ADVERSARIAL_REVIEW.md. Gate 1 re-confirmed.
-- Active 2026-12-16: issue #212 resumption step 1 (branch
-  issue-212-pcre-ldd) — both 2026-12-15 dispatch root causes fixed:
-  (a) P2 pins PCRE1 pcre-8.45 with `--with-pcre=.../pcre-config`
-  (httpd 2.4.49/2.4.51 predate PCRE2; regression tests pin the rule);
-  (b) P3 imports and stages the daemons' full buster runtime closure
-  (libc6 2.28-10 loader+libc+libm+libpthread+libdl+libcrypt+librt;
-  libatomic1, libgcc1, libstdc++6, libhiredis0.14, libjemalloc2,
-  lua-bitop, lua-cjson — redis-tools 5.0.7-2 Depends are the record);
-  both P3 legs re-verify OBTAINED with the 16-digest closure and both
-  daemons run through the staged loader. Next: hosted-KVM dispatch of
-  the P2/P3 scenario legs; flip P2's X-BUILD to OBTAINED; then the
-  steps may re-enter the KVM job; bundles, fresh review, generality
-  statement.
-- Remaining backlog: #212 (M2 scenario runs + runner generality —
-  inherits the Gate-2 re-run conditions as binding prerequisites),
-  #213 (M3).
+- Completed 2026-12-18: issue #212 (M2 P2/P3 scenario runs) pending
+  only the fresh adversarial review + evidence PR — CI run 50272884398
+  (head f203f4a8c61ab5807121d467fe8ec584c522bf0c) carries the FULL
+  matrix: P2VulnerableTests/P2ControlTests/P3VulnerableTests/
+  P3ControlTests ALL true, replaced_legs {}. Bundle
+  runs/issue212-report.json (sha256 be926163…) committed verbatim;
+  ledger rows appended (P2 EXECUTED replaces X-BUILD, P3 EXECUTED
+  replaces X-REACH); docs/evidence/212.md written; generality
+  statement (three application classes, private-lab scope, diversity
+  claim withheld) in P2_P3_RUN_DESIGN.md. The executed-leg ratchets
+  are PRs #314–#322; the two former "blockers" were the fixture's own
+  MAX_BODY truncation and shell field-splitting of an unquoted payload
+  argv tail (never httpd). Gate 2 conditions remain untouched.
+- Remaining backlog: #213 (M3).
 - Standing conditions carried forward: KVM/TLC/cross-platform legs run
   only on CI dispatch for non-PR branches; ordinary PR CI intentionally
   skips them. The maintainer-owned release blockers remain in

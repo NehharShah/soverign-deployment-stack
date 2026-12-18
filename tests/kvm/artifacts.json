@@ -101,11 +101,11 @@
     "url": "https://downloads.sourceforge.net/project/pcre/pcre/8.45/pcre-8.45.tar.gz",
     "sha256": "4e6ce03e0336e8b4a3d6c2b70b1c5e18590a5673a98186da90d4f33c23defc09"
   },
-  "libc6-2.28-10": {
-    "version": "2.28-10-debian-buster-amd64",
-    "comment": "Scenario P3 import (issue #212): buster's glibc 2.28-10, pinned because the imported redis-server daemons (5.0.7-2 and the DSA fix control) and liblua5.1 are buster ELF images whose FULL loader closure (libc-2.28.so loader ld-2.28.so, libc, libm, libpthread, libdl, libcrypt — glibc 2.28 still packs libcrypt/libpthread/libdl inside libc6; the soname entries in the deb are symlinks so the lane stages the real -2.28.so files) must be staged into the minimal guest or daemon-on fails status 1. Period-correct snapshot matching the 5.0.7-2 import date; both P3 legs use the same libc digest. Digest computed 2026-12-16.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/glibc/libc6_2.28-10_amd64.deb",
-    "sha256": "6f703e27185f594f8633159d00180ea1df12d84f152261b6e88af75667195a79"
+  "libc6-2.29-2": {
+    "version": "2.29-2-debian-amd64",
+    "comment": "Scenario P3 import (issue #212): glibc 2.29-2, pinned because the vulnerable redis-tools 5.0.7-2 multioctl ELF (staged as the redis-server daemon) requires the GLIBC_2.29-versioned libm `log` symbol — verified in its .gnu.version_r and observed in-guest as '/lib/libm.so.6: version GLIBC_2.29 not found' (run 49997949984); buster's 2.28-10 libm cannot satisfy it. glibc 2.29 serves both P3 legs (the DSA 5.0.14 control needs only <=2.28) and packs the full loader closure (ld, libc, libm, libpthread, libdl, libcrypt, librt; the soname entries in the deb are symlinks so the lane stages the real -2.29.so files). Digest computed 2026-12-17 from snapshot.debian.org/archive/debian/20190921T144743Z.",
+    "url": "https://snapshot.debian.org/archive/debian/20190921T144743Z/pool/main/g/glibc/libc6_2.29-2_amd64.deb",
+    "sha256": "60d16c63cb87f7a2079c99db03fc3adbafcb98dcc8bbdbbf9bb77deaf7cdb75c"
   },
   "libatomic1-8.3.0-6": {
     "version": "8.3.0-6-debian-buster-amd64",
