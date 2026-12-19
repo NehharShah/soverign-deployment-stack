@@ -27,7 +27,7 @@
   are PRs #314–#322; the two former "blockers" were the fixture's own
   MAX_BODY truncation and shell field-splitting of an unquoted payload
   argv tail (never httpd). Gate 2 conditions remain untouched.
-- Remaining backlog: #213 (M3).
+- Remaining backlog: #213 (M3) — IN PROGRESS: P4 Heartbleed (CVE-2014-0160) selection row ACCEPTED, both deb imports OBTAINED (2026-12-19); next: guest recipe + s_server/heartbeat scenario harness
 - Standing conditions carried forward: KVM/TLC/cross-platform legs run
   only on CI dispatch for non-PR branches; ordinary PR CI intentionally
   skips them. The maintainer-owned release blockers remain in

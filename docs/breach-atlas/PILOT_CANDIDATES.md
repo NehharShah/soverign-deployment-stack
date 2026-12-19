@@ -188,3 +188,39 @@ chain), `p3_negative_evidence_eval_authority` and the DSA-5081 control
 leg (`loadlib` denied, eval authority intact, no sentinel) all true in
 the same bundle. The negative-evidence family satisfies SS-7 as
 designed.
+
+## Accepted tranche 2 (M3 expansion — issue #213)
+
+### P4 — CVE-2014-0160 (OpenSSL TLS heartbeat read overrun, "Heartbleed") — ACCEPTED
+
+- Identity: KEV added 2014-04-08 (OpenSSL; CWE-119); Vulhub
+  `openssl/CVE-2014-0160` (retrieved 2026-12-19): affected OpenSSL 1.0.1
+  through 1.0.1f (1.0.2-beta/1.0.1a–1.0.1f listed in the upstream advisory),
+  fix 1.0.1g + Debian DSA-2896-1 (wheezy 1.0.1e-2+deb7u5, uploaded
+  2014-04-07). Primary-source range confirmation for THIS scenario: the
+  upstream fix boundary (1.0.1g) is confirmed by the DSA release notes and
+  the snapshot.debian.org fix upload exists with recorded digests; the
+  vulnerable 1.0.1e-2+deb7u4 upload predates it in wheezy main (both archived
+  and digest-pinned in `tests/kvm/artifacts.json` 2026-12-19). Rail: no GHSA
+  package-range check exists for a C library — the DSA + upstream advisory
+  are the range record, consistent with the BASIS caveat recorded for the
+  M1 trio.
+- Exploit signal: a malformed TLS heartbeat_request (length field 65535,
+  payload 1 byte) makes the vulnerable peer reply with a heartbeat that
+  returns up to 64 KiB of process memory beyond the 1-byte payload; the
+  oracle is marker bytes, planted immediately before the probe in s_server's
+  buffered request memory, appearing in the reply. No exploit succeeds on
+  the 1.0.1e-2+deb7u5 control with the identical transaction.
+- Feasibility: lane L2 — pure deb import (already proven: both legs
+  OBTAINED 2026-12-19, digests in `.local/kvm/openssl-artifact.json`), the
+  openssl binary plays BOTH server (s_server) and probe roles; glibc closure
+  recorded on the hosted path at pack time (issue #012 pattern).
+- Diversity: FIRST non-RCE scenario family in the corpus — memory
+  disclosure through an authenticated channel's protocol implementation, no
+  code execution anywhere in the exploit; satisfies the SCENARIO_SELECTION
+  M2-tranche requirement and SS-7 (a genuinely authorized TLS session is
+  the only authority abused).
+- Risk: digestive reproducibility of memory disclosure (heap layout
+  variance) — mitigated by planting a large marker buffer with repeated
+  pattern padding (standard heartbleed demonstration practice); the control
+  leg with the identical transaction must produce no marker.

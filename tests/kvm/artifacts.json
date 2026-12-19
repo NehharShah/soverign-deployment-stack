@@ -154,5 +154,29 @@
     "comment": "Scenario P3 patched negative control (issue #212): the matching redis-tools multioctl ELF for the DSA-5081-1 fixed redis-server control.",
     "url": "https://archive.debian.org/debian/pool/main/r/redis/redis-tools_5.0.14-1+deb10u2_amd64.deb",
     "sha256": "c3fcc65f76f397ee5f68a2e48ffbe7d6cfdb5e6d62d0e251c10ae2388a1ab2e4"
+  },
+  "openssl-1.0.1e-2+deb7u4": {
+    "version": "1.0.1e-2+deb7u4-debian-wheezy-amd64",
+    "comment": "Scenario P4 vulnerable artifact (issue #213 M3, lane L2): CVE-2014-0160 Heartbleed — OpenSSL 1.0.1e before the fix; TLS heartbeat read overrun (RFC 6520 deviation, dtls1_process_heartbeat/dtls1_process_heartbeat partial read bounds). Pinned from snapshot.debian.org archive/debian/20140202T163543Z (pre-fix wheezy main). The /usr/bin/openssl ELF (with s_server) plus libcrypto/libssl 1.0.0 members stage the in-guest TLS listener. Digests computed 2026-12-19.",
+    "url": "https://snapshot.debian.org/archive/debian/20140202T163543Z/pool/main/o/openssl/openssl_1.0.1e-2%2Bdeb7u4_amd64.deb",
+    "sha256": "5f3cf12e38247a28976c3c5cf911afeb83dda7272871c61ce526d3a307510fb5"
+  },
+  "libssl1.0.0-1.0.1e-2+deb7u4": {
+    "version": "1.0.1e-2+deb7u4-debian-wheezy-amd64",
+    "comment": "Scenario P4 import (issue #213 M3): the vulnerable libssl/libcrypto shared objects (usr/lib/x86_64-linux-gnu/libssl.so.1.0.0, libcrypto.so.1.0.0) staged with the openssl-1.0.1e-2+deb7u4 binary. Digest computed 2026-12-19.",
+    "url": "https://snapshot.debian.org/archive/debian/20140202T163543Z/pool/main/o/openssl/libssl1.0.0_1.0.1e-2%2Bdeb7u4_amd64.deb",
+    "sha256": "820ddbc8ebb74809377a0d032b2d3a7f1e81cdf8eb4ed95545655b1716f59f97"
+  },
+  "openssl-1.0.1e-2+deb7u5": {
+    "version": "1.0.1e-2+deb7u5-debian-wheezy-amd64",
+    "comment": "Scenario P4 patched negative control (issue #213 M3): the DSA-2896-1 wheezy security upload (2014-04-07) carrying the upstream heartbleed fix (OpenSSL 1.0.1g record; Debian 1.0.1e-2+deb7u5), snapshot.debian.org archive/debian-security/20140407T213614Z. Same two-deb layout as the vulnerable leg. Digest computed 2026-12-19.",
+    "url": "https://snapshot.debian.org/archive/debian-security/20140407T213614Z/pool/updates/main/o/openssl/openssl_1.0.1e-2%2Bdeb7u5_amd64.deb",
+    "sha256": "cbfb0cb6a8be98d966c9ac671099080ff7582a189422b5a23b939e2351f1206e"
+  },
+  "libssl1.0.0-1.0.1e-2+deb7u5": {
+    "version": "1.0.1e-2+deb7u5-debian-wheezy-amd64",
+    "comment": "Scenario P4 fixed-leg import (issue #213 M3): the patched libssl/libcrypto shared objects staged with the openssl-1.0.1e-2+deb7u5 control binary. Digest computed 2026-12-19.",
+    "url": "https://snapshot.debian.org/archive/debian-security/20140407T213614Z/pool/updates/main/o/openssl/libssl1.0.0_1.0.1e-2%2Bdeb7u5_amd64.deb",
+    "sha256": "09584eff6b89d8f9f79307115430b9e3232ec1055a661cc96216c86b38ec4bd2"
   }
 }
