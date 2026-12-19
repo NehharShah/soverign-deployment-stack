@@ -139,10 +139,10 @@ fn direct_dependencies_are_exactly_pinned() {
     let toml = read("Cargo.toml");
     // The exact-pin discipline on the named criticals.
     for pin in [
-        "cedar-policy = { version = \"=4.15.0\"",
+        "cedar-policy = { version = \"=4.16.0\"",
         "httparse = \"=1.10.1\"",
-        "hmac = \"=0.12.1\"",
-        "sha2 = \"=0.10.9\"",
+        "hmac = \"=0.13.0\"",
+        "sha2 = \"=0.11.3\"",
         "serde = \"=1.0.230\"",
         "serde_json = \"=1.0.157\"",
     ] {

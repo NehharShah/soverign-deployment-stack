@@ -83,8 +83,14 @@ fn script_digest_of(
         bytes.extend_from_slice(reference.as_bytes());
         bytes.push(b'\n');
     }
-    Digest::parse(format!("sha256:{:x}", Sha256::digest(&bytes)))
-        .expect("sha256 of a serialized script is a canonical digest")
+    Digest::parse(format!(
+        "sha256:{}",
+        Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    ))
+    .expect("sha256 of a serialized script is a canonical digest")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

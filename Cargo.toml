@@ -19,15 +19,15 @@ description = "Authority declarations, scoped evidence metadata and bootstrap CL
 # cedar-policy-core's defaults even with this off (RUSTSEC-2026-0543) —
 # do not treat the feature flag as the chrono fix; the deny.toml ignore
 # with its revisit-on-bump commitment is the live control.
-cedar-policy = { version = "=4.15.0", default-features = false }
-sha2 = "=0.10.9"
+cedar-policy = { version = "=4.16.0", default-features = false }
+sha2 = "=0.11.3"
 # Pinned pairing with sha2 (RustCrypto): the AWS SigV4 signing-key derivation
 # is HMAC-SHA256. Adding the AWS SDK's sigv4 crate was rejected: it pulls the
 # smithy/SDK dependency chain for one primitive; this pairing is the audited
 # RustCrypto core. The signing procedure itself is validated against the
 # official AWS SigV4 test suite vectors (see tests/issue_032.rs and
 # docs/evidence/032.md).
-hmac = "=0.12.1"
+hmac = "=0.13.0"
 serde = "=1.0.230"
 serde_json = "=1.0.157"
 # Pinned exactly (same version the transport crate uses): strict hostile-
