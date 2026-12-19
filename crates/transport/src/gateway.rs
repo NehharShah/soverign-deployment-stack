@@ -122,7 +122,10 @@ impl FixturePolicy {
             snapshot["method"] = serde_json::json!("POST");
             snapshot["path"] = serde_json::json!("/records");
         }
-        let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&snapshot)?));
+        let digest: String = Sha256::digest(serde_json::to_vec(&snapshot)?)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         Ok(Self {
             capability,
             destination,

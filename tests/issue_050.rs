@@ -42,7 +42,13 @@ fn manifest_json(layer_digest: &str, layer_size: u64) -> Vec<u8> {
 
 fn sha256_of(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!(
+        "sha256:{}",
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    )
 }
 
 /// Ingest an archive through the real verification path with a leaked
