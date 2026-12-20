@@ -315,7 +315,7 @@ sed 's/^allow_pipe$/allow_defer/' /etc/exim4.conf > /scratch/cand-c;
 # candidate D: accept router instead of redirect
 sed -e 's/^driver = redirect$/driver = accept/' -e '/^allow_pipe$/d' -e 's/^data = .*/\$local_part/' /etc/exim4.conf > /scratch/cand-d;
 /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-d -bV 2>&1 | tail -3; echo "rcD=$?";
-echo '=== wrapper idles ===' >&2
+echo 'SOVEREIGN_212 done: results above' >&2
 sleep 400 & wait $!
 """)
 P7_TCP_ON = b"tcp-on 25"
