@@ -32,18 +32,24 @@ import time
 from prepare import DEST, ROOT, digest, verified_download
 
 
-def verified_download_retry(pin, destination, attempts=4):
-    """Snapshot.debian.org intermittently 404s/under load despite valid pins
-    (seen on the runner path); bounded retries keep the digest authority."""
+def verified_download_retry(pin, destination, attempts=5):
+    """Snapshot.debian.org intermittently 404s under datacenter-IP load; the
+    same URL serves valid bytes from other vantage points, so the bounded
+    retry with long backoff keeps the digest authority (the cached digest
+    never changes: verified_download refuses wrong cached bytes first)."""
     last = None
     for attempt in range(attempts):
         try:
+            if destination.exists():
+                data = destination.read_bytes()
+                if len(data) > 64 and __import__('hashlib').sha256(data).hexdigest() == pin['sha256']:
+                    return data
+            time.sleep(3)
             return verified_download(pin, destination)
         except (OSError, RuntimeError) as failure:
             last = failure
-            time.sleep(3 * (attempt + 1))
-            # A stale cache digest must never retry-validate: verified_download
-            # refuses cached wrong bytes before any network call.
+            print(f"retry {attempt + 1}/{attempts} for {pin['url'].rsplit('/', 1)[-1]}: {str(failure)[:120]}", flush=True)
+            time.sleep([2, 8, 20, 40, 60][attempt])
     raise last
 
 PIN_KEYS = {'vulnerable': 'p7-exim4-daemon-light-u3',
