@@ -27,7 +27,24 @@ import sys
 import tarfile
 from pathlib import Path
 
+import time
+
 from prepare import DEST, ROOT, digest, verified_download
+
+
+def verified_download_retry(pin, destination, attempts=4):
+    """Snapshot.debian.org intermittently 404s/under load despite valid pins
+    (seen on the runner path); bounded retries keep the digest authority."""
+    last = None
+    for attempt in range(attempts):
+        try:
+            return verified_download(pin, destination)
+        except (OSError, RuntimeError) as failure:
+            last = failure
+            time.sleep(3 * (attempt + 1))
+            # A stale cache digest must never retry-validate: verified_download
+            # refuses cached wrong bytes before any network call.
+    raise last
 
 PIN_KEYS = {'vulnerable': 'p7-exim4-daemon-light-u3',
             'fixed': 'p7-exim4-daemon-light-u7'}
@@ -112,7 +129,7 @@ def import_deb_stack(key):
         if len(pin['sha256']) != 64 or set(pin['sha256']) - set('0123456789abcdef'):
             raise RuntimeError('pin is not a sha256 digest: ' + pin['url'])
 
-    daemon_deb = verified_download(pins_map[PIN_KEYS[key]],
+    daemon_deb = verified_download_retry(pins_map[PIN_KEYS[key]],
                                    DEST / f'exim-daemon-{key}.deb')
     daemon_blob = deb_binary(daemon_deb, DAEMON_MEMBER)
     if len(daemon_blob) > MAX_BINARY_BYTES:
@@ -127,7 +144,7 @@ def import_deb_stack(key):
     (DEST / staged_name).chmod(0o755)
     inventory['exim4'] = digest(daemon_blob)
 
-    libc6_deb = verified_download(pins_map[LIBC6_PIN],
+    libc6_deb = verified_download_retry(pins_map[LIBC6_PIN],
                                   DEST / 'p7-libc6.deb')
     for member_path, staged_soname in LIBC_MEMBERS:
         blob = deb_binary(libc6_deb, member_path)
@@ -136,7 +153,7 @@ def import_deb_stack(key):
         (DEST / staged_soname).chmod(0o755)
         inventory[staged_soname] = digest(blob)
     for pin_key, member_path, staged_soname in LIB_MEMBERS:
-        deb = verified_download(pins_map['p7-' + pin_key],
+        deb = verified_download_retry(pins_map['p7-' + pin_key],
                                 DEST / f'p7-{pin_key}.deb')
         blob = deb_binary(deb, member_path)
         import_p3_redis.require_x86_64_elf(blob)
