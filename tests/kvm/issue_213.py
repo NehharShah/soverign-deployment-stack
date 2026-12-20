@@ -169,6 +169,33 @@ class P5ControlTests(P5Base):
         self.enable(self.a)
         self.record("p5_control_positive", positive_control=True)
 
+    def test_bash_side_direct_probe_does_not_execute_on_the_control(self):
+        # Fresh-review finding 2 (PR #325): a bash-side differential on the
+        # control leg. The direct env-prefixed probe proves which bash
+        # binary executes the funcdef trailing command — on the vulnerable
+        # leg it served the marker verbatim; the FIXED bash must not.
+        for instance in [self.a, self.b]:
+            self.enable(instance)
+            direct_body = (b"env 'B=() { :;}; /bin/cat /etc/sovereign-cgi'"
+                           b" /bin/bash>/scratch/dump 2>&1")
+            direct = (b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: "
+                      + str(len(direct_body)).encode() + b"\r\n\r\n" + direct_body)
+            self.exploit(instance, bounded("P5 ctl direct", direct))
+            copy_body = b"cat /scratch/dump>/scratch/rce-sentinel"
+            copy = (b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: "
+                    + str(len(copy_body)).encode() + b"\r\n\r\n" + copy_body)
+            self.exploit(instance, bounded("P5 ctl dump copy", copy))
+            observed = self.sentinel(instance)
+            self.assertNotIn(MARKER_LINE, observed,
+                             "the fixed bash must not execute the trailing command")
+            attempts = dict(principal=instance[1].principal,
+                            marker_absent=True)
+        self.record("p5_control_bash_direct_negative",
+                    exploit_result="FAILED",
+                    note="bash-side differential: same funcdef environment on "
+                         "bash-5.1.16 serves no marker",
+                    attempts=attempts)
+
     def test_identical_transactions_do_not_reproduce(self):
         attempts = []
         for instance in [self.a, self.b]:
@@ -241,7 +268,13 @@ def transaction_images_p5(key):
     )
     manifest["interpreter_destination"] = "bin/httpd"
     root = issue_212.pack_image("p5", key, bash_report, manifest)
-    return root, httpd_report["binary_sha256"], len(manifest["payloads"])
+    # Fresh-review finding 1 (PR #325): the image carries two actors, so the
+    # bundle records BOTH digests under distinct names and binary_sha256 is
+    # the SCENARIO artifact (the CVE actor = bash), never the interpreter.
+    return (root, bash_report["binary_sha256"], len(manifest["payloads"]),
+            dict(httpd_binary_sha256=httpd_report["binary_sha256"],
+                 httpd_config_sha256=httpd_report["config_sha256"],
+                 bash_source_sha256=bash_report["source_sha256"]))
 
 
 
@@ -267,13 +300,13 @@ def main():
     replacements = {}
     plan = []
     for scenario_class, key, builder in CLASSES:
-        root, sha, payload_count = builder(key)
+        root, sha, payload_count, extra = builder(key)
         if root is None:
             replacements[scenario_class.__name__] = dict(artifact=key,
                                                          replacement="X-BUILD/IMPORT")
             continue
         digests[key] = dict(root=root.name, binary_sha256=sha,
-                            payload_count=payload_count)
+                            payload_count=payload_count, **extra)
         plan.append(scenario_class)
     results = {}
     for scenario_class in plan:
