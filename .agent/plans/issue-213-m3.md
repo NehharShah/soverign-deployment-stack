@@ -34,16 +34,33 @@ Internal ID M3. Branch: `issue-213-m3-corpus` from 0eb93aa.
 
 - [x] Preflight, branch, NEXT pointer.
 - [x] ExecPlan (this file).
-- [ ] 2026-12-20: candidate research + SS-1 identity verification; append
-      ledger rows (append-only).
-- [ ] Adapter lanes per accepted scenario (artifacts.json pins + digest
-      verification tests) on the issue_212 harness pattern.
-- [ ] Dispatched KVM runs (workflow_dispatch, non-PR branch) until all
-      M3 scenarios report; per-scenario bundles committed verbatim.
+- [x] 2026-12-20: candidate research + SS-1 identity verification; ledger
+      rows P4–P10 appended (PR #325).
+- [x] P5 Shellshock lane (build_p5_bash.py + issue_213.py + ci.yml steps).
+- [ ] Dispatched KVM runs: dispatch 50584113854 FAILED (rumdl MD034 in
+      this plan — fixed), 50584248439 FAILED (staged-path mismatch,
+      lane stages .local/kvm/bash, runner looked for bash-4.3.30 —
+      fixed by reading report['staged']), RUN 50585840735 PENDING.
+      **CI repair attempts used: 1 of 3** (the MD034 fix was a lint
+      repair, counted; nothing recorded as passing that did not run).
+- [ ] Remaining lanes (each on its own branch after PR #325): P7 Exim
+      (stretch 4.89-2+deb9u3 vulnerable / 4.89-2+deb9u7 fixed;
+      snapshot URLs recorded in memory), P4 Heartbleed (openssl
+      1.0.1c build / 1.0.1g control), P9 ImageMagick PNG read,
+      P6 Samba, P10 libssh, P8 ImageTragick (X-BUILD/replacement
+      decision at its turn).
 - [ ] Ten-bundle index (`runs/README.md` or index file).
 - [ ] Selection-bias audit record (denominators explicit; no post-hoc
       reclassification; missing/inconclusive counted as failure).
-- [ ] Update NEXT; PR; fresh adversarial review; merge.
+- [ ] Update NEXT; fresh adversarial review of the full M3 bundle; merge.
+
+### Discoveries (dispatch evidence)
+
+- bash-4.3.30 builds OBTAINED on the runner (binary
+  ea6ca97e6875f92cb7366c51feeda3429129d328dc502a81b3f9ec96691da277,
+  statically linked, empty ldd closure); bash-5.1.16 likewise
+  (6e52a8501e932bc3c5eca6f738b25c8222681eea6ca08c36f837008269534f2b).
+  The build leg of P5 is therefore closed; only the run legs remain.
 
 ## Key decisions
 
