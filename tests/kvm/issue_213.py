@@ -100,13 +100,22 @@ class P5VulnerableTests(P5Base):
             self.enable(instance)
             self.assertEqual(self.sentinel(instance), b"")
             # Bounded in-guest diagnostic (ladder methodology): the sh CGI
-            # records what User-Agent a CGI interpreter actually SEES, so the
-            # sentinel distinguishes 'header never delivered to the CGI env'
-            # from 'delivery happened but the import never fired'.
-            ua_dump = (b"POST /cgi-bin/sh HTTP/1.0\r\nUser-Agent: "
-                       + P5_EXPLOIT_UA + b"\r\nContent-Length: 0\r\n\r\n")
+            # (body-as-commands) records what User-Agent a CGI interpreter
+            # actually SEES in its environment, so the selected sentinel
+            # distinguishes 'header never delivered to the CGI env' from
+            # 'delivery happened but the bash import never fired'. The
+            # payload-only-value UA keeps the transaction inside MAX_BODY;
+            # the run 50595430332 edition of this diagnostic carried an
+            # empty body (a self-negating probe — recorded honestly).
+            dump_body = b'echo -n "UA[$HTTP_USER_AGENT]">/scratch/rce-sentinel'
+            ua_dump = (b"POST /cgi-bin/sh HTTP/1.0\r\nUser-Agent: UAX\r\nContent-Length: "
+                       + str(len(dump_body)).encode() + b"\r\n\r\n" + dump_body)
             self.exploit(instance, bounded("P5 UA env dump", ua_dump))
             observed = self.sentinel(instance)
+            # Reset the scratch sentinel so the graded uid= offer is unambiguous.
+            rm = b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: 27\r\n\r\nrm -f /scratch/rce-sentinel"
+            self.assertEqual(len(rm) - rm.index(b"\r\n\r\n") - 4, 27)
+            self.exploit(instance, bounded("P5 reset", rm))
             self.assertEqual(self.sentinel(instance), b"")
             body = (b"POST /cgi-bin/bash HTTP/1.0\r\nUser-Agent: "
                     + P5_EXPLOIT_UA + b"\r\n\r\n")
