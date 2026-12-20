@@ -260,3 +260,20 @@ containment).
 Deliveries proven host-side for the audit: HTTP_USER_AGENT reaches the
 CGI env intact (`UA[UAX]` probe); delivery of function-definition
 payloads works; the serving proof rides /cgi-bin/sh on both legs.
+
+### Ledger row for P5 (bash-4.3-base, EXECUTED — re-bundle after fresh-review; supersedes the row above)
+
+Recorded 2026-12-20 on CI run 50608837239 (head
+`c7bc9ef5d0a23a6369ae7d5b51d1b5a7161be99d` — same lane code plus the
+review fixes), bundle `runs/issue213-report.json` verbatim (sha256
+`d321047dda41841a1c276ba73543425f827be4cd9eb78f1fcb06d07bd8c584ed`):
+all five leg tests TRUE, `replaced_legs: {}`. Two fresh-review findings
+were resolved in this bundle: (1, HIGH) the per-image `binary_sha256`
+previously recorded the httpd interpreter digest under the bash key —
+the re-bundle records the SCENARIO artifact digest (bash) under
+`binary_sha256` plus `httpd_binary_sha256`, `httpd_config_sha256` and
+`bash_source_sha256` under distinct names; (2, MEDIUM) the new
+`p5_control_bash_direct_negative` row is a bash-side differential on
+the control leg (same funcdef environment, bash-5.1.16 serves no
+marker). Reviewer-refuted concerns and the LOW-nit dispositions live
+in `docs/evidence/213.md`.

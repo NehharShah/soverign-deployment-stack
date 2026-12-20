@@ -49,10 +49,15 @@ Internal ID M3. Branch: `issue-213-m3-corpus` from 0eb93aa.
       1.0.1c build / 1.0.1g control), P9 ImageMagick PNG read,
       P6 Samba, P10 libssh, P8 ImageTragick (X-BUILD/replacement
       decision at its turn).
-- [ ] Ten-bundle index (`runs/README.md` or index file).
+- [ ] Ten-bundle index (`runs/README.md` or index file) — AFTER all 7 bundles.
 - [ ] Selection-bias audit record (denominators explicit; no post-hoc
       reclassification; missing/inconclusive counted as failure).
-- [ ] Update NEXT; fresh adversarial review of the full M3 bundle; merge.
+- [x] Fresh adversarial review of the P5 tranche done (0 CRITICAL; 1 HIGH
+      digest-mislabel + 1 MEDIUM control differential RESOLVED in the
+      re-bundle 50608837239 at c7bc9ef; docs/evidence/213.md carries the
+      record).
+- [ ] Re-bundle committed; PR checks on final head; squash merge with
+      --match-head-commit; post-merge main CI watch.
 
 ### Discoveries (dispatch evidence)
 
