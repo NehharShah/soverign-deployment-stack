@@ -336,21 +336,21 @@ acl_rcpt:
   accept
 begin routers
 local_redirect:
-  driver = redirect
-  allow_pipe
-  data = $local_part
-  pipe_transport = local_pipe
-  file_transport = local_file
-  cannot_route_message = unknown user
+driver = redirect
+allow_pipe
+data = $local_part
+pipe_transport = local_pipe
+file_transport = local_file
+cannot_route_message = unknown user
 begin transports
 local_pipe:
-  driver = pipe
-  return_output
-  log_defer_output = false
+driver = pipe
+return_output
+log_defer_output = false
 local_file:
-  driver = appendfile
-  file = /scratch/deliv
-  user = Debian-exim
+driver = appendfile
+file = /scratch/deliv
+user = Debian-exim
 """)
 P7_PASSWD = b"root:x:0:0:root:/root:/bin/false\nDebian-exim:x:65534:65534::/scratch:/bin/false\n"
 P7_GROUP = b"root:x:0:\nDebian-exim:x:65534:\n"
