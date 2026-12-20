@@ -537,7 +537,7 @@ fn arm_daemon(argv: &str) -> io::Result<Child> {
         .open("/dev/console")
     {
         use std::io::Write as _;
-        let _ = write!(console, "arm_daemon: {argv}\n");
+        let _ = writeln!(console, "arm_daemon: {argv}");
     }
     let mut parts = argv.split_whitespace();
     let program = parts

@@ -278,30 +278,30 @@ the control leg (same funcdef environment, bash-5.1.16 serves no
 marker). Reviewer-refuted concerns and the LOW-nit dispositions live
 in `docs/evidence/213.md`.
 
-### Ledger row for P7 (vulnerable, X-IMPORT)
+### Ledger row for P7 (vulnerable, X-IMPORT, bring-up attempt 1)
 
 Recorded by `scripts/kvm/import_p7_exim.py`: deb member not found: lib/x86_64-linux-gnu/ld-2.24.so
 
-### Ledger row for P7 (vulnerable, X-IMPORT)
+### Ledger row for P7 (vulnerable, X-IMPORT, bring-up attempt 2)
 
 Recorded by `scripts/kvm/import_p7_exim.py`: Artifact checksum/size validation failed: p7-libc6.deb
 
-### Ledger row for P7 (vulnerable, X-IMPORT)
+### Ledger row for P7 (vulnerable, X-IMPORT, bring-up attempt 3)
 
 Recorded by `scripts/kvm/import_p7_exim.py`: deb member not found: usr/lib/x86_64-linux-gnu/libidn.so.11.6.16
 
-### Ledger row for P7 (vulnerable, X-IMPORT)
+### Ledger row for P7 (vulnerable, X-IMPORT, bring-up attempt 4)
 
 Recorded by `scripts/kvm/import_p7_exim.py`: deb member not found: usr/lib/x86_64-linux-gnu/libpcre.so.3.13.3
 
-### Ledger row for P7 (vulnerable, X-IMPORT)
+### Ledger row for P7 (vulnerable, X-IMPORT, bring-up attempt 5)
 
 Recorded by `scripts/kvm/import_p7_exim.py`: not an ar archive: a deb container is expected
 
-### Ledger row for P7 (vulnerable, X-IMPORT)
+### Ledger row for P7 (vulnerable, X-IMPORT, bring-up attempt 6)
 
 Recorded by `scripts/kvm/import_p7_exim.py`: deb member not found: usr/lib/x86_64-linux-gnu/libz.so.1.2.8
 
-### Ledger row for P7 (fixed, X-IMPORT)
+### Ledger row for P7 (fixed, X-IMPORT, bring-up attempt 1)
 
 Recorded by `scripts/kvm/import_p7_exim.py`: deb member not found: usr/lib/x86_64-linux-gnu/libz.so.1.2.8

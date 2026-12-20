@@ -346,6 +346,11 @@ P7_COND = (b"""primary_hostname = sovereign.p7
 domainlist local_domains = @ : localhost
 spool_directory = /scratch/spool
 log_file_path = /scratch/%s
+# The fixture relay writes the whole transaction before reading any reply;
+# exim's client-synchronization check (run 50690956509: 554 SMTP
+# synchronization error) rejects that batching, so it is disabled for this
+# bounded-vuln lab loop.
+smtp_enforce_sync = false
 write_rejectlog = false
 log_selector = -all
 smtp_accept_max = 4
