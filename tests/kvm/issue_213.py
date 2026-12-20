@@ -409,7 +409,9 @@ class P7ControlTests(P7Base):
 
 def transaction_images_p7(key):
     """Import the exim deb stack for `key` and pack the P7 scenario image."""
-    import_p7_exim.main(key)
+    # The image keys are the scenario keys; the import lane takes
+    # vulnerable|fixed (build_p5_bash, by contrast, uses the artifact keys).
+    import_p7_exim.main('fixed' if 'deb9u7' in key else 'vulnerable')
     report = issue_212.read_report(import_p7_exim.REPORT)
     if report["outcome"] != "OBTAINED":
         print(json.dumps(dict(scenario="P7", artifact=key,
