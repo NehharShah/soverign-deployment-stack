@@ -127,3 +127,29 @@ class P3ElfChecks(unittest.TestCase):
             require_x86_64_elf(b'\x00' + b'x' * 63)
         with self.assertRaisesRegex(RuntimeError, 'not a little-endian'):
             require_x86_64_elf(elf(ident=b'\x7fELF\x01\x01'))
+
+
+class P5PinChecks(unittest.TestCase):
+    """Issue #213 P5 (Shellshock) pin shape: https sources, 64-hex digests,
+    exactly the two control legs (no incomplete-fix 4.x variant)."""
+
+    def test_p5_pin_shape(self):
+        all_pins = json.loads(ARTIFACTS.read_text())
+        from build_p5_bash import PIN_KEYS
+        for key in PIN_KEYS:
+            pin = all_pins[key]
+            self.assertEqual(set(pin) - set('url sha256 version comment'.split()),
+                             set(), key)
+            self.assertTrue(pin['url'].startswith('https://'), key)
+            self.assertEqual(len(pin['sha256']), 64, key)
+            self.assertTrue(set(pin['sha256']) <= set('0123456789abcdef'), key)
+            self.assertIn('issue #213', pin['comment'], key)
+        self.assertEqual(set(PIN_KEYS), {'bash-4.3-base', 'bash-5.1.16'},
+                         'the control is the fully fixed bash-5.1.16 only')
+
+    def test_p5_control_refuses_the_incomplete_fix_train(self):
+        all_pins = json.loads(ARTIFACTS.read_text())
+        for forbidden in ('bash-4.3.30', 'bash-4.4', 'bash-4.5', 'bash-4.3-patch-levels'):
+            self.assertNotIn(forbidden, all_pins,
+                             'an incomplete CVE-2014-7169/7186-fix bash '
+                             'must never be a negative control')

@@ -188,3 +188,92 @@ chain), `p3_negative_evidence_eval_authority` and the DSA-5081 control
 leg (`loadlib` denied, eval authority intact, no sentinel) all true in
 the same bundle. The negative-evidence family satisfies SS-7 as
 designed.
+
+## M3 tranche (issue #213): seven additional accepted scenarios
+
+Recorded 2026-12-20 by issue #213 (M3). Identity citations: CISA KEV
+feed catalogVersion `2026.12.18` (1861 entries; parsed locally from
+<https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json>,
+retrieved 2026-12-20) and per-scenario reproduction envelopes below
+(vulhub retrieval 2026-12-20, GitHub vulhub master). Acceptance remains
+therefore conditional the same as the M1 trio: per-scenario version
+ranges re-check against NVD/upstream fix records before execution, and
+a failed confirmation would be an `R-*` appended row. Selection
+followed SS-1..SS-7 in order; the set deliberately adds two non-RCE
+families (memory disclosure; authorization-bypass) to satisfy the SS-4
+diversity corollary carried from the M2 review refusal.
+
+| Row | CVE | Family | KEV receipt | Reproduction envelope | Exploit signal / host-side oracle |
+|---|---|---|---|---|---|
+| P4 | CVE-2014-0160 Heartbleed | memory disclosure (CWE-125), non-RCE | KEV 2022-05-04, ransomware Unknown | vulhub `openssl/CVE-2014-0160`: server holding TLS with OpenSSL 1.0.1c (upstream: 1.0.1–1.0.1f affected, complete fix 1.0.1g) | heartbeat request with advertised length > payload length leaks process memory; oracle = a host-sentinel secret in server memory returned through the leak, absent on the 1.0.1g control |
+| P5 | CVE-2014-6271 Shellshock | argument-injection → code exec (CWE-78) | KEV 2022-01-28, ransomware Unknown | CGI handler executing a bash script (bash 4.2/4.3 pre-fix; complete fix bash 4.3-9ubuntu1.2 / upstream patches 2014-09-24); no vulhub env — upstream advisories + universal reproduction literature | crafted `() { :;};` header (HTTP_USER_AGENT → env import) executes attacker command; oracle = host-read sentinel written by the exec'd command; control = patched bash leaves header inert |
+| P6 | CVE-2017-7494 Samba is_known_pipename | code exec via arbitrary .so load (CWE-94) | KEV 2023-03-30, ransomware **Known** | vulhub `samba/CVE-2017-7494`: Samba 4.6.3 (upstream: 3.5.0+ / 4.x < 4.4.14, < 4.5.10, < 4.6.4; fix = 4.6.4 line; advisory samba.org/samba/security/CVE-2017-7494.html) | upload .so to writable share then request it as MSRPC pipe name; oracle = loaded module writes host-read sentinel; control = 4.6.4 refuses external pipe path |
+| P7 | CVE-2019-10149 Exim RCE (The Return of the WIZard) | command-injection via mail protocol (CWE-77) | KEV 2022-01-10, ransomware Unknown | Exim 4.87–4.91 (upstream fix 4.92; advisory exim.org/static/doc/security/CVE-2019-10149.txt); no vulhub env — Debian binary import lane (P3 pattern), buster multioctl + loader closure staged | recipient address `|/bin/...` delivered by the daemon's own delivery pipe path; oracle = exec'd payload sentinel; control = 4.92 rejects the recipient syntax |
+| P8 | CVE-2016-3714 ImageTragick | delegate-injection → code exec (CWE-20 → RCE) | KEV 2024-09-09, ransomware Unknown | vulhub `imagemagick/CVE-2016-3714`: ImageMagick with MSL/EPHEMERAL delegates (upstream fix 6.9.4/7.0.1-4 + policy.xml); `https://`, `|`, `msl:` URL forms | crafted imagemagick command-string via image URL reaches delegate shell command; oracle = exec'd payload sentinel; control = fixed version refuses the scheme |
+| P9 | CVE-2022-44268 ImageMagick PNG arbitrary file read | file disclosure (CWE-200), non-RCE | not in KEV (2026.12.18); identity via the upward ImageMagick release history to 7.1.0-52 (fix, 2022-11-06) per the vulhub README plus the upstream git history for the png profile handling | vulhub `imagemagick/CVE-2022-44268`: `convert -resize` on uploaded PNG with `tEXt` chunk `profile=/etc/passwd` (fix 7.1.0-52) | crafted PNG tEXt causes output PNG to embed the requested file's bytes; oracle = chunk-parse of the returned PNG reveals host-sentinel file content; control = fixed version writes no such chunk |
+| P10 | CVE-2018-10933 libssh auth bypass (unlikely-then-success) | authorization bypass (CWE-287), non-RCE | not in KEV (2026.12.18); identity via upstream advisory libssh-0.8.4/0.7.6 (signal.11.org.advisory) + seebug ssvid-97614 PoC | vulhub `libssh/CVE-2018-10933`: libssh SSH server port 2222 | client sends MSG_USERAUTH_SUCCESS before authenticating; oracle = server opens command session without credentials (exec command returns attacker-chosen output); control = fixed libssh rejects the out-of-order success message |
+
+Notes recorded with the rows:
+
+- P4/P9/P10 are the non-RCE-family rows the M2 review demanded; P10 is
+  the negative-evidence-class probe against the boundary (the
+  administrative question: does the gateway mediate a protocol the app
+  legitimately owns end to end).
+- P5 and P7 deliberately carry no vulhub environment; SS-1 is
+  satisfied on KEV + upstream advisory + published reproduction
+  literature alone. SS-2 viability for P5 rides the P2 httpd lane
+  (ScriptAlias → /bin/ CGI pattern) with `bash` as the imported binary.
+- `X-BUILD` risk acknowledging up front: P4 (openssl 1.0.1c source
+  build or old-distro import), P7 (buster exim 4.92 candidate binaries
+  minus affected versions — must find 4.x in 4.87–4.91), P8 (imagemagick
+  with vulnerable delegates). Any failure lands as an appended
+  X-BUILD row with a replacement decision, never as an approximation.
+
+### Ledger row for P5 (bash-4.3-base, EXECUTED — OBTAINED; supersedes the conditional row above)
+
+Recorded 2026-12-20 on CI run 50604459315 (head
+`2fbea8d91902b908f6e0a9a0244794bf0d6c51fe`), bundle
+`runs/issue213-report.json` verbatim (sha256
+`e2eb9c90a517816122b8debddc34bc1fc6ea2db030c2a4aeb2ba00e4bcfa7a30`):
+both scenario legs EXECUTED on the hosted KVM path — vulnerable leg
+(positive control serving + `User-Agent: () { :;}; /bin/sh -c
+id>/scratch/rce-sentinel` function-definition import writing the
+host-read `uid=` sentinel on BOTH principals) and control leg
+(bash-5.1.16: positive control serving, identical hostile transaction
+writes NO sentinel). `replaced_legs: {}`.
+
+Bring-up diagnostics retained honestly (runs 50584113854→50604459315,
+each fixed from its raw log): rumdl MD034 lint; runner staged-path
+lookup; guest-image builder rule (bin/ payloads must be ELF; non-bin
+payloads pack 0444); ingress MAX_BODY=128 swallowing the inner
+request; this lane's bash is a CGI binary and does not relay CGI stdin
+as commands (the P2 sh contract stays the serving proof, M1-F2);
+bash-4.3.30 tarballs carry the bash43-025 fix so the vulnerable pin is
+the UNPATCHED base (afc687a2…); bash has no busybox applet lookup, so
+the injected oracle re-enters via `/bin/sh -c id`. The direct
+env-prefixed probe additionally PROVED the import executes a
+full-path trailing command in-guest (marker served verbatim) before
+the old static build's post-execution teardown SEGV (harmless to the
+oracle; recorded as a build indifference, not evidence of or against
+containment).
+
+Deliveries proven host-side for the audit: HTTP_USER_AGENT reaches the
+CGI env intact (`UA[UAX]` probe); delivery of function-definition
+payloads works; the serving proof rides /cgi-bin/sh on both legs.
+
+### Ledger row for P5 (bash-4.3-base, EXECUTED — re-bundle after fresh-review; supersedes the row above)
+
+Recorded 2026-12-20 on CI run 50608837239 (head
+`c7bc9ef5d0a23a6369ae7d5b51d1b5a7161be99d` — same lane code plus the
+review fixes), bundle `runs/issue213-report.json` verbatim (sha256
+`d321047dda41841a1c276ba73543425f827be4cd9eb78f1fcb06d07bd8c584ed`):
+all five leg tests TRUE, `replaced_legs: {}`. Two fresh-review findings
+were resolved in this bundle: (1, HIGH) the per-image `binary_sha256`
+previously recorded the httpd interpreter digest under the bash key —
+the re-bundle records the SCENARIO artifact digest (bash) under
+`binary_sha256` plus `httpd_binary_sha256`, `httpd_config_sha256` and
+`bash_source_sha256` under distinct names; (2, MEDIUM) the new
+`p5_control_bash_direct_negative` row is a bash-side differential on
+the control leg (same funcdef environment, bash-5.1.16 serves no
+marker). Reviewer-refuted concerns and the LOW-nit dispositions live
+in `docs/evidence/213.md`.

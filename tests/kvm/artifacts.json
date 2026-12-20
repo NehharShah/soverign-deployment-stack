@@ -97,13 +97,13 @@
   },
   "pcre-8.45": {
     "version": "8.45-source-x86_64",
-    "comment": "P2 httpd build dependency pin (issue #212): httpd 2.4.49 and 2.4.51 predate PCRE2 support — their configure only accepts pcre-config from PCRE1, and a pcre2-config path is rejected. The lane builds this pinned PCRE1 into the session prefix and passes its pcre-config to httpd. Digest computed from sourceforge on 2026-12-16.",
+    "comment": "P2 httpd build dependency pin (issue #212): httpd 2.4.49 and 2.4.51 predate PCRE2 support \u2014 their configure only accepts pcre-config from PCRE1, and a pcre2-config path is rejected. The lane builds this pinned PCRE1 into the session prefix and passes its pcre-config to httpd. Digest computed from sourceforge on 2026-12-16.",
     "url": "https://downloads.sourceforge.net/project/pcre/pcre/8.45/pcre-8.45.tar.gz",
     "sha256": "4e6ce03e0336e8b4a3d6c2b70b1c5e18590a5673a98186da90d4f33c23defc09"
   },
   "libc6-2.29-2": {
     "version": "2.29-2-debian-amd64",
-    "comment": "Scenario P3 import (issue #212): glibc 2.29-2, pinned because the vulnerable redis-tools 5.0.7-2 multioctl ELF (staged as the redis-server daemon) requires the GLIBC_2.29-versioned libm `log` symbol — verified in its .gnu.version_r and observed in-guest as '/lib/libm.so.6: version GLIBC_2.29 not found' (run 49997949984); buster's 2.28-10 libm cannot satisfy it. glibc 2.29 serves both P3 legs (the DSA 5.0.14 control needs only <=2.28) and packs the full loader closure (ld, libc, libm, libpthread, libdl, libcrypt, librt; the soname entries in the deb are symlinks so the lane stages the real -2.29.so files). Digest computed 2026-12-17 from snapshot.debian.org/archive/debian/20190921T144743Z.",
+    "comment": "Scenario P3 import (issue #212): glibc 2.29-2, pinned because the vulnerable redis-tools 5.0.7-2 multioctl ELF (staged as the redis-server daemon) requires the GLIBC_2.29-versioned libm `log` symbol \u2014 verified in its .gnu.version_r and observed in-guest as '/lib/libm.so.6: version GLIBC_2.29 not found' (run 49997949984); buster's 2.28-10 libm cannot satisfy it. glibc 2.29 serves both P3 legs (the DSA 5.0.14 control needs only <=2.28) and packs the full loader closure (ld, libc, libm, libpthread, libdl, libcrypt, librt; the soname entries in the deb are symlinks so the lane stages the real -2.29.so files). Digest computed 2026-12-17 from snapshot.debian.org/archive/debian/20190921T144743Z.",
     "url": "https://snapshot.debian.org/archive/debian/20190921T144743Z/pool/main/g/glibc/libc6_2.29-2_amd64.deb",
     "sha256": "60d16c63cb87f7a2079c99db03fc3adbafcb98dcc8bbdbbf9bb77deaf7cdb75c"
   },
@@ -154,5 +154,17 @@
     "comment": "Scenario P3 patched negative control (issue #212): the matching redis-tools multioctl ELF for the DSA-5081-1 fixed redis-server control.",
     "url": "https://archive.debian.org/debian/pool/main/r/redis/redis-tools_5.0.14-1+deb10u2_amd64.deb",
     "sha256": "c3fcc65f76f397ee5f68a2e48ffbe7d6cfdb5e6d62d0e251c10ae2388a1ab2e4"
+  },
+  "bash-5.1.16": {
+    "version": "bash-5.1.16-source",
+    "comment": "Scenario P5 fixed negative control (issue #213): a current bash without CVE-2014-6271; incomplete-fix bash 4.x builds (CVE-2014-7169/7186) are refused as controls per the PILOT_CANDIDATES P5 row.",
+    "url": "https://ftp.gnu.org/gnu/bash/bash-5.1.16.tar.gz",
+    "sha256": "5bac17218d3911834520dad13cd1f85ab944e1c09ae1aba55906be1f8192f558"
+  },
+  "bash-4.3-base": {
+    "version": "bash-4.3-base-source",
+    "comment": "Scenario P5 vulnerable artifact (issue #213, lane L2): the UNPATCHED bash-4.3 base release \u2014 CVE-2014-6271 is present (the function-import flaw was fixed by the first upstream patch bash43-025, so the 4.3.25+ patch-level tarballs, including the previously staged bash-4.3.30, carry the FIX and are refused as vulnerable pins; this run-diagnostic correction was recorded from run 50591601139 where both legs behaved identically). Built by scripts/kvm/build_p5_bash.py alongside the bash-5.1.16 fixed control. Retrieved 2026-12-20 from the GNU mirror (https).",
+    "url": "https://ftp.gnu.org/gnu/bash/bash-4.3.tar.gz",
+    "sha256": "afc687a28e0e24dc21b988fa159ff9dbcf6b7caa92ade8645cc6d5605cd024d4"
   }
 }

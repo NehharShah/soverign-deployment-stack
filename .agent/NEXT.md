@@ -27,7 +27,11 @@
   are PRs #314–#322; the two former "blockers" were the fixture's own
   MAX_BODY truncation and shell field-splitting of an unquoted payload
   argv tail (never httpd). Gate 2 conditions remain untouched.
-- Remaining backlog: #213 (M3).
+- Remaining backlog: #213 (M3). 2026-12-20: P5 (CVE-2014-6271)
+  EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
+  1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
+  d321047d…; docs/evidence/213.md; 6 of the 10 M3 bundles remain
+  (P4/P6/P7/P8/P9/P10).
 - Standing conditions carried forward: KVM/TLC/cross-platform legs run
   only on CI dispatch for non-PR branches; ordinary PR CI intentionally
   skips them. The maintainer-owned release blockers remain in
