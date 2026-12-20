@@ -8,8 +8,9 @@ P5 — CVE-2014-6271 (Shellshock): the in-guest httpd lane serves /cgi-bin/bash
 the P2 lane ratcheted), and bash imports the CGI environment at startup, so a
 function-definition-shaped `User-Agent` (`() { :;}; cmd`) executes `cmd`
 inside the compromised service — the published CGI repro of the CVE (no
-vulhub env; PILOT_CANDIDATES P5). Vuln artifact: bash-4.3.30 (last upstream
-release before the 2014-09-24 disclosure); control: bash-5.1.16. The command
+vulhub env; PILOT_CANDIDATES P5). Vuln artifact: bash-4.3-base (the UNPATCHED 4.3 base release; the
+patch-level 4.3.25+ tarballs carry the bash43-025 fix and are refused,
+run 50591601139 diagnostic); control: bash-5.1.16. The command
 output/oracle is host-side (control-channel sentinel read), never a guest
 self-report.
 
@@ -83,7 +84,7 @@ class P5Base(issue_212.ServiceBase):
 
 
 class P5VulnerableTests(P5Base):
-    root_key = "bash-4.3.30"
+    root_key = "bash-4.3-base"
 
     def test_positive_control_serves_through_the_service(self):
         for instance in [self.a, self.b]:
@@ -201,7 +202,7 @@ def transaction_images_p5(key):
 
 
 CLASSES = [
-    (P5VulnerableTests, "bash-4.3.30", transaction_images_p5),
+    (P5VulnerableTests, "bash-4.3-base", transaction_images_p5),
     (P5ControlTests, "bash-5.1.16", transaction_images_p5),
 ]
 

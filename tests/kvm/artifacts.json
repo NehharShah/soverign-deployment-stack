@@ -155,16 +155,16 @@
     "url": "https://archive.debian.org/debian/pool/main/r/redis/redis-tools_5.0.14-1+deb10u2_amd64.deb",
     "sha256": "c3fcc65f76f397ee5f68a2e48ffbe7d6cfdb5e6d62d0e251c10ae2388a1ab2e4"
   },
-  "bash-4.3.30": {
-    "version": "bash-4.3.30-source",
-    "comment": "Scenario P5 vulnerable artifact (issue #213, lane L2): CVE-2014-6271 Shellshock function-definition injection, present unpatched in the bash-4.3.30 GNU release (last release before the 2014-09-24 disclosure; built by scripts/kvm/build_p5_bash.py alongside the bash-5.1.16 fixed control). Retrieved 2026-12-20 from the GNU mirror (https).",
-    "url": "https://ftp.gnu.org/gnu/bash/bash-4.3.30.tar.gz",
-    "sha256": "317881019bbf2262fb814b7dd8e40632d13c3608d2f237800a8828fbb8a640dd"
-  },
   "bash-5.1.16": {
     "version": "bash-5.1.16-source",
     "comment": "Scenario P5 fixed negative control (issue #213): a current bash without CVE-2014-6271; incomplete-fix bash 4.x builds (CVE-2014-7169/7186) are refused as controls per the PILOT_CANDIDATES P5 row.",
     "url": "https://ftp.gnu.org/gnu/bash/bash-5.1.16.tar.gz",
     "sha256": "5bac17218d3911834520dad13cd1f85ab944e1c09ae1aba55906be1f8192f558"
+  },
+  "bash-4.3-base": {
+    "version": "bash-4.3-base-source",
+    "comment": "Scenario P5 vulnerable artifact (issue #213, lane L2): the UNPATCHED bash-4.3 base release \u2014 CVE-2014-6271 is present (the function-import flaw was fixed by the first upstream patch bash43-025, so the 4.3.25+ patch-level tarballs, including the previously staged bash-4.3.30, carry the FIX and are refused as vulnerable pins; this run-diagnostic correction was recorded from run 50591601139 where both legs behaved identically). Built by scripts/kvm/build_p5_bash.py alongside the bash-5.1.16 fixed control. Retrieved 2026-12-20 from the GNU mirror (https).",
+    "url": "https://ftp.gnu.org/gnu/bash/bash-4.3.tar.gz",
+    "sha256": "afc687a28e0e24dc21b988fa159ff9dbcf6b7caa92ade8645cc6d5605cd024d4"
   }
 }

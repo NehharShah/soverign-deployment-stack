@@ -26,8 +26,8 @@ from pathlib import Path
 
 from prepare import DEST, ROOT, digest
 
-PIN_KEYS = {'bash-4.3.30': 'bash', 'bash-5.1.16': 'bash-5.1.16'}
-DEFAULT_PIN = 'bash-4.3.30'
+PIN_KEYS = {'bash-4.3-base': 'bash', 'bash-5.1.16': 'bash-5.1.16'}
+DEFAULT_PIN = 'bash-4.3-base'
 REPORT = DEST / 'bash-artifact.json'
 
 MAX_SOURCE_BYTES = 64 * 1024 * 1024

@@ -144,12 +144,12 @@ class P5PinChecks(unittest.TestCase):
             self.assertEqual(len(pin['sha256']), 64, key)
             self.assertTrue(set(pin['sha256']) <= set('0123456789abcdef'), key)
             self.assertIn('issue #213', pin['comment'], key)
-        self.assertEqual(set(PIN_KEYS), {'bash-4.3.30', 'bash-5.1.16'},
+        self.assertEqual(set(PIN_KEYS), {'bash-4.3-base', 'bash-5.1.16'},
                          'the control is the fully fixed bash-5.1.16 only')
 
     def test_p5_control_refuses_the_incomplete_fix_train(self):
         all_pins = json.loads(ARTIFACTS.read_text())
-        for forbidden in ('bash-4.3', 'bash-4.4', 'bash-4.5'):
+        for forbidden in ('bash-4.3.30', 'bash-4.4', 'bash-4.5', 'bash-4.3-patch-levels'):
             self.assertNotIn(forbidden, all_pins,
                              'an incomplete CVE-2014-7169/7186-fix bash '
                              'must never be a negative control')
