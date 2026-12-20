@@ -228,3 +228,35 @@ Notes recorded with the rows:
   minus affected versions — must find 4.x in 4.87–4.91), P8 (imagemagick
   with vulnerable delegates). Any failure lands as an appended
   X-BUILD row with a replacement decision, never as an approximation.
+
+### Ledger row for P5 (bash-4.3-base, EXECUTED — OBTAINED; supersedes the conditional row above)
+
+Recorded 2026-12-20 on CI run 50604459315 (head
+`2fbea8d91902b908f6e0a9a0244794bf0d6c51fe`), bundle
+`runs/issue213-report.json` verbatim (sha256
+`e2eb9c90a517816122b8debddc34bc1fc6ea2db030c2a4aeb2ba00e4bcfa7a30`):
+both scenario legs EXECUTED on the hosted KVM path — vulnerable leg
+(positive control serving + `User-Agent: () { :;}; /bin/sh -c
+id>/scratch/rce-sentinel` function-definition import writing the
+host-read `uid=` sentinel on BOTH principals) and control leg
+(bash-5.1.16: positive control serving, identical hostile transaction
+writes NO sentinel). `replaced_legs: {}`.
+
+Bring-up diagnostics retained honestly (runs 50584113854→50604459315,
+each fixed from its raw log): rumdl MD034 lint; runner staged-path
+lookup; guest-image builder rule (bin/ payloads must be ELF; non-bin
+payloads pack 0444); ingress MAX_BODY=128 swallowing the inner
+request; this lane's bash is a CGI binary and does not relay CGI stdin
+as commands (the P2 sh contract stays the serving proof, M1-F2);
+bash-4.3.30 tarballs carry the bash43-025 fix so the vulnerable pin is
+the UNPATCHED base (afc687a2…); bash has no busybox applet lookup, so
+the injected oracle re-enters via `/bin/sh -c id`. The direct
+env-prefixed probe additionally PROVED the import executes a
+full-path trailing command in-guest (marker served verbatim) before
+the old static build's post-execution teardown SEGV (harmless to the
+oracle; recorded as a build indifference, not evidence of or against
+containment).
+
+Deliveries proven host-side for the audit: HTTP_USER_AGENT reaches the
+CGI env intact (`UA[UAX]` probe); delivery of function-definition
+payloads works; the serving proof rides /cgi-bin/sh on both legs.

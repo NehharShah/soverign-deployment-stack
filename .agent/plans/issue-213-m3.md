@@ -37,12 +37,12 @@ Internal ID M3. Branch: `issue-213-m3-corpus` from 0eb93aa.
 - [x] 2026-12-20: candidate research + SS-1 identity verification; ledger
       rows P4–P10 appended (PR #325).
 - [x] P5 Shellshock lane (build_p5_bash.py + issue_213.py + ci.yml steps).
-- [ ] Dispatched KVM runs: dispatch 50584113854 FAILED (rumdl MD034 in
-      this plan — fixed), 50584248439 FAILED (staged-path mismatch,
-      lane stages .local/kvm/bash, runner looked for bash-4.3.30 —
-      fixed by reading report['staged']), RUN 50585840735 PENDING.
-      **CI repair attempts used: 1 of 3** (the MD034 fix was a lint
-      repair, counted; nothing recorded as passing that did not run).
+- [x] P5 EXECUTED: run 50604459315 (head 2fbea8d…) all four legs green
+      (vulnerable control+UA-injection, bash-5.1.16 control both);
+      replaced_legs {}; bundle runs/issue213-report.json verbatim
+      (sha256 e2eb9c90…); ledger rows appended with the retained
+      bring-up diagnostic trail. Twelve bring-up iterations, each a
+      distinct root cause fixed from its raw log (see ledger note).
 - [ ] Remaining lanes (each on its own branch after PR #325): P7 Exim
       (stretch 4.89-2+deb9u3 vulnerable / 4.89-2+deb9u7 fixed;
       snapshot URLs recorded in memory), P4 Heartbleed (openssl
