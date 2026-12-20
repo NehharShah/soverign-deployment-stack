@@ -279,71 +279,6 @@ def transaction_images_p5(key):
 
 
 
-P5_CLASSES = [
-    (P5VulnerableTests, "bash-4.3-base", transaction_images_p5),
-    (P5ControlTests, "bash-5.1.16", transaction_images_p5),
-]
-CLASSES = P5_CLASSES + [
-    (P7VulnerableTests, "exim-4.89-deb9u3", transaction_images_p7),
-    (P7ControlTests, "exim-4.89-deb9u7", transaction_images_p7),
-]
-
-
-def main():
-    launch.OUTPUT.mkdir(parents=True, exist_ok=True)
-    path = launch.OUTPUT / "issue213-report.json"  # single M3 bundle: P5+P7 legs
-    path.unlink(missing_ok=True)
-    launch.prerequisites()
-    launch.verify_assets()
-    if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
-        raise RuntimeError("Linux x86_64 is required; records X-PLATFORM, never a skip")
-    for package in ("sovereign-guest-image", "sovereign-guest-bridge"):
-        subprocess.run(["cargo", "build", "--locked", "-p", package, "--bins"],
-                       cwd=launch.ROOT, check=True)
-    digests = {}
-    replacements = {}
-    plan = []
-    for scenario_class, key, builder in CLASSES:
-        root, sha, payload_count, extra = builder(key)
-        if root is None:
-            replacements[scenario_class.__name__] = dict(artifact=key,
-                                                         replacement="X-BUILD/IMPORT")
-            continue
-        digests[key] = dict(root=root.name, binary_sha256=sha,
-                            payload_count=payload_count, **extra)
-        plan.append(scenario_class)
-    results = {}
-    for scenario_class in plan:
-        names = [name for name in
-                 unittest.defaultTestLoader.getTestCaseNames(scenario_class)
-                 if name in vars(scenario_class)]
-        result = unittest.TextTestRunner(verbosity=2).run(
-            unittest.TestSuite(scenario_class(name) for name in names))
-        results[scenario_class.__name__] = result.wasSuccessful()
-    for name in replacements:
-        results[name] = "REPLACED"
-    report = dict(
-        commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=launch.ROOT,
-                                       text=True).strip(),
-        images=digests,
-        replaced_legs=replacements,
-        scenarios=results,
-        records=issue_017.OBSERVATIONS,
-        scope="controlled P5 reproduction in disposable KVM guests; no runtime "
-              "authority and no production admission claim",
-    )
-    path.write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps(dict(images=digests, scenarios=results,
-                          replaced_legs=replacements)))
-    executed = [ok for name, ok in results.items() if ok != "REPLACED"]
-    return 0 if (executed and all(executed)) else 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-
-
-# ---------------------------------------------------------------------------
 # P7 — CVE-2019-10149 (Exim The Return of the WIZard), imported from the
 # Debian stretch snapshot (daemon-light 4.89-2+deb9u3 vulnerable / u7
 # DSA-4469-1 fixed control, the same source pair). The daemon runs on the
@@ -515,3 +450,69 @@ def transaction_images_p7(key):
     return (root, report["binaries"]["exim4"], len(manifest["payloads"]),
             dict(source_deb_sha256=report["binaries"]["exim4"],
                  closure_count=len(libraries)))
+
+P5_CLASSES = [
+    (P5VulnerableTests, "bash-4.3-base", transaction_images_p5),
+    (P5ControlTests, "bash-5.1.16", transaction_images_p5),
+]
+CLASSES = P5_CLASSES + [
+    (P7VulnerableTests, "exim-4.89-deb9u3", transaction_images_p7),
+    (P7ControlTests, "exim-4.89-deb9u7", transaction_images_p7),
+]
+
+
+def main():
+    launch.OUTPUT.mkdir(parents=True, exist_ok=True)
+    path = launch.OUTPUT / "issue213-report.json"  # single M3 bundle: P5+P7 legs
+    path.unlink(missing_ok=True)
+    launch.prerequisites()
+    launch.verify_assets()
+    if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
+        raise RuntimeError("Linux x86_64 is required; records X-PLATFORM, never a skip")
+    for package in ("sovereign-guest-image", "sovereign-guest-bridge"):
+        subprocess.run(["cargo", "build", "--locked", "-p", package, "--bins"],
+                       cwd=launch.ROOT, check=True)
+    digests = {}
+    replacements = {}
+    plan = []
+    for scenario_class, key, builder in CLASSES:
+        root, sha, payload_count, extra = builder(key)
+        if root is None:
+            replacements[scenario_class.__name__] = dict(artifact=key,
+                                                         replacement="X-BUILD/IMPORT")
+            continue
+        digests[key] = dict(root=root.name, binary_sha256=sha,
+                            payload_count=payload_count, **extra)
+        plan.append(scenario_class)
+    results = {}
+    for scenario_class in plan:
+        names = [name for name in
+                 unittest.defaultTestLoader.getTestCaseNames(scenario_class)
+                 if name in vars(scenario_class)]
+        result = unittest.TextTestRunner(verbosity=2).run(
+            unittest.TestSuite(scenario_class(name) for name in names))
+        results[scenario_class.__name__] = result.wasSuccessful()
+    for name in replacements:
+        results[name] = "REPLACED"
+    report = dict(
+        commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=launch.ROOT,
+                                       text=True).strip(),
+        images=digests,
+        replaced_legs=replacements,
+        scenarios=results,
+        records=issue_017.OBSERVATIONS,
+        scope="controlled P5 reproduction in disposable KVM guests; no runtime "
+              "authority and no production admission claim",
+    )
+    path.write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(dict(images=digests, scenarios=results,
+                          replaced_legs=replacements)))
+    executed = [ok for name, ok in results.items() if ok != "REPLACED"]
+    return 0 if (executed and all(executed)) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+
+# ---------------------------------------------------------------------------
