@@ -303,19 +303,24 @@ import import_p7_exim
 # exec's the daemon with stderr captured under /scratch.
 P7_HTTPDAEMON_ON = b"daemon-on /bin/sh /etc/p7-run.sh"
 P7_RUN_SH = (b"""#!/bin/sh
-CAND() { echo "--- $1"; shift; /lib/ld-linux-x86-64.so.2 /bin/exim4 -C "$1" -bV 2>&1\; echo "rc=$?"; }
-cp /etc/exim4.conf /scratch/cand-a;
-echo "rcA-ignore"; /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-a -bV 2>&1 | tail -3;
-# candidate B: same with allow_pipe line removed (sed out the word)
-grep -v '^allow_pipe$' /etc/exim4.conf > /scratch/cand-b;
-/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-b -bV 2>&1 | tail -3; echo "rcB=$?";
-# candidate C: replace allow_pipe with nothing + re-add via address_pipe join
-sed 's/^allow_pipe$/allow_defer/' /etc/exim4.conf > /scratch/cand-c;
-/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-c -bV 2>&1 | tail -3; echo "rcC=$?";
-# candidate D: accept router instead of redirect
-sed -e 's/^driver = redirect$/driver = accept/' -e '/^allow_pipe$/d' -e 's/^data = .*/\$local_part/' /etc/exim4.conf > /scratch/cand-d;
-/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-d -bV 2>&1 | tail -3; echo "rcD=$?";
-echo 'SOVEREIGN_212 done: results above' >&2
+OUT=/scratch/rce-sentinel
+{ /lib/ld-linux-x86-64.so.2 /bin/exim4 -bV 2>&1 | tail -2; } > /scratch/p7v.out 2>&1
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bV > /scratch/rA.out 2>&1; rcA=$?
+grep -v '^allow_pipe$' /etc/exim4.conf > /scratch/cand-b
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-b -bV > /scratch/rB.out 2>&1; rcB=$?
+sed 's/^allow_pipe$/allow_defer/' /etc/exim4.conf > /scratch/cand-c
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-c -bV > /scratch/rC.out 2>&1; rcC=$?
+sed -e 's/^driver = redirect$/driver = accept/' -e '/^allow_pipe$/d' -e '/^data = .*/d' /etc/exim4.conf > /scratch/cand-d
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-d -bV > /scratch/rD.out 2>&1; rcD=$?
+{
+echo V:; tail -2 /scratch/p7v.out
+echo A-rc=$rcA:; tail -3 /scratch/rA.out
+echo B-rc=$rcB:; tail -3 /scratch/rB.out
+echo C-rc=$rcC:; tail -3 /scratch/rC.out
+echo D-rc=$rcD:; tail -3 /scratch/rD.out
+} > $OUT 2>&1
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bd -odb -q2m 2>/dev/null &
+echo started >> $OUT
 sleep 400 & wait $!
 """)
 P7_TCP_ON = b"tcp-on 25"
@@ -373,6 +378,24 @@ class P7Base(issue_212.ServiceBase):
     tcp_on = P7_TCP_ON
     probe = P7_PROBE_SMTP
     probe_want = b"250"
+
+    def enable(self, instance):
+        # Preflight (runs 50627751543-50665558006): the wrapper publishes its
+        # artifact diagnostics on the sentinel channel; read them BEFORE the
+        # standard serving gate so a dead daemon surfaces its own evidence
+        # instead of an unlabeled probe failure.
+        self.assertEqual(self.app(instance, self.daemon_on), b"OK")
+        self.assertEqual(self.app(instance, self.tcp_on), b"OK")
+        time.sleep(4)
+        diag = self.app(instance, b"sentinel")
+        try:
+            self.app(instance, b"sentinel-reset")
+        except Exception:
+            pass
+        if diag:
+            super().enable(instance) if False else None
+            self.fail("P7 preflight diagnostics: " + repr(diag[:1600]))
+        issue_212.ServiceBase.enable(self, instance)
 
     def _shock(self, tag):
         return bounded(tag, P7_EXPLOIT_SMTP)
