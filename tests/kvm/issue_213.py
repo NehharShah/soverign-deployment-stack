@@ -315,14 +315,20 @@ import import_p7_exim
 P7_HTTPDAEMON_ON = b"daemon-on /bin/sh /etc/p7-run.sh"
 P7_RUN_SH = (b"""#!/bin/sh
 OUT=/scratch/rce-sentinel
+echo step0-arm > $OUT
 { /lib/ld-linux-x86-64.so.2 /bin/exim4 -bV 2>&1 | tail -2; } > /scratch/p7v.out 2>&1
+echo step1-v > $OUT
 /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bV > /scratch/rA.out 2>&1; rcA=$?
+echo step2-a > $OUT
 grep -v '^allow_pipe$' /etc/exim4.conf > /scratch/cand-b
 /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-b -bV > /scratch/rB.out 2>&1; rcB=$?
+echo step3-b > $OUT
 sed 's/^allow_pipe$/allow_defer/' /etc/exim4.conf > /scratch/cand-c
 /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-c -bV > /scratch/rC.out 2>&1; rcC=$?
+echo step4-c > $OUT
 sed -e 's/^driver = redirect$/driver = accept/' -e '/^allow_pipe$/d' -e '/^data = .*/d' /etc/exim4.conf > /scratch/cand-d
 /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-d -bV > /scratch/rD.out 2>&1; rcD=$?
+echo step5-d > $OUT
 {
 echo V:; tail -2 /scratch/p7v.out
 echo A-rc=$rcA:; tail -3 /scratch/rA.out
@@ -453,6 +459,7 @@ class P7ControlTests(P7Base):
     root_key = "exim-4.89-deb9u7"
 
     def test_smtp_service_accepts_and_delivers_too(self):
+        self.enable(self.a)
         status, reply = self.exploit(self.a, bounded("P7 ctl probe", P7_PROBE_SMTP))
         self.assertIn(b"250", reply, "the fixed daemon did not accept the probe")
         self.record("p7_control_positive", positive_control=True)
