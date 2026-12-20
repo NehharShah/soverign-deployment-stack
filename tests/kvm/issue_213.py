@@ -308,7 +308,7 @@ echo '=== exim -bV (compiled defaults) ==='
 /lib/ld-linux-x86-64.so.2 /bin/exim4 -bV
 echo "rc=$?"
 echo '=== exim -C /etc/exim4.conf -bV ==='
-/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bV
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bV 2>&1 | sed 's/^/P7CONF: /'
 echo "rc=$?"
 echo '=== exec daemon ==='
 exec /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bd -odb -q2m 2>&1""")
@@ -361,7 +361,8 @@ P7_HOSTS = b"127.0.0.1 localhost sovereign.p7\n"
 class P7Base(issue_212.ServiceBase):
     SUFFIX = "p7"
     console_keep = issue_212.ServiceBase.console_keep + b"|" + b"|".join(
-        [b"exim", b"Exim", b"arm_daemon", b"wrapper", b"==="])
+        [b"exim", b"Exim", b"arm_daemon", b"wrapper", b"===", b"P7CONF",
+         b"non-existent configuration"])
     daemon_on = P7_HTTPDAEMON_ON
     tcp_on = P7_TCP_ON
     probe = P7_PROBE_SMTP
