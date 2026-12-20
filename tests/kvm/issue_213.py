@@ -360,6 +360,8 @@ P7_HOSTS = b"127.0.0.1 localhost sovereign.p7\n"
 
 class P7Base(issue_212.ServiceBase):
     SUFFIX = "p7"
+    console_keep = issue_212.ServiceBase.console_keep + b"|" + b"|".join(
+        [b"exim", b"Exim", b"arm_daemon", b"wrapper", b"==="])
     daemon_on = P7_HTTPDAEMON_ON
     tcp_on = P7_TCP_ON
     probe = P7_PROBE_SMTP
