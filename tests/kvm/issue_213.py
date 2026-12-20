@@ -152,7 +152,7 @@ def transaction_images_p5(key):
     for name in bash_closure:
         launch.require((DEST / f"bash-libs-{key}" / name).is_file(),
                        f"the bash closure is incomplete: {name} is missing")
-    bash_staged = DEST / key
+    bash_staged = Path(bash_report["staged"])
     launch.require(bash_staged.is_file(), f"the staged bash is missing: {bash_staged}")
     payloads = issue_212.image_payloads(
         ("etc/httpd.conf", str(DEST / "httpd-scenario.conf")),
