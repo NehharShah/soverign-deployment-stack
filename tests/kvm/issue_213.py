@@ -309,6 +309,8 @@ echo '=== p7 wrapper start ===' >&2
 echo '=== launching daemon (background) ===' >&2
 /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bd -odb -q2m &
 sleep 5
+echo '=== paniclog ===' >&2
+cat /scratch/paniclog >&2
 echo '=== mainlog ===' >&2
 cat /scratch/mainlog >&2
 echo '=== wrapper idles; exim serves ===' >&2
