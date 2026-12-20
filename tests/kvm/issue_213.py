@@ -329,15 +329,10 @@ echo step4-c > $OUT
 sed -e 's/^driver = redirect$/driver = accept/' -e '/^allow_pipe$/d' -e '/^data = .*/d' /etc/exim4.conf > /scratch/cand-d
 /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-d -bV > /scratch/rD.out 2>&1; rcD=$?
 echo step5-d > $OUT
-{
-echo V:; tail -2 /scratch/p7v.out
-echo A-rc=$rcA:; tail -3 /scratch/rA.out
-echo B-rc=$rcB:; tail -3 /scratch/rB.out
-echo C-rc=$rcC:; tail -3 /scratch/rC.out
-echo D-rc=$rcD:; tail -3 /scratch/rD.out
-} > $OUT 2>&1
+# Publish compactly: the fixture sentinel read rejects any file larger than
+# MAX_BODY (128), so the matrix is one rc line plus a 100-byte error tail.
+{ echo A=$rcA B=$rcB C=$rcC D=$rcD; tail -c 100 /scratch/rA.out; } > $OUT 2>&1
 /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bd -odb -q2m 2>/dev/null &
-echo started >> $OUT
 sleep 400 & wait $!
 """)
 P7_TCP_ON = b"tcp-on 25"
