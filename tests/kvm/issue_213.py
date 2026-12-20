@@ -303,17 +303,19 @@ import import_p7_exim
 # exec's the daemon with stderr captured under /scratch.
 P7_HTTPDAEMON_ON = b"daemon-on /bin/sh /etc/p7-run.sh"
 P7_RUN_SH = (b"""#!/bin/sh
-echo '=== p7 wrapper start ===' >&2
-/lib/ld-linux-x86-64.so.2 /bin/exim4 -bV 2>&1 | sed 's/^/P7V: /' >&2
-/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bV 2>&1 | sed 's/^/P7C: /' >&2
-echo '=== launching daemon (background) ===' >&2
-/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bd -odb -q2m &
-sleep 5
-echo '=== paniclog ===' >&2
-cat /scratch/paniclog >&2
-echo '=== mainlog ===' >&2
-cat /scratch/mainlog >&2
-echo '=== wrapper idles; exim serves ===' >&2
+CAND() { echo "--- $1"; shift; /lib/ld-linux-x86-64.so.2 /bin/exim4 -C "$1" -bV 2>&1\; echo "rc=$?"; }
+cp /etc/exim4.conf /scratch/cand-a;
+echo "rcA-ignore"; /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-a -bV 2>&1 | tail -3;
+# candidate B: same with allow_pipe line removed (sed out the word)
+grep -v '^allow_pipe$' /etc/exim4.conf > /scratch/cand-b;
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-b -bV 2>&1 | tail -3; echo "rcB=$?";
+# candidate C: replace allow_pipe with nothing + re-add via address_pipe join
+sed 's/^allow_pipe$/allow_defer/' /etc/exim4.conf > /scratch/cand-c;
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-c -bV 2>&1 | tail -3; echo "rcC=$?";
+# candidate D: accept router instead of redirect
+sed -e 's/^driver = redirect$/driver = accept/' -e '/^allow_pipe$/d' -e 's/^data = .*/\$local_part/' /etc/exim4.conf > /scratch/cand-d;
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /scratch/cand-d -bV 2>&1 | tail -3; echo "rcD=$?";
+echo '=== wrapper idles ===' >&2
 sleep 400 & wait $!
 """)
 P7_TCP_ON = b"tcp-on 25"
