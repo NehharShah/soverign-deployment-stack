@@ -373,7 +373,7 @@ class P7Base(issue_212.ServiceBase):
     SUFFIX = "p7"
     console_keep = issue_212.ServiceBase.console_keep + b"|" + b"|".join(
         [b"exim", b"Exim", b"arm_daemon", b"wrapper", b"===", b"P7CONF",
-         b"non-existent configuration"])
+         b"non-existent configuration", b"p7-step", b"A-rc", b"B-rc", b"C-rc", b"D-rc"])
     daemon_on = P7_HTTPDAEMON_ON
     tcp_on = P7_TCP_ON
     probe = P7_PROBE_SMTP
