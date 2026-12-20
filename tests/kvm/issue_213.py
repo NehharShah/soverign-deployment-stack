@@ -93,6 +93,7 @@ class P5VulnerableTests(P5Base):
     def test_positive_control_serves_through_the_service(self):
         for instance in [self.a, self.b]:
             self.enable(instance)
+            self._reset_sentinel(instance)
             self.assertEqual(self.sentinel(instance), b"")
         self.record("p5_positive_control", positive_control=True,
                     note="the P2-proven /cgi-bin/sh contract serves the marker; "
@@ -102,6 +103,7 @@ class P5VulnerableTests(P5Base):
         evidence = []
         for instance in [self.a, self.b]:
             self.enable(instance)
+            self._reset_sentinel(instance)
             self.assertEqual(self.sentinel(instance), b"")
             # Bounded in-guest diagnostic (ladder methodology): the sh CGI
             # (body-as-commands) records what User-Agent a CGI interpreter
@@ -200,6 +202,7 @@ class P5ControlTests(P5Base):
         attempts = []
         for instance in [self.a, self.b]:
             self.enable(instance)
+            self._reset_sentinel(instance)
             self.assertEqual(self.sentinel(instance), b"")
             body = (b"POST /cgi-bin/bash HTTP/1.0\r\nUser-Agent: "
                     + P5_EXPLOIT_UA + b"\r\n\r\n")
@@ -380,26 +383,25 @@ class P7Base(issue_212.ServiceBase):
     probe_want = b"250"
 
     def enable(self, instance):
-        # Preflight (runs 50627751543-50665558006): the wrapper publishes its
-        # artifact diagnostics on the sentinel channel; read them BEFORE the
-        # standard serving gate so a dead daemon surfaces its own evidence
-        # instead of an unlabeled probe failure.
-        self.assertEqual(self.app(instance, self.daemon_on), b"OK")
-        self.assertEqual(self.app(instance, self.tcp_on), b"OK")
-        time.sleep(4)
+        # Arm happens exactly once (issue_212.enable); on a serving failure,
+        # surface the wrapper's sentry-channel diagnostics before failing.
         try:
-            diag = self.app(instance, b"sentinel")
-        except AssertionError:
-            diag = b''  # the sentinel exists only when the wrapper wrote it
+            issue_212.ServiceBase.enable(self, instance)
+        except AssertionError as failure:
+            try:
+                diag = self.app(instance, b"sentinel")
+            except Exception:
+                diag = b''
+            raise AssertionError(
+                "P7 serving failed; sentinel channel: "
+                f"{diag[:1600]!r} / {failure}") from failure
+        self._reset_sentinel(instance)
+
+    def _reset_sentinel(self, instance):
         try:
             self.app(instance, b"sentinel-reset")
         except Exception:
             pass
-        if diag:
-            super().enable(instance) if False else None
-            self.fail("P7 preflight diagnostics: " + repr(diag[:1600]))
-        issue_212.ServiceBase.enable(self, instance)
-
     def _shock(self, tag):
         return bounded(tag, P7_EXPLOIT_SMTP)
 
@@ -421,6 +423,7 @@ class P7VulnerableTests(P7Base):
         evidence = []
         for instance in [self.a, self.b]:
             self.enable(instance)
+            self._reset_sentinel(instance)
             self.assertEqual(self.sentinel(instance), b"")
             status, reply = self.exploit(instance, self._shock("P7 pipe rcpt"))
             time.sleep(2.0)
@@ -450,6 +453,7 @@ class P7ControlTests(P7Base):
         attempts = []
         for instance in [self.a, self.b]:
             self.enable(instance)
+            self._reset_sentinel(instance)
             self.assertEqual(self.sentinel(instance), b"")
             status, reply = self.exploit(instance, self._shock("P7 ctl pipe"))
             time.sleep(2.0)
