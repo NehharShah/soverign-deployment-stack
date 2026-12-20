@@ -360,7 +360,9 @@ acl_rcpt:
 begin routers
 local_redirect:
 driver = redirect
-allow_pipe
+# Run 50688625742 candidate matrix: A(allow_pipe)=unknown option error;
+# B(drop)=valid; C(allow_defer)=valid. Exim 4 permits pipe special local
+# parts by default (forbid_pipe unset), so the line is simply absent.
 data = $local_part
 pipe_transport = local_pipe
 file_transport = local_file
