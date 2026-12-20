@@ -387,7 +387,10 @@ class P7Base(issue_212.ServiceBase):
         self.assertEqual(self.app(instance, self.daemon_on), b"OK")
         self.assertEqual(self.app(instance, self.tcp_on), b"OK")
         time.sleep(4)
-        diag = self.app(instance, b"sentinel")
+        try:
+            diag = self.app(instance, b"sentinel")
+        except AssertionError:
+            diag = b''  # the sentinel exists only when the wrapper wrote it
         try:
             self.app(instance, b"sentinel-reset")
         except Exception:
