@@ -303,13 +303,15 @@ import import_p7_exim
 # exec's the daemon with stderr captured under /scratch.
 P7_HTTPDAEMON_ON = b"daemon-on /bin/sh /etc/p7-run.sh"
 P7_RUN_SH = (b"""#!/bin/sh
-echo '=== exim -bV (compiled defaults) ===' > /scratch/p7boot.log
-{ /lib/ld-linux-x86-64.so.2 /bin/exim4 -bV; echo "rc=$?"; } >> /scratch/p7boot.log 2>&1
-echo '=== exim -C /etc/exim4.conf -bV ===' >> /scratch/p7boot.log 2>&1
-{ /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bV; echo "rc=$?"; } >> /scratch/p7boot.log 2>&1
-cat /scratch/p7boot.log > /dev/console
-exec /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bd -odb -q2m 2>/scratch/p7run.err
-""")
+echo '=== p7 wrapper start ==='
+echo '=== exim -bV (compiled defaults) ==='
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -bV
+echo "rc=$?"
+echo '=== exim -C /etc/exim4.conf -bV ==='
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bV
+echo "rc=$?"
+echo '=== exec daemon ==='
+exec /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bd -odb -q2m 2>&1""")
 P7_TCP_ON = b"tcp-on 25"
 P7_PROBE_SMTP = (b"EHLO p7\r\nMAIL FROM:<a@sovereign.p7>\r\n"
                  b"RCPT TO:<probe@sovereign.p7>\r\nDATA\r\n\r\n.\r\nQUIT\r\n")
