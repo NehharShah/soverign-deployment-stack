@@ -70,8 +70,9 @@ class P5Base(issue_212.ServiceBase):
     SUFFIX = "p5"
     daemon_on = P5_HTTPDAEMON_ON
     tcp_on = P5_TCP_ON
-    probe = (b"POST /cgi-bin/bash HTTP/1.0\r\nUser-Agent: probe-ua\r\nContent-Length: "
-             + str(len(P5_CGI_HEADER)).encode() + b"\r\n\r\n" + P5_CGI_HEADER)
+    # Every transaction must fit the ingress MAX_BODY (128): the probe is
+    # deliberately the minimal HTTP/1.0 request line plus the marker `cat`.
+    probe = (b"POST /cgi-bin/bash HTTP/1.0\r\n\r\n" + P5_CGI_HEADER)
     probe_want = MARKER_LINE
 
 
