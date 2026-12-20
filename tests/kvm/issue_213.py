@@ -85,6 +85,14 @@ class P5Base(issue_212.ServiceBase):
     probe = property(lambda self: b"POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: "
                       + str(len(P5_SH_PAYLOAD)).encode() + b"\r\n\r\n" + P5_SH_PAYLOAD)
 
+    def _reset_sentinel(self, instance):
+        # The P5 CGI oracle writes the same /scratch/rce-sentinel file; clear
+        # it between transactions (tolerant when the watch is not staged).
+        try:
+            self.app(instance, b"sentinel-reset")
+        except Exception:
+            pass
+
 
 
 class P5VulnerableTests(P5Base):
