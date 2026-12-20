@@ -193,7 +193,7 @@ designed.
 
 Recorded 2026-12-20 by issue #213 (M3). Identity citations: CISA KEV
 feed catalogVersion `2026.12.18` (1861 entries; parsed locally from
-https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json,
+<https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json>,
 retrieved 2026-12-20) and per-scenario reproduction envelopes below
 (vulhub retrieval 2026-12-20, GitHub vulhub master). Acceptance remains
 therefore conditional the same as the M1 trio: per-scenario version
