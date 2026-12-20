@@ -230,7 +230,7 @@
   "p7-libpcre3": {
     "version": "libpcre3 2:8.39-3 stretch amd64",
     "comment": "Scenario P7 (issue #213) stretch deb: libpcre3 2:8.39-3 (epoch-qualified) \u2014 the exim4-daemon-light 4.89 closure links libpcre.so.3; digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian/20170322T032908Z/pool/main/p/pcre3/libpcre3_2%3A8.39-3_amd64.deb",
+    "url": "https://snapshot.debian.org/archive/debian/20170322T032908Z/pool/main/p/pcre3/libpcre3_8.39-3_amd64.deb",
     "sha256": "d9a04a344b76190f4b14f2d3fc42b03b4db67efaa459d63549fcfd578935b11d"
   },
   "p7-libdb5.3": {
