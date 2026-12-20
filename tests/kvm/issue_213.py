@@ -295,8 +295,21 @@ import import_p7_exim
 # never names it, so the daemon is started with an explicit -C (root is a
 # trusted exim user; runs 50632329170/50630027433 diagnosed the cascade:
 # missing config file -> compiled-in /var log dir missing -> panic-log abort).
-P7_HTTPDAEMON_ON = (b"daemon-on /lib/ld-linux-x86-64.so.2 /bin/exim4 -C "
-                    b"/etc/exim4.conf -bd -odb -q2m")
+# Boot through a staged wrapper (payload files under etc/ read fine even at
+# 0o444, and /bin/sh needs no exec bit): the daemon's argv is whitespace-split
+# (no quoting), and exim writes configuration errors ONLY through its panic
+# log, whose compiled-in /var path is missing on the read-only inventory —
+# so the wrapper records -bV config diagnostics on /dev/console first and
+# exec's the daemon with stderr captured under /scratch.
+P7_HTTPDAEMON_ON = b"daemon-on /bin/sh /etc/p7-run.sh"
+P7_RUN_SH = (b"""#!/bin/sh
+echo '=== exim -bV (compiled defaults) ===' > /scratch/p7boot.log
+{ /lib/ld-linux-x86-64.so.2 /bin/exim4 -bV; echo "rc=$?"; } >> /scratch/p7boot.log 2>&1
+echo '=== exim -C /etc/exim4.conf -bV ===' >> /scratch/p7boot.log 2>&1
+{ /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bV; echo "rc=$?"; } >> /scratch/p7boot.log 2>&1
+cat /scratch/p7boot.log > /dev/console
+exec /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bd -odb -q2m 2>/scratch/p7run.err
+""")
 P7_TCP_ON = b"tcp-on 25"
 P7_PROBE_SMTP = (b"EHLO p7\r\nMAIL FROM:<a@sovereign.p7>\r\n"
                  b"RCPT TO:<probe@sovereign.p7>\r\nDATA\r\n\r\n.\r\nQUIT\r\n")
@@ -443,6 +456,9 @@ def transaction_images_p7(key):
     hosts = tempfile.NamedTemporaryFile("w+b", suffix="-hosts", delete=False)
     hosts.write(P7_HOSTS)
     hosts.close()
+    runsh = tempfile.NamedTemporaryFile("w+b", suffix="-p7-run", delete=False)
+    runsh.write(P7_RUN_SH)
+    runsh.close()
     busybox = launch.ASSETS / "image-busybox"
     payloads = issue_212.image_payloads(
         ("etc/exim4.conf", str(conf.name)),
@@ -450,6 +466,7 @@ def transaction_images_p7(key):
         ("etc/group", str(group.name)),
         ("etc/nsswitch.conf", str(nsswitch.name)),
         ("etc/hosts", str(hosts.name)),
+        ("etc/p7-run.sh", str(runsh.name)),
         ("bin/sh", str(busybox)),
         ("bin/cat", str(busybox)),
         ("bin/id", str(busybox)),
