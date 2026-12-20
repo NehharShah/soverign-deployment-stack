@@ -351,6 +351,11 @@ log_file_path = /scratch/%s
 # synchronization error) rejects that batching, so it is disabled for this
 # bounded-vuln lab loop.
 smtp_enforce_sync = false
+# Run 50693715634: MAIL was deferred with '452 Space shortage, please try
+# later' on the guest's small scratch tmpfs (statvfs gate), so the pipe
+# recipient never routed. The space checks are disabled for this bounded lab.
+check_spool_space = 0
+check_spool_inodes = 0
 write_rejectlog = false
 log_selector = -all
 smtp_accept_max = 4
