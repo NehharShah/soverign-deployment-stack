@@ -532,7 +532,10 @@ fn arm_daemon(argv: &str) -> io::Result<Child> {
     // The bring-up ladder needs the armed argv on the console verbatim; a
     // silent whitespace-split here once forced a whole dispatch cycle to be
     // misread (issue #213 P7).
-    if let Ok(mut console) = std::fs::OpenOptions::new().append(true).open("/dev/console") {
+    if let Ok(mut console) = std::fs::OpenOptions::new()
+        .append(true)
+        .open("/dev/console")
+    {
         use std::io::Write as _;
         let _ = write!(console, "arm_daemon: {argv}\n");
     }
