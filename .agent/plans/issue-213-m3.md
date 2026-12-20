@@ -10,7 +10,7 @@ discipline. M4 (batch machinery) and M5 (public site) are later
 sub-milestones of the same issue and are NOT begun until M3's evidence
 exists (issue text: "each expanding only through its evidence gate").
 
-Issue: https://github.com/NehharShah/soverign-deployment-stack/issues/213
+Issue: <https://github.com/NehharShah/soverign-deployment-stack/issues/213>
 Internal ID M3. Branch: `issue-213-m3-corpus` from 0eb93aa.
 
 ## Context
