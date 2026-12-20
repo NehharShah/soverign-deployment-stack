@@ -333,6 +333,8 @@ local_file:
 """)
 P7_PASSWD = b"root:x:0:0:root:/root:/bin/false\nDebian-exim:x:65534:65534::/scratch:/bin/false\n"
 P7_GROUP = b"root:x:0:\nDebian-exim:x:65534:\n"
+P7_NSSWITCH = b"passwd: files db\ngroup: files db\n"
+P7_HOSTS = b"127.0.0.1 localhost sovereign.p7\n"
 
 
 class P7Base(issue_212.ServiceBase):
@@ -429,11 +431,19 @@ def transaction_images_p7(key):
     group = tempfile.NamedTemporaryFile("w+b", suffix="-group", delete=False)
     group.write(P7_GROUP)
     group.close()
+    nsswitch = tempfile.NamedTemporaryFile("w+b", suffix="-nsswitch", delete=False)
+    nsswitch.write(P7_NSSWITCH)
+    nsswitch.close()
+    hosts = tempfile.NamedTemporaryFile("w+b", suffix="-hosts", delete=False)
+    hosts.write(P7_HOSTS)
+    hosts.close()
     busybox = launch.ASSETS / "image-busybox"
     payloads = issue_212.image_payloads(
         ("etc/exim4.conf", str(conf.name)),
         ("etc/passwd", str(passwd.name)),
         ("etc/group", str(group.name)),
+        ("etc/nsswitch.conf", str(nsswitch.name)),
+        ("etc/hosts", str(hosts.name)),
         ("bin/sh", str(busybox)),
         ("bin/cat", str(busybox)),
         ("bin/id", str(busybox)),

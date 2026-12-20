@@ -83,6 +83,10 @@ LIBC_MEMBERS = (
     ('lib/x86_64-linux-gnu/librt-2.24.so', 'librt.so.1'),
     ('lib/x86_64-linux-gnu/libnsl-2.24.so', 'libnsl.so.1'),
     ('lib/x86_64-linux-gnu/libresolv-2.24.so', 'libresolv.so.2'),
+    # getpwnam("Debian-exim") resolves through glibc NSS: without modules the
+    # daemon dies 'failed to find uid' (run 50627751543 console).
+    ('lib/x86_64-linux-gnu/libnss_files-2.24.so', 'libnss_files.so.2'),
+    ('lib/x86_64-linux-gnu/libnss_dns-2.24.so', 'libnss_dns.so.2'),
 )
 DAEMON_MEMBER = 'usr/sbin/exim4'
 DAEMON_MAGNITUDE = b'Debian-exim'  # compiled-in EXIM_USER — the guest stages passwd for it
