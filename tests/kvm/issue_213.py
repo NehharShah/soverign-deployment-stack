@@ -302,7 +302,8 @@ P7_EXPLOIT_SMTP = (b"MAIL FROM:<a@sovereign.p7>\r\n"
 P7_COND = (b"""primary_hostname = sovereign.p7
 domainlist local_domains = @ : localhost
 spool_directory = /scratch/spool
-log_file_path = /scratch/exim.log
+log_file_path = /scratch/
+write_rejectlog = false
 log_selector = -all
 smtp_accept_max = 4
 daemon_smtp_ports = 25
