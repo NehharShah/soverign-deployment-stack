@@ -75,6 +75,19 @@ def run_step(argv, cwd):
 
 
 
+
+def compile_stage_client(libs_dir):
+    """Build the static scenario client and stage it beside the daemon."""
+    source = Path(__file__).resolve().parent / 'p4client.c'
+    out = DEST / 'p4-client'
+    proce = subprocess.run(['cc', '-static', '-O2', '-o', str(out), str(source)],
+                           check=False, capture_output=True, timeout=300)
+    if proce.returncode != 0 or not out.is_file():
+        raise RuntimeError('p4client compile failed rc=%d %r' % (
+            proce.returncode, proce.stderr[-400:]))
+    return out
+
+
 def interp_path(elf):
     """PT_INTERP of an x86-64 ELF64, without loading it."""
     import struct
@@ -181,6 +194,8 @@ def main(argv_key=None):
         # guest arm invocation runs through the staged loader explicitly, so
         # the interpreter itself must join the staged closure (it is read from
         # the runner root -- the same glibc the build linked against).
+        client = compile_stage_client(libs_dir)
+        # 2. lane changes in issue_213.py (arm argv + manifest) — done there
         interp = interp_path(staged.read_bytes())
         if interp and interp not in libraries:
             loader = Path(interp)
@@ -200,6 +215,7 @@ def main(argv_key=None):
             library_paths[name] = str(staged_library)
         return record('OBTAINED',
                       staged=str(staged),
+                      client_sha256=digest(client),
                       source_sha256=digest((DEST / (key + '.tar.gz')).read_bytes()),
                       binary_sha256=digest(staged.read_bytes()),
                       libraries={name: entry['sha256']

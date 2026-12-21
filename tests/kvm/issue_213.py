@@ -643,45 +643,23 @@ P4_CLIENT_HELLO = (bytes([0x16, 0x03, 0x01, 0x00, 0x2f,
                           0x01, 0x00, 0x00, 0x2b, 0x03, 0x01])
                    + b"P4" * 16
                    + bytes([0x00, 0x00, 0x02, 0x00, 0x2f, 0x01, 0x00, 0x00, 0x00]))
-P4_DAEMON_ON = b"daemon-on /bin/sh /etc/p4-run.sh"
-# The fixture reply wire lossifies the leak through from_utf8_lossy and the
-# rebuilt string can exceed the 128-byte reply validation (run 50794968652:
-# 502 on the binary ServerHello + leak). The evidence path is therefore the
-# /scratch sentinel channel: the wrapper drives a byte-exact in-guest client
-# (the staged busybox nc; the transactions are the host-defined bytes in the
-# staged hex files, decoded with busybox printf) against the in-guest s_server
-# on the guest loopback and publishes the graded facts there: UP once the
-# ClientHello connection round-trips a reply, HIT once the heartbeat reply
-# carries the marker, plus a bounded reply tail.
-P4_RUN_SH = (b"""#!/bin/sh
-OUT=/scratch/rce-sentinel
-command -v nc > /dev/null 2>&1; NC=$?
-{ /lib/ld-linux-x86-64.so.2 /bin/openssl s_server -accept 443 \\
-  -cert /etc/p4-c.pem -key /etc/p4-k.pem 2>/scratch/srv.err & }
-sleep 2
-N1=$( (cat /etc/p4-hello.bin; sleep 3) | nc 127.0.0.1 443 2>/dev/null | wc -c )
-N2=$( (cat /etc/p4-hello.bin; sleep 3) | nc -w 5 127.0.0.1 443 2>/dev/null | wc -c )
-N3=$( (cat /etc/p4-hello.bin; sleep 3) | nc -q 5 127.0.0.1 443 2>/dev/null | wc -c )
-if [ "$N1" != "0" ] || [ "$N2" != "0" ] || [ "$N3" != "0" ]; then echo UP; else echo DOWN; fi > $OUT
-echo NC=$NC N1=$N1 N2=$N2 N3=$N3 >> $OUT
-tail -c 40 /scratch/srv.err 2>/dev/null >> $OUT
-sleep 400 & wait $!
-""")
-
-
-P4_TCP_ON = b"tcp-on 443"
-
-
+P4_DAEMON_ON = b"daemon-on /bin/p4client"
+# The fixture reply wire lossifies and length-strictly caps binary replies
+# (run 50794968652: 502; and busybox nc dropped every reply on its stdin-EOF
+# close — three variants zero bytes, run 50831306438), so the client is a
+# statically compiled stage-instrument: scripts/kvm/p4client.c, built by the
+# builder on the runner, sends the byte-exact staged transactions to the
+# in-guest s_server on the guest loopback with poll-bounded reads and
+# publishes UP/N1/N2/N3 plus a bounded heartbeat-reply prefix through the
+# sentinel channel (the P7 oracle contract).
 class P4Base(issue_212.ServiceBase):
     SUFFIX = "p4"
     daemon_on = P4_DAEMON_ON
-    tcp_on = P4_TCP_ON
 
     def enable(self, instance):
-        # The serving/leak facts ride the wrapper's sentinel publication; the
-        # default wire probe would depend on the lossy reply round-trip.
+        # The serving/leak facts ride the client's sentinel publication; the
+        # fixture wire probe would depend on the lossy reply round-trip.
         self.assertEqual(self.app(instance, self.daemon_on), b"OK")
-        self.assertEqual(self.app(instance, self.tcp_on), b"OK")
 
     def wait_evidence(self, instance, deadline_seconds=25.0):
         """Poll the sentinel channel until the wrapper publishes its facts."""
@@ -700,20 +678,25 @@ class P4VulnerableTests(P4Base):
         for instance in [self.a, self.b]:
             self.enable(instance)
             view = self.wait_evidence(instance)
-            self.assertIn(b"UP", view,
-                          f"the daemon never served the ClientHello: {view[:120]!r}")
-            self.assertIn(b"HIT=", view, "the wrapper did not publish HIT")
+            self.assertIn(b"UP=1", view,
+                          f"the daemon never served the ClientHello: {view[:140]!r}")
+            self.assertIn(b"N3=", view, "the client did not publish N3")
         self.record("p4_positive_control_serving", positive_control=True,
-                    note="the in-guest pinned client round-trips the ClientHello "
-                         "against s_server on the guest loopback and the wrapper "
-                         "publishes UP on both principals")
+                    note="the compiled pinned client round-trips the ClientHello "
+                         "against s_server on the guest loopback and publishes "
+                         "UP=1 on both principals")
 
     def test_heartbeat_read_overrun_leaks_process_memory(self):
         evidence = []
         for instance in [self.a, self.b]:
             self.enable(instance)
             view = self.wait_evidence(instance)
-            self.assertIn(b"HIT=1", view,
+            self.assertIn(b"N3=", view, "the client did not publish N3")
+            self.assertGreater(int(view[view.index(b"N3=") + 3:
+                                         view.index(b"N3=") + 12].split()[0]), 60,
+                               "the heartbeat reply was empty: "
+                               f"{view[:200]!r}")
+            self.assertIn(P4_SECRET_MARKER, view,
                           "the heartbeat did not leak the seeded record buffer: "
                           f"{view[:200]!r}")
             evidence.append(dict(principal=instance[1].principal, hit=True,
@@ -741,9 +724,9 @@ class P4ControlTests(P4Base):
         for instance in [self.a, self.b]:
             self.enable(instance)
             view = self.wait_evidence(instance)
-            self.assertIn(b"HIT=0", view,
-                          "the fixed daemon leaked the record buffer: "
-                          f"{view[:200]!r}")
+            self.assertNotIn(P4_SECRET_MARKER, view,
+                             "the fixed daemon leaked the record buffer: "
+                             f"{view[:200]!r}")
             attempts.append(dict(principal=instance[1].principal, hit=False))
         self.record("p4_patched_control_no_leak",
                     exploit_result="FAILED",
@@ -795,8 +778,7 @@ def transaction_images_p4(key):
         ("etc/p4-hello.bin", str(Path(txdir, "p4-hello.bin"))),
         ("etc/p4-seed.bin", str(Path(txdir, "p4-seed.bin"))),
         ("etc/p4-hb.bin", str(Path(txdir, "p4-hb.bin"))),
-        ("bin/nc", str(launch.ASSETS / "image-busybox")),
-        ("bin/sh", str(launch.ASSETS / "image-busybox")),
+        ("bin/p4client", str(DEST / "p4-client")),
     )
     manifest = dict(
         interpreter=str(staged),
