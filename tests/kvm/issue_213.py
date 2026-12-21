@@ -575,7 +575,8 @@ def transaction_images_p7(key):
     libraries = [{"destination": f"lib/{name}", "source": str(DEST / name),
                   "sha256": sha}
                  for name, sha in report["binaries"].items()
-                 if name not in ("exim4", "ldd_summary", "ldd_lines")]
+                 if name not in ("exim4", "ldd_summary", "ldd_lines",
+                                 "interp_relocation")]
     manifest = dict(
         interpreter=str(exim_staged),
         libraries=libraries,
