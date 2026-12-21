@@ -662,10 +662,10 @@ class P4Base(issue_212.ServiceBase):
         self.assertEqual(self.app(instance, self.daemon_on), b"OK")
 
     def wait_evidence(self, instance, deadline_seconds=25.0):
-        """Poll the sentinel channel until the wrapper publishes its facts."""
+        """Poll the sentinel channel until the client publishes its facts."""
         deadline = time.monotonic() + deadline_seconds
         last = self.sentinel(instance)
-        while time.monotonic() < deadline and b"HIT=" not in last:
+        while time.monotonic() < deadline and b"UP=" not in last:
             time.sleep(1.0)
             last = self.sentinel(instance)
         return last
