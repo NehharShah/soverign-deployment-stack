@@ -796,9 +796,9 @@ def transaction_images_p4(key):
         ("etc/p4-c.pem", str(certf)),
         ("etc/p4-k.pem", str(keyf)),
         ("etc/p4-run.sh", str(runsh.name)),
-        ("etc/p4-hello.hex", Path(txdir, "p4-hello.hex")),
-        ("etc/p4-seed.hex", Path(txdir, "p4-seed.hex")),
-        ("etc/p4-hb.hex", Path(txdir, "p4-hb.hex")),
+        ("etc/p4-hello.hex", str(Path(txdir, "p4-hello.hex"))),
+        ("etc/p4-seed.hex", str(Path(txdir, "p4-seed.hex"))),
+        ("etc/p4-hb.hex", str(Path(txdir, "p4-hb.hex"))),
         ("bin/nc", str(launch.ASSETS / "image-busybox")),
         ("bin/sh", str(launch.ASSETS / "image-busybox")),
     )
