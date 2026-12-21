@@ -654,21 +654,24 @@ P4_DAEMON_ON = b"daemon-on /bin/sh /etc/p4-run.sh"
 # carries the marker, plus a bounded reply tail.
 P4_RUN_SH = (b"""#!/bin/sh
 OUT=/scratch/rce-sentinel
-{ /lib/ld-linux-x86-64.so.2 /bin/openssl s_server -accept 443 \
-  -cert /etc/p4-c.pem -key /etc/p4-k.pem -quiet 2>/dev/null & }
+command -v nc > /dev/null 2>&1; NC=$?
+{ /lib/ld-linux-x86-64.so.2 /bin/openssl s_server -accept 443 \\
+  -cert /etc/p4-c.pem -key /etc/p4-k.pem 2>/scratch/srv.err & }
 sleep 2
 hexprintf() {
-  printf "$(sed 's/../\\x&/g' "$1")"
+  printf "$(sed 's/../\\\\x&/g' "$1")"
 }
 (hexprintf /etc/p4-hello.hex; sleep 1) | nc 127.0.0.1 443 > /scratch/hello.reply 2>/dev/null
 if grep -q . /scratch/hello.reply 2>/dev/null; then echo UP; else echo DOWN; fi > $OUT
+echo NC=$NC >> $OUT
+tail -c 40 /scratch/srv.err 2>/dev/null >> $OUT
 (hexprintf /etc/p4-seed.hex; sleep 1) | nc 127.0.0.1 443 > /scratch/seed.reply 2>/dev/null
 sleep 1
 (hexprintf /etc/p4-hb.hex; sleep 2) | nc 127.0.0.1 443 > /scratch/reply.bin 2>/dev/null
 sleep 1
 if grep -q sovereign-p4-secret-marker /scratch/reply.bin 2>/dev/null; then
   echo HIT=1; else echo HIT=0; fi >> $OUT
-tail -c 60 /scratch/reply.bin >> $OUT 2>/dev/null
+tail -c 40 /scratch/reply.bin >> $OUT 2>/dev/null
 sleep 400 & wait $!
 """)
 
