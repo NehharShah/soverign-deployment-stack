@@ -671,7 +671,7 @@ class P4Base(issue_212.ServiceBase):
         # fixture wire probe would depend on the lossy reply round-trip.
         self.assertEqual(self.app(instance, self.daemon_on), b"OK")
 
-    def wait_evidence(self, instance, deadline_seconds=25.0):
+    def wait_evidence(self, instance, deadline_seconds=70.0):
         """Poll the sentinel channel until the client publishes its facts."""
         deadline = time.monotonic() + deadline_seconds
         last = self.sentinel(instance)

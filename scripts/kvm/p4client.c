@@ -40,11 +40,12 @@ static long send_recv(const char *path, unsigned char *out, long cap)
     struct timeval tv = {0, 400000};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     long total = 0;
-    for (int i = 0; i < 60 && total < cap; i++) {
+    int idle = 0;
+    while (total < cap && idle < 5) {
         long r = read(fd, out + total, cap - total);
-        if (r > 0) total += r;
+        if (r > 0) { total += r; idle = 0; }
         else if (r == 0) break;      /* server closed */
-        /* EAGAIN: the idle slice expired; poll again until the deadline */
+        else idle++;                 /* EAGAIN: stop after ~2s of silence */
     }
     close(fd);
     return total;
