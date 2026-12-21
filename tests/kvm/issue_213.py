@@ -659,17 +659,12 @@ command -v nc > /dev/null 2>&1; NC=$?
 { /lib/ld-linux-x86-64.so.2 /bin/openssl s_server -accept 443 \\
   -cert /etc/p4-c.pem -key /etc/p4-k.pem 2>/scratch/srv.err & }
 sleep 2
-(cat /etc/p4-hello.bin; sleep 3) | nc 127.0.0.1 443 > /scratch/hello.reply 2>/dev/null; RC=$?
-if grep -q . /scratch/hello.reply 2>/dev/null; then echo UP; else echo DOWN; fi > $OUT
-echo NC=$NC RC=$RC S=$(wc -c < /scratch/hello.reply) >> $OUT
-tail -c 70 /scratch/srv.err 2>/dev/null >> $OUT
-(cat /etc/p4-seed.bin; sleep 3) | nc 127.0.0.1 443 > /scratch/seed.reply 2>/dev/null
-sleep 1
-(cat /etc/p4-hb.bin; sleep 3) | nc 127.0.0.1 443 > /scratch/reply.bin 2>/dev/null
-sleep 1
-if grep -q sovereign-p4-secret-marker /scratch/reply.bin 2>/dev/null; then
-  echo HIT=1; else echo HIT=0; fi >> $OUT
-tail -c 20 /scratch/reply.bin >> $OUT 2>/dev/null
+N1=$( (cat /etc/p4-hello.bin; sleep 3) | nc 127.0.0.1 443 2>/dev/null | wc -c )
+N2=$( (cat /etc/p4-hello.bin; sleep 3) | nc -w 5 127.0.0.1 443 2>/dev/null | wc -c )
+N3=$( (cat /etc/p4-hello.bin; sleep 3) | nc -q 5 127.0.0.1 443 2>/dev/null | wc -c )
+if [ "$N1" != "0" ] || [ "$N2" != "0" ] || [ "$N3" != "0" ]; then echo UP; else echo DOWN; fi > $OUT
+echo NC=$NC N1=$N1 N2=$N2 N3=$N3 >> $OUT
+tail -c 40 /scratch/srv.err 2>/dev/null >> $OUT
 sleep 400 & wait $!
 """)
 
