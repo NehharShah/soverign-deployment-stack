@@ -678,6 +678,11 @@ class P4Base(issue_212.ServiceBase):
         while time.monotonic() < deadline and b"UP=" not in last:
             time.sleep(1.0)
             last = self.sentinel(instance)
+        if b"UP=" not in last:
+            try:
+                last += b" PEEK=" + self.app(instance, b"daemon-peek")[:80]
+            except Exception as error:
+                last += f" PEEK=unavailable:{error!r}".encode()[:96]
         return last
 
 
