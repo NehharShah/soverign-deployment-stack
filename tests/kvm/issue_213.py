@@ -742,10 +742,12 @@ def transaction_images_p4(key):
     reqconf.close()
     keyf = DEST / f"p4-{key}-k.pem"
     certf = DEST / f"p4-{key}-c.pem"
-    subprocess.run([str(staged), "req", "-x509", "-newkey", "rsa:1024",
-                    "-nodes", "-config", reqconf.name, "-keyout", str(keyf),
-                    "-out", str(certf), "-days", "3", "-batch"],
-                   check=True, capture_output=True)
+    req = subprocess.run([str(staged), "req", "-x509", "-newkey", "rsa:1024",
+                          "-nodes", "-config", reqconf.name, "-keyout", str(keyf),
+                          "-out", str(certf), "-days", "3", "-batch"],
+                         check=False, capture_output=True, text=True)
+    if not certf.is_file() or not keyf.is_file():
+        raise RuntimeError(f"openssl req failed rc={req.returncode}: {req.stderr[-800:]}")
     libraries = [{"destination": f"lib/{name}", "source": str(libs[name]),
                   "sha256": sha}
                  for name, sha in report.get("libraries", {}).items()]
