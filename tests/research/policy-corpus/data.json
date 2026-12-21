@@ -1,0 +1,16 @@
+{
+  "capabilities": [
+    {
+      "principal": "payments",
+      "action": "payment.create",
+      "resource": { "namespace": "payments", "owner": "account-a", "name": "intents" },
+      "max_request_bytes": 64
+    },
+    {
+      "principal": "payments",
+      "action": "payment.read",
+      "resource": { "namespace": "payments", "owner": "account-a", "name": "intents" },
+      "max_request_bytes": 4096
+    }
+  ]
+}

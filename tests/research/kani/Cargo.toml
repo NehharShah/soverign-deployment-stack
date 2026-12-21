@@ -1,0 +1,15 @@
+[workspace]
+# Standalone spike: OUT of the root workspace (the lockfile policy
+# holds; cargo-kani injects the kani model crate itself — no crates.io
+# kani dependency exists or is wanted).
+
+[package]
+name = "kani-spike"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+# EMPTY by design: `cargo kani` supplies the kani model crate; no
+# crates.io kani package exists (the reviewed 0.0.x placeholders are
+# unrelated).

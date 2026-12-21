@@ -1,0 +1,43 @@
+{
+  "": {
+    "entityTypes": {
+      "Workload": {
+        "memberOfTypes": [],
+        "shape": { "type": "Record", "attributes": {} }
+      },
+      "Resource": {
+        "memberOfTypes": [],
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "namespace": { "type": "String" },
+            "owner": { "type": "String" },
+            "name": { "type": "String" }
+          }
+        }
+      }
+    },
+    "actions": {
+      "payment.create": {
+        "appliesTo": {
+          "principalTypes": ["Workload"],
+          "resourceTypes": ["Resource"],
+          "context": {
+            "type": "Record",
+            "attributes": { "request_bytes": { "type": "Long", "required": true } }
+          }
+        }
+      },
+      "payment.read": {
+        "appliesTo": {
+          "principalTypes": ["Workload"],
+          "resourceTypes": ["Resource"],
+          "context": {
+            "type": "Record",
+            "attributes": { "request_bytes": { "type": "Long", "required": true } }
+          }
+        }
+      }
+    }
+  }
+}

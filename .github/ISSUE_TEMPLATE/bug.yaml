@@ -1,0 +1,35 @@
+name: Bug report
+description: A verified defect in documented behavior.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: behavior
+    validations:
+      required: true
+    attributes:
+      label: Actual versus expected behavior
+      description: Include the affected commit and the exact commands run.
+  - type: textarea
+    id: repro
+    validations:
+      required: true
+    attributes:
+      label: Local reproduction
+      description: Minimal steps on a clean checkout. All adversarial fixtures must target locally controlled destinations.
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Trusted core (authority, policy, gateway, connectors)
+        - Bootstrap CLI (init/dev/learn)
+        - KVM fixtures
+        - Documentation
+        - Build/CI
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Toolchain, OS, and any hardware the reproduction requires.

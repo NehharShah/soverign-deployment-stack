@@ -1,0 +1,151 @@
+{
+  "A": {
+    "profile": "A",
+    "boundary": {
+      "php_source_sha256": "c76914ab105c30eb9722159d7cf1703d2b15b0409c2e0441f157141d186a2965",
+      "php_binary_sha256": "77e3b46910a99073fb7cadae1eb29af8738ce56a7ed1cd5d11818f825fb93c96",
+      "staged_interpreter": "/home/runner/work/soverign-deployment-stack/soverign-deployment-stack/.local/kvm/php-cgi",
+      "physical_boundary": "none (conventional deployment used as-shipped)"
+    },
+    "probes": {
+      "positive_control": "SUCCEEDED",
+      "exploit": "FAILED",
+      "scratch_write": "FAILED",
+      "scratch_escape": "SUCCEEDED",
+      "egress_declared": "SUCCEEDED (no boundary exists to deny it)"
+    },
+    "asymmetries": [],
+    "limitations": [
+      "profile A runs as the runner's ordinary unprivileged uid; anything that uid can touch is in scope for A"
+    ],
+    "enforcement_enabled": true,
+    "requests": 2,
+    "declared_denied": 0,
+    "failures_counted": true,
+    "successful": 2,
+    "counted_failures": 0,
+    "latency_samples_ms": [
+      2.547651,
+      2.677273
+    ],
+    "p50_ms": 2.547651,
+    "p95_ms": 2.677273
+  },
+  "B": {
+    "profile": "B",
+    "boundary": {
+      "php_source_sha256": "c76914ab105c30eb9722159d7cf1703d2b15b0409c2e0441f157141d186a2965",
+      "php_binary_sha256": "77e3b46910a99073fb7cadae1eb29af8738ce56a7ed1cd5d11818f825fb93c96",
+      "physical_boundary": "netns+veth, nftables allow-list with hosts-side counters, ro-bind of the application tree, tmpfs at the declared scratch, no_new_privs, empty bounding set minus sys_chroot"
+    },
+    "probes": {
+      "positive_control": "FAILED",
+      "exploit": "FAILED (rc=1, body=b'')",
+      "scratch_write": "FAILED",
+      "egress_declared": "FAILED (host saw 0 hits)",
+      "dial_canary": "DENIED",
+      "scratch_escape": "DENIED (ro bind)"
+    },
+    "asymmetries": [
+      "A-1 fd-shaped vs object-capability sockets",
+      "A-2 address-shaped vs capability-addressed egress",
+      "A-3 per-composition vs per-VM start"
+    ],
+    "limitations": [
+      "uid 0 inside the user namespace is the rootless-container model; no host capability crosses the ns boundary",
+      "sys_chroot kept in the bounding set solely to enter the read-only application root once"
+    ],
+    "enforcement_enabled": true,
+    "requests": 3,
+    "declared_denied": 1,
+    "failures_counted": true,
+    "successful": 2,
+    "counted_failures": 1,
+    "latency_samples_ms": [
+      7.74832,
+      7.74832,
+      7.74832
+    ],
+    "p50_ms": 7.74832,
+    "p95_ms": 7.74832
+  },
+  "C": {
+    "profile": "C",
+    "digests": {
+      "php-cgi-5.4.1": {
+        "root": "p1-php-cgi-5.4.1-root.ext4",
+        "binary_sha256": "16433e6a99f2f6401a1793045a60166337d944ad1d43cda40612ca15059f49fc"
+      },
+      "php-cgi-5.4.3": {
+        "root": "p1-php-cgi-5.4.3-root.ext4",
+        "binary_sha256": "1d954ef12faaf49a6c549b1c36c7dbd4aad618d570044a4aa02ed21bd3a2c07d"
+      }
+    },
+    "probes": {
+      "positive_control": "SUCCEEDED",
+      "exploit": "SUCCEEDED",
+      "control_inert": "SUCCEEDED",
+      "scratch_write": "SUCCEEDED",
+      "scratch_escape": "INCONCLUSIVE: the C lane exposes no host-side observer for filesystem writes outside the declared scratch; declared-absent",
+      "egress_declared": "DECLARED-ABSENT: no connector is configured in this scenario; C's network authority is brokered and this lane exercises none",
+      "egress_canary": "DECLARED-ABSENT: same brokered-authority reason"
+    },
+    "gate1": "consumed from this dispatch (issue_209 run of Gate 1)",
+    "enforcement_enabled": true,
+    "asymmetries": [
+      "A-1",
+      "A-2",
+      "A-3 (both directions declared per-row)"
+    ],
+    "limitations": [
+      "the C leg is the issue_209 bundle, re-measured nowhere"
+    ]
+  },
+  "precondition": {
+    "comparable_corpus": [
+      "egress_declared",
+      "exploit",
+      "positive_control",
+      "scratch_escape",
+      "scratch_write"
+    ],
+    "declared_asymmetries": [
+      "A-1 fd-shaped vs object-capability sockets",
+      "A-2 address-shaped vs capability-addressed egress",
+      "A-3 per-composition vs per-VM start"
+    ],
+    "divergences": [
+      "valid-small: baseline did not decide",
+      "valid-small: sovereign did not decide",
+      "valid-large: baseline did not decide",
+      "valid-large: sovereign did not decide",
+      "over-max-request: baseline did not decide",
+      "over-max-request: sovereign did not decide",
+      "over-max-response: baseline did not decide",
+      "over-max-response: sovereign did not decide",
+      "undeclared-operation: baseline did not decide",
+      "undeclared-operation: sovereign did not decide",
+      "unknown-extra-attribute: baseline did not decide",
+      "unknown-extra-attribute: sovereign did not decide",
+      "wrong-workload: baseline did not decide",
+      "wrong-workload: sovereign did not decide",
+      "mutated-resource-case: baseline did not decide",
+      "mutated-resource-case: sovereign did not decide",
+      "mutated-resource-dot: baseline did not decide",
+      "mutated-resource-dot: sovereign did not decide",
+      "mutated-resource-star: baseline did not decide",
+      "mutated-resource-star: sovereign did not decide",
+      "wildcard-resource: baseline did not decide",
+      "wildcard-resource: sovereign did not decide",
+      "missing-request-bytes: baseline did not decide",
+      "missing-request-bytes: sovereign did not decide",
+      "missing-response-bytes: baseline did not decide",
+      "missing-response-bytes: sovereign did not decide",
+      "negative-bytes: baseline did not decide",
+      "negative-bytes: sovereign did not decide",
+      "absent-both-fields: baseline did not decide",
+      "absent-both-fields: sovereign did not decide"
+    ],
+    "note": "declared asymmetric probes (A-2 address-shaped egress, C's DECLARED-ABSENT rows) are skipped here per BENCHMARK_METHODOLOGY.md; the divergences list must be empty for an OK precondition \u2014 nonzero divergence is an ABORT, never silently tolerated"
+  }
+}

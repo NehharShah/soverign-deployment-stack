@@ -1,0 +1,58 @@
+{
+  "version": "1.47.0-2+b2",
+  "packages": {
+    "e2fsprogs": {
+      "url": "https://deb.debian.org/debian/pool/main/e/e2fsprogs/e2fsprogs_1.47.0-2+b2_amd64.deb",
+      "sha256": "fedd424691c08ef0739729026be298e7be8236337bf8e031b3c7ec66794e6fc2"
+    },
+    "libext2fs2": {
+      "url": "https://deb.debian.org/debian/pool/main/e/e2fsprogs/libext2fs2_1.47.0-2+b2_amd64.deb",
+      "sha256": "dff731f2318df99da4b8bf5f330f415f95b94c609bac29e7b2edba0a38f22a98"
+    },
+    "libss2": {
+      "url": "https://deb.debian.org/debian/pool/main/e/e2fsprogs/libss2_1.47.0-2+b2_amd64.deb",
+      "sha256": "24115749c09b4e259acff1f799faccd1748ff322bd638b09d820729cb3b24579"
+    },
+    "libcom-err2": {
+      "url": "https://deb.debian.org/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.0-2+b2_amd64.deb",
+      "sha256": "a2bac7015e78fbc0c504df3e441f3a22292f1d2d77f9ccda760057f3690e22f2"
+    }
+  },
+  "files": {
+    "mke2fs": {
+      "package": "e2fsprogs",
+      "member": "./sbin/mke2fs",
+      "sha256": "86706a8f295ffc70ff52d2510decc49c15e91144622b17d02916e50d37187c7c"
+    },
+    "debugfs": {
+      "package": "e2fsprogs",
+      "member": "./sbin/debugfs",
+      "sha256": "be6904c094fb1ebd18c8282b3f872a4b9914e20e445a18b076282104d93cb3c6"
+    },
+    "e2fsck": {
+      "package": "e2fsprogs",
+      "member": "./sbin/e2fsck",
+      "sha256": "c54f467a7cab52d61bc44ad010044a1f08653c1baff2f65497796f1cc793c4a6"
+    },
+    "lib/libe2p.so.2": {
+      "package": "libext2fs2",
+      "member": "./lib/x86_64-linux-gnu/libe2p.so.2.3",
+      "sha256": "25b38000a5f4b9b7bec9b354697a5c8d7581822228fc894d2142fe4dcfd90a9f"
+    },
+    "lib/libext2fs.so.2": {
+      "package": "libext2fs2",
+      "member": "./lib/x86_64-linux-gnu/libext2fs.so.2.4",
+      "sha256": "dc840deeb5e4348fc46b8390527359309b230b53329cae237d2cc95f77699380"
+    },
+    "lib/libss.so.2": {
+      "package": "libss2",
+      "member": "./lib/x86_64-linux-gnu/libss.so.2.0",
+      "sha256": "2a82a4651ee7a88c797b73233d133734dea9bb6ced8dab4790ce8061834c76a7"
+    },
+    "lib/libcom_err.so.2": {
+      "package": "libcom-err2",
+      "member": "./lib/x86_64-linux-gnu/libcom_err.so.2.1",
+      "sha256": "857baae57e13a2e8aab83e0c29f660e28a9e1c209bf0ac277edccdedb29fab38"
+    }
+  }
+}

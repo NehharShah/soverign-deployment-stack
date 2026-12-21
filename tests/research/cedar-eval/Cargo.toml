@@ -1,0 +1,24 @@
+[workspace]
+
+[package]
+name = "sovereign-cedar-eval"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+publish = false
+description = "Issue-021 research evaluator: runs the Cedar policy corpus in-process"
+
+[dependencies]
+cedar-policy = "4.15.0"
+serde_json = "1.0"
+
+[profile.release]
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"

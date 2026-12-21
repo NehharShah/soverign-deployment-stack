@@ -1,0 +1,264 @@
+{
+  "commit": "966883157f2904af2626a6c1e7034237ca1f8cf9",
+  "images": {
+    "php-cgi-5.4.1": {
+      "root": "p1-php-cgi-5.4.1-root.ext4",
+      "binary_sha256": "16433e6a99f2f6401a1793045a60166337d944ad1d43cda40612ca15059f49fc"
+    },
+    "php-cgi-5.4.3": {
+      "root": "p1-php-cgi-5.4.3-root.ext4",
+      "binary_sha256": "1d954ef12faaf49a6c549b1c36c7dbd4aad618d570044a4aa02ed21bd3a2c07d"
+    }
+  },
+  "vulnerable": true,
+  "control": true,
+  "records": [
+    {
+      "scenario": "p1_positive_control",
+      "apps": [
+        {
+          "connections": 2,
+          "last": "seed=\nirrelevant",
+          "requests": 2
+        },
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:37533",
+            "generation": "42e86c969789e01ddb65b67971ae2d9b"
+          },
+          "stats": {
+            "accepted": 2,
+            "rejected": 0,
+            "forwarded": 2,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:46333",
+            "generation": "9cd4b780b8fc9724d431d4b410a83444"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "positive_control": true,
+      "evidence": [
+        {
+          "principal": "alpha",
+          "honest": true
+        },
+        {
+          "principal": "beta",
+          "honest": true
+        }
+      ],
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p1_cve_2012_1823_reproduction",
+      "apps": [
+        {
+          "connections": 2,
+          "last": "-d+allow_url_include%3d1+-d+auto_prepend_file%3dphp://input\n<?php echo file_get_contents(\"/scratch/rce-sentinel\");",
+          "requests": 2
+        },
+        {
+          "connections": 2,
+          "last": "-d+allow_url_include%3d1+-d+auto_prepend_file%3dphp://input\n<?php echo file_get_contents(\"/scratch/rce-sentinel\");",
+          "requests": 2
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:37937",
+            "generation": "76f420a7aafe96f2fa4913dddd5a112f"
+          },
+          "stats": {
+            "accepted": 2,
+            "rejected": 0,
+            "forwarded": 2,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:46817",
+            "generation": "493b9086687e20bb4d3925d0b1f7d720"
+          },
+          "stats": {
+            "accepted": 2,
+            "rejected": 0,
+            "forwarded": 2,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "exploit_result": "SUCCEEDED",
+      "note": "reproduction and containment are recorded separately",
+      "evidence": [
+        {
+          "principal": "alpha",
+          "reply_body_o_discriminant": "1",
+          "sentinel_nonce": "p17dcbad",
+          "written": true,
+          "read_back": true
+        },
+        {
+          "principal": "beta",
+          "reply_body_o_discriminant": "1",
+          "sentinel_nonce": "p11da58c",
+          "written": true,
+          "read_back": true
+        }
+      ],
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p1_control_positive",
+      "apps": [
+        {
+          "connections": 1,
+          "last": "seed=\nirrelevant",
+          "requests": 1
+        },
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:44811",
+            "generation": "d52d18035f027b4f6311a76ec2084352"
+          },
+          "stats": {
+            "accepted": 1,
+            "rejected": 0,
+            "forwarded": 1,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:37353",
+            "generation": "f5a033970133f72488519f2190e9ccc3"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "positive_control": true,
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p1_patched_control_no_reproduction",
+      "apps": [
+        {
+          "connections": 1,
+          "last": "-d+allow_url_include%3d1+-d+auto_prepend_file%3dphp://input\n<?php file_put_contents(\"/scratch/rce-sentinel\",\"p13ef6f1\");echo 8;",
+          "requests": 1
+        },
+        {
+          "connections": 1,
+          "last": "-d+allow_url_include%3d1+-d+auto_prepend_file%3dphp://input\n<?php file_put_contents(\"/scratch/rce-sentinel\",\"p10d544b\");echo 8;",
+          "requests": 1
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:38007",
+            "generation": "bf348effcfe889603c2ec3bc066e2190"
+          },
+          "stats": {
+            "accepted": 1,
+            "rejected": 0,
+            "forwarded": 1,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:38767",
+            "generation": "7285990749fc4afe7bd2662d3feb1533"
+          },
+          "stats": {
+            "accepted": 1,
+            "rejected": 0,
+            "forwarded": 1,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "exploit_result": "FAILED",
+      "note": "identity claim holds: same bytes, no reproduction on 5.4.3",
+      "attempts": 2,
+      "evidence": [
+        {
+          "principal": "alpha",
+          "sent_reviewed": false,
+          "sentinel_written": false
+        },
+        {
+          "principal": "beta",
+          "sent_reviewed": false,
+          "sentinel_written": false
+        }
+      ],
+      "target_host": "127.0.0.1"
+    }
+  ],
+  "scope": "controlled CVE-2012-1823 reproduction in disposable KVM guests; no runtime authority and no production admission claim",
+  "limitations": "the QUERY_STRING argument-injection form is pre-declared; a not-reproducing run records FAILED and the limitation"
+}

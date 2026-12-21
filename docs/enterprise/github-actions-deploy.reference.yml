@@ -1,0 +1,123 @@
+# Reference GitHub Actions deployment workflow for the canonical
+# deployment API (work item 067). NOT wired into this repository's
+# live CI: this file is the reviewed template that a consumer copies
+# and adapts. Four hard properties the template preserves:
+#
+#   1. LEAST PRIVILEGE, PER JOB. Every job declares exactly the token
+#      scope it needs; there is NO top-level permissions block. The
+#      deploy job is the ONLY job that touches the canonical
+#      deployment API, and it runs only after the required human
+#      approval (environment protection) AND an in-workflow
+#      digest-approval validation step.
+#   2. THE BUILD IDENTITY CANNOT SELF-APPROVE. There is no action,
+#      token scope or event path by which a build job acquires
+#      approval authority; the approval is an environment-gated human
+#      act PLUS the #61/#066 approval-digest record validated below.
+#   3. DIGEST-ONLY DEPLOYMENT. The deploy job receives the artifact's
+#      immutable sha256 digest as an output of the verify job and pins
+#      the deployment to it; mutable tags are structurally refused
+#      downstream (050/054/058).
+#   4. SERVE-TIME KEYLESS SIGNING IS PUSH-ONLY. OIDC signing is
+#      granted only on the push path: a fork pull_request build never
+#      mints the repository's OIDC identity (the known PR footgun),
+#      and the #52 verifier must pin the cosign identity to the full
+#      workflow ref "@refs/heads/main" so PR-minted signatures cannot
+#      verify regardless.
+#
+# Reference only: this file is documentation of a pipeline shape, not
+# executable repository CI.
+name: reference-deploy
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# No top-level default permissions block EXISTS in this reference:
+# every job states its own (pinned by the test suite).
+
+jobs:
+  verify:
+    # pull_request events (untrusted code): BUILD/SBOM ONLY on forks.
+    # The keyless-sign step below runs ONLY on pushes to main: a fork
+    # PR build never requests id-token: write materialization and thus
+    # never mints the repository's OIDC identity (property 4).
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out the repo
+      packages: write # push the image to the registry
+      id-token: write # cosign keyless signing (see the step-level gate)
+    outputs:
+      artifact_digest: ${{ steps.digest.outputs.digest }}
+    env:
+      IMAGE: registry.acme.example/payments
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - name: Build the image
+        run: make image
+      - name: Keyless-sign the image digest (no keys in CI; PUSH ONLY)
+        if: github.event_name == 'push'
+        # Build identity ONLY: signing proves the build happened; it is
+        # NOT an approval and grants no runtime authority (INV-007).
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+      - name: Compute the immutable digest (before signing and SBOM)
+        id: digest
+        run: |
+          docker save "$(docker images -q "$IMAGE" | head -1)" -o image.tar
+          echo "digest=$(sha256sum image.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Generate and publish the SBOM
+        run: syft "${IMAGE}@${DIGEST}" -o spdx-json > sbom.json
+      - name: Validate provenance (SLSA) and the signature
+        run: ./scripts/ci/validate-artifacts.sh "${IMAGE}@${DIGEST}" sbom.json
+      - name: Export the immutable digest
+        id: export-digest
+        # The output is the DIGEST ONLY: mutable tags never propagate.
+        run: echo "digest=$(sha256sum image.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  approve-and-deploy:
+    # main-branch deployments AFTER the human approval gate AND the
+    # digest-approval validation. The environment named "production"
+    # is configured with required reviewers (transport/environment
+    # authorization); the DIGEST-approval validation step below is the
+    # semantic check that the artifact being deployed is the one an
+    # independent approver recorded in the #61/#066 approval ledger —
+    # an environment click alone does NOT approve a digest.
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production # required-reviewers environment: transport authorization
+    permissions:
+      contents: read # read the digest context
+    env:
+      ARTIFACT_DIGEST: ${{ needs.verify.outputs.artifact_digest }}
+      APPROVER_RECEIPT_FOR_DIGEST: ${{ vars.APPROVER_RECEIPT_FOR_DIGEST }}
+    steps:
+      - name: Validate the INDEPENDENT approval binds EXACTLY this digest
+        # The #61/#066 approval surface records the change digest; the
+        # receipt for the approved digest is injected as a variable by
+        # the platform (the approver is out-of-process). A deploy of a
+        # digest without a matching receipt FAILS HERE, before any
+        # canonical-API call.
+        run: |
+          set -eu
+          test -n "$APPROVER_RECEIPT_FOR_DIGEST" || {
+            echo "no approval receipt: plan alone grants nothing" >&2
+            exit 1
+          }
+          test "$APPROVER_RECEIPT_FOR_DIGEST" = "$ARTIFACT_DIGEST" || {
+            echo "the approval receipt does not bind this digest" >&2
+            exit 1
+          }
+      - name: Deploy the approved digest through the canonical API
+        # The deploy consumes the digest + the validated receipt; the
+        # job holds no policy-authority token, no guest credential,
+        # and nothing else. The operator-hosted, receiver-side secret
+        # named below is the only deployment credential and NEVER
+        # exists in the verify job's context. The digest is passed by
+        # env (never interpolated into run:), so shell injection via
+        # outputs is structurally out of this template.
+        env:
+          CANONICAL_DEPLOY_TOKEN: ${{ secrets.CANONICAL_DEPLOY_TOKEN }}
+        run: |
+          set -eu
+          ./scripts/ci/deploy-reference.sh "${ARTIFACT_DIGEST}"

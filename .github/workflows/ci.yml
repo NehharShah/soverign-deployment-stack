@@ -1,0 +1,345 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  kvm:
+    name: Firecracker KVM launch and vsock
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    # The scenario set (issues 010-018 plus the Gate-1/2 legs) needs more
+    # than the previous 15, and the M3 bundle (P5+P7+P4 builds and legs)
+    # reached past the previous 35 (run 50749683578 cancelled at 35m16s,
+    # bare "cancelled" not a failure); an exhausted timeout is reported as
+    # a bare "cancelled", not as failure.
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require real KVM access
+        run: sudo python3 scripts/kvm/preflight.py
+      - name: Prepare pinned VMM and deterministic guest fixture
+        run: python3 scripts/kvm/prepare.py
+      - name: Build Rust host transport and locked static guest fixture
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          python3 scripts/kvm/prepare_vsock.py
+      - name: Test harness failure handling
+        run: python3 -m unittest discover -s tests/kvm -p 'test_*.py' -v
+      - name: Build and compare two controlled minimal root images
+        run: python3 scripts/kvm/prepare_image.py
+      - name: Launch, inspect and clean up real jailed guests
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_010.py
+      - name: Test bounded vsock channels and hostile guest claims
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_011.py
+      - name: Test read-only backing and fresh guest scratch
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_012.py
+      - name: Build the versioned Rust guest bridge image
+        run: python3 scripts/kvm/prepare_bridge.py
+      - name: Test bridge framing and hostile replacement
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_013.py
+      - name: Build the default-deny Rust gateway
+        run: python3 scripts/kvm/prepare_gateway.py
+      - name: Test gateway authority and upstream effects
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_014.py
+      - name: Build the bounded Rust ingress
+        run: python3 scripts/kvm/prepare_ingress.py
+      - name: Test local HTTP ingress and management separation
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_015.py
+      - name: Build the controlled outbound HTTP fixture driver
+        run: python3 scripts/kvm/prepare_outbound.py
+      - name: Trace outbound operations in a private test network
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_016.py
+      - name: Build the guest image with the pinned vulnerable PHP fixture
+        run: python3 scripts/kvm/prepare_rce.py
+      - name: Exploit the vulnerable PHP guest and check the patched control
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_017.py
+      - name: Build the pinned php-cgi scenario artifacts (5.4.1 and the 5.4.3 control)
+        run: python3 scripts/kvm/build_php_cgi.py
+      - name: Reproduce P1 CVE-2012-1823 end-to-end with the patched control
+        run: |
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_209.py
+      - name: Run the P1 Gate-2 profile legs (A conventional, B composition, C consumed from 209)
+        run: |
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_210.py
+      - name: Build the pinned P2/P3 scenario artifacts
+        run: |
+          python3 scripts/kvm/build_p2_httpd.py httpd-2.4.49
+          python3 scripts/kvm/build_p2_httpd.py httpd-2.4.51
+          python3 scripts/kvm/import_p3_redis.py
+          python3 scripts/kvm/import_p3_redis.py fixed
+      - name: Reproduce P2/P3 end-to-end with the patched negative controls
+        run: |
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_212.py
+      - name: Build the pinned P5 scenario artifacts (bash-4.3-base and the 5.1.16 control)
+        run: |
+          python3 scripts/kvm/build_p5_bash.py
+          python3 scripts/kvm/build_p5_bash.py bash-5.1.16
+      - name: Import the pinned P7 scenario artifacts (exim-4.89 stretch deb stack and the u7 control)
+        run: |
+          python3 scripts/kvm/import_p7_exim.py
+          python3 scripts/kvm/import_p7_exim.py fixed
+      - name: Build the P4 openssl pair (CVE-2014-0160)
+        run: |
+          python3 scripts/kvm/build_p4_openssl.py
+          python3 scripts/kvm/build_p4_openssl.py openssl-1.0.1g
+      - name: Reproduce P5 CVE-2014-6271, P7 CVE-2019-10149 and P4 CVE-2014-0160 end-to-end with the patched controls
+        run: |
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_213.py
+      - name: Test containment after genuine guest RCE
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_018.py
+      - name: Test immutable executable-root backing lifecycle
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_044.py
+      - name: Test atomic workload replacement generations
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_045.py
+      - name: Test the bounded maximum instance age
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_046.py
+      - name: Test persistence adversarial replacement semantics
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_047.py
+      - name: Test revocation and durable grant-budget semantics
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_048.py
+      - name: Demonstrate PHP containment end to end
+        run: |
+          command -v strace
+          command -v ip
+          sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_062.py
+      - name: Retain experiment evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kvm-issues-010-018-062-${{ github.sha }}
+          path: target/kvm/
+          if-no-files-found: warn
+          retention-days: 7
+
+  policy-engines:
+    name: Cedar versus OPA comparison
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Activate pinned toolchain
+        run: rustup show active-toolchain
+      - name: Download and verify the pinned OPA binary
+        run: python3 scripts/research/prepare_policy_eval.py
+      - name: Offline harness gate checks
+        run: python3 -m unittest discover -s tests/research -p 'test_*.py' -v
+      - name: Run the executable engine comparison
+        run: python3 scripts/research/compare_policy_engines.py
+      - name: Retain evaluation report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: policy-engine-comparison-${{ github.sha }}
+          path: |
+            target/research/issue021-report.json
+            target/research/capabilities-restricted.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  t-model:
+    name: TLA+ grant lifecycle model
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the pinned Java runtime for TLC
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Download and verify the pinned TLC toolchain
+        run: python3 scripts/research/prepare_tla.py
+      - name: Offline harness gate checks (the model mirror)
+        run: python3 -m unittest discover -s tests/research -p 'test_*.py' -v
+      - name: Run the TLC model in both variants
+        run: python3 scripts/research/run_tla.py
+      - name: Retain the model reports and counterexample
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tla-lifecycle-model-${{ github.sha }}
+          path: target/research/
+          if-no-files-found: warn
+          retention-days: 7
+
+  rust-lint:
+    name: Rust lint and documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Activate pinned toolchain
+        run: rustup show active-toolchain
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Lint Linux-only vsock test fixture
+        run: |
+          cargo fmt --manifest-path tests/kvm/vsock-guest/Cargo.toml -- --check
+          cargo clippy --locked --manifest-path tests/kvm/vsock-guest/Cargo.toml --all-targets -- -D warnings
+      - name: Lint the issue-021 research evaluator
+        run: |
+          cargo fmt --manifest-path tests/research/cedar-eval/Cargo.toml -- --check
+          cargo clippy --locked --manifest-path tests/research/cedar-eval/Cargo.toml --all-targets -- -D warnings
+      - name: Build API documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --workspace --all-features --no-deps
+
+  repository-lint:
+    name: Workflow, shell, Markdown and configuration lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./scripts/setup-ci.sh
+      - run: ./scripts/lint-repository.sh
+
+  test:
+    name: Tests (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Activate pinned toolchain
+        run: rustup show active-toolchain
+      - name: Test debug builds
+        id: debug-tests
+        shell: bash
+        run: cargo test --locked --workspace --all-targets --all-features 2>&1 | tee "$RUNNER_TEMP/rust-debug.log"
+      - name: Retain bounded debug failure annotation
+        if: ${{ failure() && steps.debug-tests.outcome == 'failure' }}
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          tail = (Path(os.environ['RUNNER_TEMP']) / 'rust-debug.log').read_text(errors='replace')[-3000:]
+          message = json.dumps(tail).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Rust debug failure::' + message)
+          PYTHON
+      - run: cargo test --locked --workspace --all-features --doc
+      - name: Test optimized builds
+        run: cargo test --locked --workspace --all-targets --all-features --release
+
+  test-platforms:
+    name: Tests (macOS and Windows)
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Activate pinned toolchain
+        run: rustup show active-toolchain
+      - name: Test debug builds
+        id: debug-tests
+        shell: bash
+        run: cargo test --locked --workspace --all-targets --all-features 2>&1 | tee "$RUNNER_TEMP/rust-debug.log"
+      - name: Retain bounded debug failure annotation
+        if: ${{ failure() && steps.debug-tests.outcome == 'failure' }}
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          tail = (Path(os.environ['RUNNER_TEMP']) / 'rust-debug.log').read_text(errors='replace')[-3000:]
+          message = json.dumps(tail).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Rust debug failure::' + message)
+          PYTHON
+      - run: cargo test --locked --workspace --all-features --doc
+      - name: Test optimized builds
+        run: cargo test --locked --workspace --all-targets --all-features --release
+
+  dependencies:
+    name: Dependency licenses, sources and advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INSTALL_ROOT: ${{ github.workspace }}/.local/rust-tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache pinned helper binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/rust-tools
+          key: rust-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup.sh', 'rust-toolchain.toml') }}
+      - name: Activate helpers
+        run: echo "$CARGO_INSTALL_ROOT/bin" >> "$GITHUB_PATH"
+      - run: ./scripts/setup.sh
+      - run: ./scripts/dependencies.sh
+
+  delivery:
+    name: Verify delivery
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, t-model, test-platforms]
+    uses: ./.github/workflows/cd.yml
+
+  checks:
+    name: CI checks
+    if: ${{ always() }}
+    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, test-platforms, delivery]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every check to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          results = json.loads(os.environ['RESULTS'])
+          failed = [name for name, job in results.items() if job['result'] not in ('success', 'skipped')]
+          if failed:
+              raise SystemExit('Failed, skipped or cancelled checks: ' + ', '.join(failed))
+          PY
