@@ -759,9 +759,6 @@ def transaction_images_p4(key):
     Path(txdir, "p4-hello.bin").write_bytes(P4_CLIENT_HELLO)
     Path(txdir, "p4-seed.bin").write_bytes(P4_SECRET_RECORD)
     Path(txdir, "p4-hb.bin").write_bytes(P4_HB_TXN)
-    runsh = tempfile.NamedTemporaryFile("w+b", suffix="-p4-run", delete=False)
-    runsh.write(P4_RUN_SH)
-    runsh.close()
     req = subprocess.run([str(staged), "req", "-x509", "-newkey", "rsa:1024",
                           "-nodes", "-config", reqconf.name, "-keyout", str(keyf),
                           "-out", str(certf), "-days", "3", "-batch"],
@@ -774,7 +771,6 @@ def transaction_images_p4(key):
     payloads = issue_212.image_payloads(
         ("etc/p4-c.pem", str(certf)),
         ("etc/p4-k.pem", str(keyf)),
-        ("etc/p4-run.sh", str(runsh.name)),
         ("etc/p4-hello.bin", str(Path(txdir, "p4-hello.bin"))),
         ("etc/p4-seed.bin", str(Path(txdir, "p4-seed.bin"))),
         ("etc/p4-hb.bin", str(Path(txdir, "p4-hb.bin"))),
