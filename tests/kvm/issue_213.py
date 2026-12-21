@@ -652,10 +652,14 @@ P4_DAEMON_ON = b"daemon-on /bin/sh /etc/p4-arm.sh"
 # in-guest s_server on the guest loopback with poll-bounded reads and
 # publishes UP/N1/N2/N3 plus a bounded heartbeat-reply prefix through the
 # sentinel channel (the P7 oracle contract). The arm wraps it: the daemon
-# shell starts s_server in the background and execs the client.
+# shell starts s_server in the background and execs the client. -quiet is
+# load-bearing: in 1.0.1 sv_body (apps/s_server.c, the !s_quiet gate at the
+# client-read close), an unterminated quiet-less server treats its first
+# closed connection as 'i <= 0' and exits the listener (ret=-11,
+# close_accept_socket — run 50864269994's SRV tail).
 P4_RUN_SH = (b"""#!/bin/sh
 { /lib/ld-linux-x86-64.so.2 /bin/openssl s_server -accept 443 \\
-  -cert /etc/p4-c.pem -key /etc/p4-k.pem 2>/scratch/srv.err & }
+  -cert /etc/p4-c.pem -key /etc/p4-k.pem -quiet 2>/scratch/srv.err & }
 exec /lib/ld-linux-x86-64.so.2 /bin/p4client
 """)
 class P4Base(issue_212.ServiceBase):
