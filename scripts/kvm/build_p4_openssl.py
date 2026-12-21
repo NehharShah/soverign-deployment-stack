@@ -74,6 +74,24 @@ def run_step(argv, cwd):
             argv[0], step.returncode, step.stderr[-3500:]))
 
 
+
+def interp_path(elf):
+    """PT_INTERP of an x86-64 ELF64, without loading it."""
+    import struct
+    assert elf[:4] == b'\x7fELF' and elf[5] == 1
+    e_phoff, = struct.unpack_from('<Q', elf, 0x20)
+    e_phentsize, e_phnum = struct.unpack_from('<HH', elf, 0x36)
+    for i in range(e_phnum):
+        off = e_phoff + i * e_phentsize
+        p_type, = struct.unpack_from('<I', elf, off)
+        if p_type != 3:
+            continue
+        p_offset, = struct.unpack_from('<Q', elf, off + 8)
+        p_filesz, = struct.unpack_from('<Q', elf, off + 32)
+        return elf[p_offset:p_offset + p_filesz].rstrip(b'\x00').decode()
+    return None
+
+
 def extract_pinned(session_dir, name, pin):
     """Download, digest-verify and extract the pinned source tree."""
     if not pin['url'].startswith('https://'):
@@ -159,6 +177,21 @@ def main(argv_key=None):
             shutil.rmtree(str(libs_dir))
         libs_dir.mkdir(parents=True, exist_ok=True)
         libraries = library_inventory(staged)
+        # no-shared leaves the interpreter path out of ldd's soname list; the
+        # guest arm invocation runs through the staged loader explicitly, so
+        # the interpreter itself must join the staged closure (it is read from
+        # the runner root -- the same glibc the build linked against).
+        interp = interp_path(staged.read_bytes())
+        if interp and interp not in libraries:
+            loader = Path(interp)
+            if not loader.is_file():
+                raise RuntimeError(f'The ELF interpreter is absent on the runner: {interp}')
+            loader_name = loader.name
+            staged_loader = libs_dir / loader_name
+            staged_loader.write_bytes(loader.read_bytes())
+            staged_loader.chmod(0o755)
+            libraries[loader_name] = dict(path=str(staged_loader),
+                                          sha256=digest(staged_loader.read_bytes()))
         library_paths = {}
         for name, entry in libraries.items():
             staged_library = libs_dir / name
