@@ -71,7 +71,7 @@ def run_step(argv, cwd):
                           capture_output=True, timeout=BUILD_TIMEOUT_SECONDS)
     if step.returncode != 0:
         raise RuntimeError('%s failed rc=%d stderr=%r' % (
-            argv[0], step.returncode, step.stderr[-600:]))
+            argv[0], step.returncode, step.stderr[-3500:]))
 
 
 def extract_pinned(session_dir, name, pin):
@@ -122,8 +122,11 @@ def main(argv_key=None):
             # mixed with compression state, so the leak reads plain process
             # memory and both legs stay byte-comparable.
             run_step([str(source / 'config'), 'no-shared', 'no-zlib',
-                      '--prefix=' + str(session_dir / 'install'),
-                      '-fPIC'], source)
+                      '--prefix=' + str(session_dir / 'install'), '-fPIC',
+                      '-Wno-error=implicit-function-declaration',
+                      '-Wno-error=implicit-int',
+                      '-Wno-error=deprecated-declarations',
+                      '-Wno-stringop-overflow'], source)
             # The 1.0.1 series has no 'build_sw' target (run 50754943254);
             # the default target builds both engines and the CLI.
             run_step(['make', '-j2'], source)
