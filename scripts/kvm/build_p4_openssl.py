@@ -215,7 +215,7 @@ def main(argv_key=None):
             library_paths[name] = str(staged_library)
         return record('OBTAINED',
                       staged=str(staged),
-                      client_sha256=digest(client),
+                      client_sha256=digest(client.read_bytes()),
                       source_sha256=digest((DEST / (key + '.tar.gz')).read_bytes()),
                       binary_sha256=digest(staged.read_bytes()),
                       libraries={name: entry['sha256']
