@@ -250,5 +250,13 @@
     "comment": "Scenario P7 (issue #213) stretch deb: libffi6_3.2.1-6_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
     "url": "https://snapshot.debian.org/archive/debian/20160916T045559Z/pool/main/libf/libffi/libffi6_3.2.1-6_amd64.deb",
     "sha256": "a385cd7ce2cc6c73e271c4692d4c152d96d6c9ad756c3a36bf503f9c2a462de4"
+  },
+  "openssl-1.0.1c": {
+    "url": "https://www.openssl.org/source/old/1.0.1/openssl-1.0.1c.tar.gz",
+    "sha256": "2a9eb3cd4e8b114eb9179c0d3884d61658e7d8e8bf4984798a5f5bd48e325ebe"
+  },
+  "openssl-1.0.1g": {
+    "url": "https://www.openssl.org/source/old/1.0.1/openssl-1.0.1g.tar.gz",
+    "sha256": "53cb818c3b90e507a8348f4f5eaedb05d8bfe5358aabb508b7263cc670c3e028"
   }
 }
