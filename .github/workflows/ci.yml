@@ -20,9 +20,11 @@ jobs:
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     # The scenario set (issues 010-018 plus the Gate-1/2 legs) needs more
-    # than the previous 15; an exhausted timeout is reported as a bare
-    # "cancelled", not as failure.
-    timeout-minutes: 35
+    # than the previous 15, and the M3 bundle (P5+P7+P4 builds and legs)
+    # reached past the previous 35 (run 50749683578 cancelled at 35m16s,
+    # bare "cancelled" not a failure); an exhausted timeout is reported as
+    # a bare "cancelled", not as failure.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,7 +95,11 @@ jobs:
         run: |
           python3 scripts/kvm/import_p7_exim.py
           python3 scripts/kvm/import_p7_exim.py fixed
-      - name: Reproduce P5 CVE-2014-6271 and P7 CVE-2019-10149 end-to-end with the patched controls
+      - name: Build the P4 openssl pair (CVE-2014-0160)
+        run: |
+          python3 scripts/kvm/build_p4_openssl.py
+          python3 scripts/kvm/build_p4_openssl.py openssl-1.0.1g
+      - name: Reproduce P5 CVE-2014-6271, P7 CVE-2019-10149 and P4 CVE-2014-0160 end-to-end with the patched controls
         run: |
           sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_213.py
       - name: Test containment after genuine guest RCE
