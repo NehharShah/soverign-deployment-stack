@@ -305,3 +305,42 @@ Recorded by `scripts/kvm/import_p7_exim.py`: deb member not found: usr/lib/x86_6
 ### Ledger row for P7 (fixed, X-IMPORT, bring-up attempt 1)
 
 Recorded by `scripts/kvm/import_p7_exim.py`: deb member not found: usr/lib/x86_64-linux-gnu/libz.so.1.2.8
+
+### Ledger row for P7 (exim-4.89-deb9u3, EXECUTED — OBTAINED; supersedes the X-IMPORT rows above)
+
+Recorded 2026-12-21 on CI run 50738558110 (head
+`c8d5b61fb7eb13763471bb803956b5261f6477d6`), bundle
+`runs/issue213-report.json` verbatim (sha256
+`5c1428f821c638fffaad867721bf0bb23aaf34cb79d045cb391b4e5b64da35fe`):
+both P7 legs EXECUTED on the hosted KVM path — vulnerable leg
+(exim-4.89-deb9u3): SMTP positive control serving + the published
+CVE-2019-10149 transaction (`RCPT
+TO:<${run{\x2Fbin\x2Fsh\x20-c\x20id\x3E\x2Fscratch\x2Frce-sentinel}}@l>`
+with two Received headers crossing `received_headers_max = 1`) running
+`/bin/sh -c id>/scratch/rce-sentinel` through the daemon's own
+deliver_message() expansion, writing the host-read `uid=` sentinel on
+BOTH principals; control leg (exim-4.89-deb9u7, DSA-4469-1): identical
+positive control serving + the identical hostile transaction writes NO
+sentinel. `replaced_legs: {}`.
+
+Bring-up diagnostics retained honestly (runs 5059…→50738558110, each
+fixed from its raw log or from the guest's own log via the stepwise
+sentinel channel): snapshot.debian.org tarpit 404s/truncates
+(verified_download_retry with long backoffs); `allow_pipe` is not an
+exim 4.89 option (candidate matrix A=1 B=0 C=0 D=1 published in-band);
+exim's smtp_enforce_sync check rejects the batched fixture relay; the
+statvfs gates default to 10MB/100 inodes (log-directory branch) on an
+8MB tmpfs; an unbound ACL name is an implicit DENY (acl.c), so every
+RCPT was refused until `acl_smtp_rcpt` was bound; bare-pipe and
+SMTP-quoted recipients are 501 — the wire form is the ones published
+with `\x..` escapes; `log_selector = -all` suppressed every log write;
+`log_file_path /scratch/%s` produces /scratch/main (log_names[]), not
+mainlog; the delivery re-execs exim_path, whose compiled-in /usr/sbin
+and its /lib64 PT_INTERP do not exist on the read-only fixed-inventory
+guest root — exim_path is set at runtime and the imported daemon's
+PT_INTERP is relocated to /lib/ during import; the transformation and
+its staged digest are recorded per binary in the import report and the
+ELF is re-validated afterward. The loop trigger needs
+`received_count > received_headers_max` (two headers), the recipient
+domain must be a local domain (`l`), and the run command has no
+internal whitespace so the -c argument needs no quotes.
