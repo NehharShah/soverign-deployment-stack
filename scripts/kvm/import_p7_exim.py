@@ -196,9 +196,12 @@ def import_deb_stack(key):
     (DEST / staged_name).chmod(0o755)
     inventory['exim4'] = digest(daemon_blob)
     # Recorded honestly: the PT_INTERP of the imported daemon was relocated
-    # to the read-only guest path before staging; digests reflect the staged
-    # bytes, and the source deb digest above is unchanged.
+    # to the read-only guest path before staging; the staged digest above
+    # therefore reflects the MODIFIED bytes. The pristine source-deb digest
+    # is recorded separately under its own key (the deb passes verified_
+    # download's pin digest check, so the two are the chain of custody).
     inventory['interp_relocation'] = interp_note
+    inventory['source_deb_sha256'] = digest(daemon_deb)
 
     libc6_deb = verified_download_retry(pins_map[LIBC6_PIN],
                                   DEST / 'p7-libc6.deb')

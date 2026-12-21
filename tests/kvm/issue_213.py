@@ -588,7 +588,7 @@ def transaction_images_p7(key):
                   "sha256": sha}
                  for name, sha in report["binaries"].items()
                  if name not in ("exim4", "ldd_summary", "ldd_lines",
-                                 "interp_relocation")]
+                                 "interp_relocation", "source_deb_sha256")]
     manifest = dict(
         interpreter=str(exim_staged),
         libraries=libraries,
@@ -596,8 +596,13 @@ def transaction_images_p7(key):
         interpreter_destination="bin/exim4",
     )
     root = issue_212.pack_image("p7", key, report, manifest)
+    # Run-review naming fix: 'source_deb_sha256' once carried the staged
+    # (PT_INTERP-relocated) digest; the staged bytes live under
+    # 'staged_binary_sha256' and the pristine deb digest (verified by the
+    # download pin check) under 'source_deb_sha256'.
     return (root, report["binaries"]["exim4"], len(manifest["payloads"]),
-            dict(source_deb_sha256=report["binaries"]["exim4"],
+            dict(staged_binary_sha256=report["binaries"]["exim4"],
+                 source_deb_sha256=report["binaries"]["source_deb_sha256"],
                  closure_count=len(libraries)))
 
 P5_CLASSES = [
