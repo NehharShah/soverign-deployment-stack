@@ -629,8 +629,6 @@ P4_SECRET_MARKER = b"sovereign-p4-secret-marker"
 # the daemon (run 50811779752's srv.err tail: 'shutdown accept socket'), while
 # this shape serves the handshake flight, leaves the server looping, and
 # parks the marker in the persistent record buffer (rbuf[17..43], below the
-# 14-byte overwrite of the next heartbeat, inside its 65535-byte read-overrun
-# window). Verified live against a production s_server (528-byte flight).
 # The heartbeat carries the marker IN its declared-65535 payload: the
 # vulnerable memcpy echoes the payload first (so the marker opens the reply)
 # and then overruns the 32-byte record into kilobytes of process memory —
