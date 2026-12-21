@@ -28,7 +28,13 @@ static long send_recv(const char *path, unsigned char *out, long cap)
     a.sin_family = AF_INET;
     a.sin_port = htons(443);
     a.sin_addr.s_addr = htonl(0x7f000001);
-    if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) { close(fd); return -2; }
+    /* The server is a sibling of this client: retry the dial while it binds. */
+    int ok = -1;
+    for (int t = 0; t < 30 && ok < 0; t++) {
+        if (connect(fd, (struct sockaddr *)&a, sizeof a) == 0) ok = 0;
+        else { usleep(200000); }
+    }
+    if (ok < 0) { close(fd); return -2; }
     if (write(fd, buf, n) < 0) { close(fd); return -3; }
     struct timeval tv = {0, 400000};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);

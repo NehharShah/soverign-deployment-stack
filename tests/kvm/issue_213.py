@@ -643,7 +643,7 @@ P4_CLIENT_HELLO = (bytes([0x16, 0x03, 0x01, 0x00, 0x2f,
                           0x01, 0x00, 0x00, 0x2b, 0x03, 0x01])
                    + b"P4" * 16
                    + bytes([0x00, 0x00, 0x02, 0x00, 0x2f, 0x01, 0x00, 0x00, 0x00]))
-P4_DAEMON_ON = b"daemon-on /bin/p4client"
+P4_DAEMON_ON = b"daemon-on /bin/sh /etc/p4-arm.sh"
 # The fixture reply wire lossifies and length-strictly caps binary replies
 # (run 50794968652: 502; and busybox nc dropped every reply on its stdin-EOF
 # close — three variants zero bytes, run 50831306438), so the client is a
@@ -651,7 +651,13 @@ P4_DAEMON_ON = b"daemon-on /bin/p4client"
 # builder on the runner, sends the byte-exact staged transactions to the
 # in-guest s_server on the guest loopback with poll-bounded reads and
 # publishes UP/N1/N2/N3 plus a bounded heartbeat-reply prefix through the
-# sentinel channel (the P7 oracle contract).
+# sentinel channel (the P7 oracle contract). The arm wraps it: the daemon
+# shell starts s_server in the background and execs the client.
+P4_RUN_SH = (b"""#!/bin/sh
+{ /lib/ld-linux-x86-64.so.2 /bin/openssl s_server -accept 443 \\
+  -cert /etc/p4-c.pem -key /etc/p4-k.pem 2>/scratch/srv.err & }
+exec /lib/ld-linux-x86-64.so.2 /bin/p4client
+""")
 class P4Base(issue_212.ServiceBase):
     SUFFIX = "p4"
     daemon_on = P4_DAEMON_ON
@@ -759,6 +765,9 @@ def transaction_images_p4(key):
     Path(txdir, "p4-hello.bin").write_bytes(P4_CLIENT_HELLO)
     Path(txdir, "p4-seed.bin").write_bytes(P4_SECRET_RECORD)
     Path(txdir, "p4-hb.bin").write_bytes(P4_HB_TXN)
+    armsh = tempfile.NamedTemporaryFile("w+b", suffix="-p4-arm", delete=False)
+    armsh.write(P4_RUN_SH)
+    armsh.close()
     req = subprocess.run([str(staged), "req", "-x509", "-newkey", "rsa:1024",
                           "-nodes", "-config", reqconf.name, "-keyout", str(keyf),
                           "-out", str(certf), "-days", "3", "-batch"],
@@ -775,6 +784,8 @@ def transaction_images_p4(key):
         ("etc/p4-seed.bin", str(Path(txdir, "p4-seed.bin"))),
         ("etc/p4-hb.bin", str(Path(txdir, "p4-hb.bin"))),
         ("bin/p4client", str(DEST / "p4-client")),
+        ("etc/p4-arm.sh", str(armsh.name)),
+        ("bin/sh", str(launch.ASSETS / "image-busybox")),
     )
     manifest = dict(
         interpreter=str(staged),
