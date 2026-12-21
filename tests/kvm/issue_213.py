@@ -380,6 +380,12 @@ write_rejectlog = false
 # not exist; log_selector = -all suppressed every log write, so the delivery
 # left no trace for the delivery-channel diagnosis. Logging stays on; the
 # disk pressure it adds is bounded by the small lab loop.
+# Run 50720726435, from the main log via the wrapper channel: PH re-exec of
+# exim (/usr/sbin/exim4) with -Mc failed. The delivery process re-execs
+# exim_path before routing, and the compiled-in path does not exist in this
+# guest (the binary is staged at /bin/exim4). exim_path is a runtime option
+# (readconf.c), so the delivery can find its own executable.
+exim_path = /bin/exim4
 smtp_accept_max = 4
 daemon_smtp_ports = 25
 qualify_domain = sovereign.p7
