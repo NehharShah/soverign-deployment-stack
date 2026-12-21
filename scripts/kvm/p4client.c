@@ -19,7 +19,6 @@ static long send_recv(const char *path, unsigned char *out, long cap)
 {
     FILE *f = fopen(path, "rb");
     if (!f) return -1;
-    static unsigned char buf[4096];
     size_t n = fread(buf, 1, sizeof buf, f);
     fclose(f);
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -48,6 +47,8 @@ static long send_recv(const char *path, unsigned char *out, long cap)
     close(fd);
     return total;
 }
+
+static unsigned char buf[4096];
 
 int main(void)
 {
