@@ -738,7 +738,7 @@ def transaction_images_p4(key):
     # on the runner (Linux; the whole bundle is X-PLATFORM-gated earlier),
     # so the guest needs no config to serve its own key.
     reqconf = tempfile.NamedTemporaryFile("w", suffix="-req.cnf", delete=False)
-    reqconf.write("[req]\ndistinguished_name=dn\n[dn]\nCN=sovereign-p4\n")
+    reqconf.write("[req]\nprompt = no\ndistinguished_name=dn\n[dn]\nCN=sovereign-p4\n")
     reqconf.close()
     keyf = DEST / f"p4-{key}-k.pem"
     certf = DEST / f"p4-{key}-c.pem"
