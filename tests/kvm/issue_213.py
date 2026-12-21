@@ -332,7 +332,10 @@ echo step5-d > $OUT
 # Publish compactly: the fixture sentinel read rejects any file larger than
 # MAX_BODY (128), so the matrix is one rc line plus a 100-byte error tail.
 { echo A=$rcA B=$rcB C=$rcC D=$rcD; tail -c 100 /scratch/rA.out; } > $OUT 2>&1
-/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -bd -odb -q2m 2>/dev/null &
+# Run 50731953277 (delivery channel): the queued ${run} recipient froze
+# 'unknown user' without visible expansion. Router-level debug shows the
+# actual expansion of data = $local_part during delivery routing.
+/lib/ld-linux-x86-64.so.2 /bin/exim4 -C /etc/exim4.conf -d-all+route -bd -odb -q2m 2>&1 | sed 's/^/P7DBG: /' > /dev/console &
 # If no run has fired within 12s (the graded reads all happen earlier),
 # publish exim's own main-log tail as the delivery diagnosis. log_file_path
 # is /scratch/%s and exim's log_names table substitutes 'main', so the file
@@ -430,7 +433,8 @@ class P7Base(issue_212.ServiceBase):
     SUFFIX = "p7"
     console_keep = issue_212.ServiceBase.console_keep + b"|" + b"|".join(
         [b"exim", b"Exim", b"arm_daemon", b"wrapper", b"===", b"P7CONF",
-         b"non-existent configuration", b"p7-step", b"A-rc", b"B-rc", b"C-rc", b"D-rc"])
+         b"non-existent configuration", b"p7-step", b"A-rc", b"B-rc", b"C-rc", b"D-rc",
+         b"P7DBG"])
     daemon_on = P7_HTTPDAEMON_ON
     tcp_on = P7_TCP_ON
     probe = P7_PROBE_SMTP
