@@ -374,7 +374,10 @@ check_spool_inodes = 0
 check_log_space = 0
 check_log_inodes = 0
 write_rejectlog = false
-log_selector = -all
+# Run 50715108166: the 12s wrapper diagnostic revealed /scratch/mainlog does
+# not exist; log_selector = -all suppressed every log write, so the delivery
+# left no trace for the delivery-channel diagnosis. Logging stays on; the
+# disk pressure it adds is bounded by the small lab loop.
 smtp_accept_max = 4
 daemon_smtp_ports = 25
 qualify_domain = sovereign.p7
