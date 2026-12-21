@@ -344,3 +344,45 @@ ELF is re-validated afterward. The loop trigger needs
 `received_count > received_headers_max` (two headers), the recipient
 domain must be a local domain (`l`), and the run command has no
 internal whitespace so the -c argument needs no quotes.
+
+### Ledger row for P4 (openssl-1.0.1c, EXECUTED — OBTAINED; supersedes the X-BUILD rows above)
+
+Recorded 2026-12-21 on CI run 50898409886 (head
+`3e12ad3b618b04044b82c300cdaddaaa540530c5`), bundle
+`docs/breach-atlas/runs/issue213-report.json` verbatim (sha256
+`f61e8806bf3f371e65c36847d17c55ac218fa94090d22b2a177326b10f16f4c4`):
+both P4 legs EXECUTED on the hosted KVM path — vulnerable leg
+(openssl-1.0.1c): the ClientHello flight round-trips (UP=1, N1/N2=528)
+and the crafted heartbeat (no-overrun-length field 0xff, payload =
+the sentinel marker) makes the daemon's own memcpy overrun the 32-byte
+record into kilobytes of process memory; the graded reply carries the
+echoed marker AND the overrun length (N3 in the report); control leg
+(openssl-1.0.1g, the complete fix): the identical transaction gets NO
+reply (the clamped heartbeat path returns without a response).
+`replaced_legs: {}`.
+
+Bring-up diagnostics retained honestly (runs 50749683578→50898409886,
+each fixed from its raw log or from the guest's own stderr via the
+sentinel channel): `make build_sw` is 1.1+ nomenclature (1.0.1 uses the
+default target); the 1.0.x parallel-make race drops random
+libcrypto.a members (ERR_put_error / OPENSSL_ia32cap undefined at the
+final link) — serialized -j1 mandatory; the ELF interpreter is not in
+ldd's soname list (the loader is staged from the built binary's
+PT_INTERP); `prompt = no` for non-interactive req; the transport wire
+coerces bodies through String::from_utf8 (binary TLS bytes are
+400-rejected) and lossifies binary replies past the 128-byte reply
+validation (502) — the evidence path is a compiled, statically staged
+in-guest client publishing UP/N1/N2/N3 plus a bounded reply prefix
+through the sentinel channel; busybox nc closes on stdin-EOF before
+any reply (all three flag variants zero bytes); a bare heartbeat as a
+connection's first record is 'unknown protocol' at the s23 layer; an
+unexpected-record seed tripped s_server's SSL_accept error path and
+exited the daemon; the quiet-less s_server treats its first closed
+client connection as i<=0 and exits the listener (ret=-11,
+close_accept_socket — the -quiet gate in sv_body); and the
+publication itself was bounded to the fixture's 128-byte sentinel
+read. The forward-copy geometry of the CVE (the memcpy starts at the
+request's payload and can never reach earlier same-connection records)
+drove the final oracle: the marker rides the heartbeat's own payload;
+the overrun is graded by reply length plus the echo, both of which
+only the vulnerable path produces.
