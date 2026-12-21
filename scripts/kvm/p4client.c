@@ -15,6 +15,8 @@
 
 /* Each transaction is one guest-loopback connection: connect, send, read with
  * a hard deadline. The files are the byte-exact host-defined transactions. */
+static unsigned char buf[4096];
+
 static long send_recv(const char *path, unsigned char *out, long cap)
 {
     FILE *f = fopen(path, "rb");
@@ -47,8 +49,6 @@ static long send_recv(const char *path, unsigned char *out, long cap)
     close(fd);
     return total;
 }
-
-static unsigned char buf[4096];
 
 int main(void)
 {
