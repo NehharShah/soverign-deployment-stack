@@ -337,7 +337,7 @@ echo step5-d > $OUT
 # publish exim's own main-log tail as the delivery diagnosis. log_file_path
 # is /scratch/%s and exim's log_names table substitutes 'main', so the file
 # is /scratch/main (a 'mainlog' name is read as a fallback only).
-( sleep 12; if [ ! -e $OUT ]; then { echo M:; tail -c 80 /scratch/main 2>/dev/null; tail -c 16 /scratch/mainlog 2>/dev/null; } > $OUT 2>&1; fi ) &
+( sleep 12; if [ ! -e $OUT ]; then { echo M:; tail -c 120 /scratch/main 2>/dev/null; } > $OUT 2>&1; fi ) &
 sleep 400 & wait $!
 """)
 P7_TCP_ON = b"tcp-on 25"
