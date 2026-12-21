@@ -128,10 +128,18 @@ def main(argv_key=None):
                       '-Wno-error=deprecated-declarations',
                       '-Wno-stringop-overflow'], source)
             # The 1.0.1 series has no 'build_sw' target (run 50754943254);
-            # the default target builds both engines and the CLI.
-            run_step(['make', '-j2'], source)
+            # the default target builds both engines and the CLI. -j1 is
+            # mandatory: the 1.0.x Makefile races parallel `ar` updates of
+            # libcrypto.a and the archive loses random members (runs
+            # 50759844308/50767362535: undefined ERR_put_error /
+            # OPENSSL_ia32cap at the final link).
+            run_step(['make', '-j1'], source)
         except (RuntimeError, subprocess.SubprocessError) as failure:
-            reason = str(failure)[:500]
+            reason = str(failure)[:3500]
+            # The CI log truncates single lines; split the reason so the
+            # builder's evidence survives the writer.
+            for i in range(0, len(reason), 700):
+                print('P4BLD|' + reason[i:i+700])
             return record(ledger_outcome(key, reason, 'X-BUILD'), reason=reason)
         binary = source / 'apps' / 'openssl'
         if not binary.is_file():
