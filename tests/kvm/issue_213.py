@@ -378,6 +378,11 @@ qualify_domain = sovereign.p7
 never_users =
 no_local_from_check
 untrusted_set_sender = *
+# Run 50707185177: acl_check_internal() treats an unbound name as an
+# implicit DENY ('ACL is NULL: implicit DENY'), so every RCPT was refused
+# '550 Administrative prohibition' and nothing ever queued. Bind the accept
+# ACL to the RCPT phase.
+acl_smtp_rcpt = acl_rcpt
 begin acl
 acl_rcpt:
   accept
