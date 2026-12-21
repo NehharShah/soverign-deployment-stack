@@ -124,7 +124,9 @@ def main(argv_key=None):
             run_step([str(source / 'config'), 'no-shared', 'no-zlib',
                       '--prefix=' + str(session_dir / 'install'),
                       '-fPIC'], source)
-            run_step(['make', '-j2', 'build_sw'], source)
+            # The 1.0.1 series has no 'build_sw' target (run 50754943254);
+            # the default target builds both engines and the CLI.
+            run_step(['make', '-j2'], source)
         except (RuntimeError, subprocess.SubprocessError) as failure:
             reason = str(failure)[:500]
             return record(ledger_outcome(key, reason, 'X-BUILD'), reason=reason)
