@@ -170,12 +170,14 @@ impl RuntimeApp {
         for name in libraries.keys() {
             validate_scenario_path(name, "lib")?;
             // A scenario file under lib/ is a shared library; a path that does
-            // not read as one is not accepted as any other artifact kind.
+            // not read as one is not accepted as any other artifact kind. The
+            // name forms are the loader's: a versioned soname (libX.so.N) or a
+            // bare soname without a numeric suffix — libdb-5.3.so and friends
+            // (issue #213 P7) are their own DT_NEEDED strings and the loader
+            // string-matches them, so the file cannot be renamed; ELF shared
+            // object CONTENT is what the rest of this gate checks.
             let file = name.rsplit('/').next().unwrap_or_default();
-            let version = file
-                .strip_suffix(".so")
-                .map(|prefix| prefix.is_empty() || prefix.ends_with('.'))
-                .unwrap_or(false)
+            let version = file.ends_with(".so")
                 || file.rsplit_once(".so.").is_some_and(|(_, t)| {
                     !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit() || b == b'.')
                 });

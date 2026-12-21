@@ -223,6 +223,12 @@ def transaction_images_p3(key):
 
 class ServiceBase(issue_017.RceTests):
     """One scenario service image per class, served through the fixture TCP."""
+    # Console lines surfaced by the enable() diagnostics; scenario classes
+    # extend the list (issue #213 P7 needed its daemon's own tokens).
+    console_keep = (b"|".join([b"debug", b"AH0", b"Invalid command", b"httpd",
+                               b"Failed", b"error", b"Fatal", b"8080", b"bind",
+                               b"Permission", b"panic", b"handler",
+                               b"Sovereign", b"fixture", b"core"]))
     root_key = None
     daemon_on = None
     tcp_on = None
@@ -257,10 +263,7 @@ class ServiceBase(issue_017.RceTests):
         try:
             import re as _re
             text = (launch.OUTPUT / f"{instance[0].name}.log").read_bytes()
-            keep = b"|".join([b"debug", b"AH0", b"Invalid command", b"httpd",
-                              b"Failed", b"error", b"Fatal", b"8080", b"bind",
-                              b"Permission", b"panic", b"handler",
-                              b"Sovereign", b"fixture", b"core"])
+            keep = self.console_keep
             lines = [line for line in text.splitlines()
                      if _re.search(b"SOVEREIGN_212 done", line) is not None
                      or (_re.search(b"SOVEREIGN_212", line) is None

@@ -89,7 +89,11 @@ jobs:
         run: |
           python3 scripts/kvm/build_p5_bash.py
           python3 scripts/kvm/build_p5_bash.py bash-5.1.16
-      - name: Reproduce P5 CVE-2014-6271 end-to-end with the patched control
+      - name: Import the pinned P7 scenario artifacts (exim-4.89 stretch deb stack and the u7 control)
+        run: |
+          python3 scripts/kvm/import_p7_exim.py
+          python3 scripts/kvm/import_p7_exim.py fixed
+      - name: Reproduce P5 CVE-2014-6271 and P7 CVE-2019-10149 end-to-end with the patched controls
         run: |
           sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_213.py
       - name: Test containment after genuine guest RCE

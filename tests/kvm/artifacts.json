@@ -166,5 +166,89 @@
     "comment": "Scenario P5 vulnerable artifact (issue #213, lane L2): the UNPATCHED bash-4.3 base release \u2014 CVE-2014-6271 is present (the function-import flaw was fixed by the first upstream patch bash43-025, so the 4.3.25+ patch-level tarballs, including the previously staged bash-4.3.30, carry the FIX and are refused as vulnerable pins; this run-diagnostic correction was recorded from run 50591601139 where both legs behaved identically). Built by scripts/kvm/build_p5_bash.py alongside the bash-5.1.16 fixed control. Retrieved 2026-12-20 from the GNU mirror (https).",
     "url": "https://ftp.gnu.org/gnu/bash/bash-4.3.tar.gz",
     "sha256": "afc687a28e0e24dc21b988fa159ff9dbcf6b7caa92ade8645cc6d5605cd024d4"
+  },
+  "p7-exim4-daemon-light-u3": {
+    "version": "exim4-daemon-light_4.89-2%2Bdeb9u3",
+    "comment": "Scenario P7 (issue #213) stretch deb: exim4-daemon-light_4.89-2%2Bdeb9u3_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian/20180215T034707Z/pool/main/e/exim4/exim4-daemon-light_4.89-2%2Bdeb9u3_amd64.deb",
+    "sha256": "480df18070fc3bc9f26223a1917d904f525e777acaf76f31c55bd07afc68af0e"
+  },
+  "p7-exim4-daemon-light-u7": {
+    "version": "exim4-daemon-light_4.89-2%2Bdeb9u7",
+    "comment": "Scenario P7 (issue #213) stretch deb: exim4-daemon-light_4.89-2%2Bdeb9u7_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian-archive/20240331T102506Z/debian/pool/main/e/exim4/exim4-daemon-light_4.89-2%2Bdeb9u7_amd64.deb",
+    "sha256": "e978b2689c2a556a64d3d5a0e1f3a58291378ba39d41e3096c31b369a7b775c5"
+  },
+  "p7-libc6": {
+    "version": "libc6_2.24-11%2Bdeb9u3",
+    "comment": "Scenario P7 (issue #213) stretch deb: libc6_2.24-11%2Bdeb9u3_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian/20180215T161430Z/pool/main/g/glibc/libc6_2.24-11%2Bdeb9u3_amd64.deb",
+    "sha256": "e57b3e24ea79fcdb46549d4ed2b95bb9657f21bba60ed5d9136d5b7112500084"
+  },
+  "p7-libgnutls30": {
+    "version": "libgnutls30_3.5.8-5%2Bdeb9u3",
+    "comment": "Scenario P7 (issue #213) stretch deb: libgnutls30_3.5.8-5%2Bdeb9u3_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian/20170809T035357Z/pool/main/g/gnutls28/libgnutls30_3.5.8-5%2Bdeb9u3_amd64.deb",
+    "sha256": "2c014e7323ab4ce6baf45fd2adf218f79e3e423dc68cf34ba875b7d23d2b29c4"
+  },
+  "p7-libp11-kit0": {
+    "version": "libp11-kit0_0.23.3-2",
+    "comment": "Scenario P7 (issue #213) stretch deb: libp11-kit0_0.23.3-2_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian/20161229T211709Z/pool/main/p/p11-kit/libp11-kit0_0.23.3-2_amd64.deb",
+    "sha256": "866d778eb205f8eacb6940afb7c763819ce2c0e27146d4b9710de918843e3c25"
+  },
+  "p7-libidn11": {
+    "version": "libidn11_1.33-1%2Bdeb9u1",
+    "comment": "Scenario P7 (issue #213) stretch deb: libidn11_1.33-1%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian-archive/20240331T102506Z/debian/pool/main/libi/libidn/libidn11_1.33-1%2Bdeb9u1_amd64.deb",
+    "sha256": "745cd5ca232aad75a410a37c44ba5925466459c41354ac254b1993699c3cb929"
+  },
+  "p7-libtasn1-6": {
+    "version": "libtasn1-6_4.10-1.1%2Bdeb9u1",
+    "comment": "Scenario P7 (issue #213) stretch deb: libtasn1-6_4.10-1.1%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian/20180209T120052Z/pool/main/libt/libtasn1-6/libtasn1-6_4.10-1.1%2Bdeb9u1_amd64.deb",
+    "sha256": "48514239ecf51afe060445db92b69cee31e00af3d4485af160a23264d9a4119a"
+  },
+  "p7-libnettle6": {
+    "version": "libnettle6_3.3-1+deb9u1",
+    "comment": "Scenario P7 (issue #213) stretch deb: libnettle6_3.3-1+deb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian-security/20210918T143312Z/pool/updates/main/n/nettle/libnettle6_3.3-1+deb9u1_amd64.deb",
+    "sha256": "d18e5d75d48d6d36ceffc38c7aa4d1c4736c81acec201d5cd47ecba82a8b71a1"
+  },
+  "p7-libhogweed4": {
+    "version": "libhogweed4_3.3-1+deb9u1",
+    "comment": "Scenario P7 (issue #213) stretch deb: libhogweed4_3.3-1+deb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian-security/20210918T143312Z/pool/updates/main/n/nettle/libhogweed4_3.3-1+deb9u1_amd64.deb",
+    "sha256": "1e25d16df50fbf14a2171a9b2b6b43f0c94436d26ae03c650a08e15b108f4239"
+  },
+  "p7-libgmp10": {
+    "version": "libgmp10_6.1.2%2Bdfsg-1%2Bdeb9u1",
+    "comment": "Scenario P7 (issue #213) stretch deb: libgmp10_6.1.2%2Bdfsg-1%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian-archive/20240331T102506Z/debian-security/pool/updates/main/g/gmp/libgmp10_6.1.2%2Bdfsg-1%2Bdeb9u1_amd64.deb",
+    "sha256": "ee9ae666d1216726437665ba597a2cb79bfb7b2662e4f2abc239d88530490cc2"
+  },
+  "p7-libpcre3": {
+    "version": "libpcre3 2:8.39-3 stretch amd64",
+    "comment": "Scenario P7 (issue #213) stretch deb: libpcre3 2:8.39-3 (epoch-qualified) \u2014 the exim4-daemon-light 4.89 closure links libpcre.so.3; digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian/20170322T032908Z/pool/main/p/pcre3/libpcre3_8.39-3_amd64.deb",
+    "sha256": "d9a04a344b76190f4b14f2d3fc42b03b4db67efaa459d63549fcfd578935b11d"
+  },
+  "p7-libdb5.3": {
+    "version": "libdb5.3_5.3.28-12%2Bdeb9u1",
+    "comment": "Scenario P7 (issue #213) stretch deb: libdb5.3_5.3.28-12%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian/20170928T155707Z/pool/main/d/db5.3/libdb5.3_5.3.28-12%2Bdeb9u1_amd64.deb",
+    "sha256": "ade55bfbd803f3dff0c4c122ac497d734fecac5a9142d8e8b7f86275e7aa91c0"
+  },
+  "p7-zlib1g": {
+    "version": "zlib1g_1.2.8.dfsg-5",
+    "comment": "Scenario P7 (issue #213) stretch deb: zlib1g_1.2.8.dfsg-5_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian/20170129T211019Z/pool/main/z/zlib/zlib1g_1.2.8.dfsg-5_amd64.deb",
+    "sha256": "b5fe79041db0a5ed4c8297f7c1c2ec0c344be6eea0a7d0977a0f2a1dceea2ff3"
+  },
+  "p7-libffi6": {
+    "version": "libffi6_3.2.1-6",
+    "comment": "Scenario P7 (issue #213) stretch deb: libffi6_3.2.1-6_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+    "url": "https://snapshot.debian.org/archive/debian/20160916T045559Z/pool/main/libf/libffi/libffi6_3.2.1-6_amd64.deb",
+    "sha256": "a385cd7ce2cc6c73e271c4692d4c152d96d6c9ad756c3a36bf503f9c2a462de4"
   }
 }
