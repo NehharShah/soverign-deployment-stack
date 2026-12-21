@@ -127,6 +127,46 @@ def deb_binary(data, wanted):
     return import_p3_redis.deb_binary(data, wanted)
 
 
+INTERP_OLD_PREFIX = b'/lib64/ld-linux-x86-64.so.2'
+
+
+def reinterp(loader_path=b'/lib/ld-linux-x86-64.so.2'):
+    """ELF PT_INTERP relocation wrapper: returns a callable that rewrites the
+    interpreter string of an x86-64 ELF in place. The guest root filesystem is
+    read-only with a fixed inventory (no /lib64), so the Debian daemon cannot
+    be exec'd directly and its own delivery re-exec (exim_path) fails with
+    ENOENT (run 50720726435/50723748395, read from the wrapper's log channel).
+    The replacement is shorter, so it fits the original segment with NUL
+    padding and the file length is unchanged. The transformation is recorded
+    in the import report with the before/after strings."""
+    moved = loader_path + b'\x00' * (len(INTERP_OLD_PREFIX) + 1 - len(loader_path))
+    assert len(moved) == len(INTERP_OLD_PREFIX) + 1
+
+    def patch(blob):
+        assert blob[:4] == b'\x7fELF' and blob[5] == 1, 'not a little-endian ELF'
+        e_phoff, = struct.unpack_from('<Q', blob, 0x20)
+        e_phentsize, e_phnum = struct.unpack_from('<HH', blob, 0x36)
+        data = bytearray(blob)
+        found = 0
+        for i in range(e_phnum):
+            off = e_phoff + i * e_phentsize
+            p_type, = struct.unpack_from('<I', data, off)
+            if p_type != 3:  # PT_INTERP
+                continue
+            p_offset, = struct.unpack_from('<Q', data, off + 8)
+            p_filesz, = struct.unpack_from('<Q', data, off + 32)
+            current = bytes(data[p_offset:p_offset + p_filesz])
+            if not current.startswith(INTERP_OLD_PREFIX + b'\x00'):
+                raise RuntimeError('unexpected PT_INTERP content: ' + current[:40].hex())
+            data[p_offset:p_offset + p_filesz] = moved + b'\x00' * (p_filesz - len(moved))
+            found += 1
+        if found != 1:
+            raise RuntimeError(f'expected one PT_INTERP segment, found {found}')
+        return bytes(data), {"from": INTERP_OLD_PREFIX.decode(),
+                             "to": loader_path.decode()}
+    return patch
+
+
 def import_deb_stack(key):
     DEST.mkdir(parents=True, exist_ok=True)
     import import_p3_redis
@@ -148,11 +188,17 @@ def import_deb_stack(key):
     if DAEMON_MAGNITUDE not in daemon_blob:
         raise RuntimeError('the imported daemon is not the Debian exim build '
                            '(compiled-in exim_user is absent): refused')
+    daemon_blob, interp_note = reinterp()(daemon_blob)
+    import_p3_redis.require_x86_64_elf(daemon_blob)
     inventory = {}
     staged_name = 'exim4' if key == 'vulnerable' else 'exim4-fixed'
     (DEST / staged_name).write_bytes(daemon_blob)
     (DEST / staged_name).chmod(0o755)
     inventory['exim4'] = digest(daemon_blob)
+    # Recorded honestly: the PT_INTERP of the imported daemon was relocated
+    # to the read-only guest path before staging; digests reflect the staged
+    # bytes, and the source deb digest above is unchanged.
+    inventory['interp_relocation'] = interp_note
 
     libc6_deb = verified_download_retry(pins_map[LIBC6_PIN],
                                   DEST / 'p7-libc6.deb')
