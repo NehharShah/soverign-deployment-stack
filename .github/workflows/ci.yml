@@ -20,9 +20,11 @@ jobs:
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     # The scenario set (issues 010-018 plus the Gate-1/2 legs) needs more
-    # than the previous 15; an exhausted timeout is reported as a bare
-    # "cancelled", not as failure.
-    timeout-minutes: 35
+    # than the previous 15, and the M3 bundle (P5+P7+P4 builds and legs)
+    # reached past the previous 35 (run 50749683578 cancelled at 35m16s,
+    # bare "cancelled" not a failure); an exhausted timeout is reported as
+    # a bare "cancelled", not as failure.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
