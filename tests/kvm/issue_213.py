@@ -734,7 +734,7 @@ class P4ControlTests(P4Base):
     def test_positive_control_probes_serving_too(self):
         self.enable(self.a)
         view = self.wait_evidence(self.a)
-        self.assertIn(b"UP", view,
+        self.assertIn(b"UP=1", view,
                       f"the control daemon never served: {view[:120]!r}")
         self.record("p4_control_positive", positive_control=True)
 
