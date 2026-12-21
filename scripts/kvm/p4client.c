@@ -59,8 +59,18 @@ int main(void)
     if (!o) return 1;
     fprintf(o, "UP=%d N1=%ld N2=%ld N3=%ld\n",
             n1 > 0 ? 1 : 0, n1, n2, n3);
-    long shown = n3 > 60 ? 60 : n3 < 0 ? 0 : n3;
+    long shown = n3 > 40 ? 40 : n3 < 0 ? 0 : n3;
     if (shown > 0) fwrite(leak, 1, shown, o);
+    /* Publish the server's own stderr tail so a silent death is its words. */
+    memset(buf, 0, sizeof buf);
+    FILE *e = fopen("/scratch/srv.err", "rb");
+    if (e) {
+        size_t en = fread(buf, 1, sizeof buf - 1, e);
+        fclose(e);
+        long start = (long)en - 70; if (start < 0) start = 0;
+        fprintf(o, "SRV=");
+        fwrite(buf + start, 1, en - (size_t)start, o);
+    }
     fclose(o);
     return 0;
 }
