@@ -127,6 +127,10 @@
   "sha256": "b6c67690972c224643d85aed608f448c9c3e531fa13da3c3c1f17743c66015a4",
   "url": "https://archive.debian.org/debian/pool/main/a/attr/libattr1_2.4.47-2+b2_amd64.deb"
  },
+ "p6-base-libaudit1": {
+  "sha256": "9359b088d9679e6464bddcbc2074a0733eac05cf30857f18ef6c0b65aeaa6591",
+  "url": "https://archive.debian.org/debian/pool/main/a/audit/libaudit1_2.6.7-2_amd64.deb"
+ },
  "p6-base-libavahi-client3": {
   "sha256": "2a3f8117706ef5c82efa099232251a5ccf4b0fe38ffb00ab75153e0685a79436",
   "url": "https://archive.debian.org/debian/pool/main/a/avahi/libavahi-client3_0.6.32-2_amd64.deb"
@@ -142,6 +146,10 @@
  "p6-base-libbsd0": {
   "sha256": "030e441cc6368041536a69adcaed6b4f4a37e0145817fc3eff16f37e3a81ecae",
   "url": "https://archive.debian.org/debian/pool/main/libb/libbsd/libbsd0_0.8.3-1_amd64.deb"
+ },
+ "p6-base-libcap-ng0": {
+  "sha256": "9a428663ad84b2b886b57e22d45bb39e924eb1cfe1e137fd73e2e65cabb3347d",
+  "url": "https://archive.debian.org/debian/pool/main/libc/libcap-ng/libcap-ng0_0.7.7-3+b1_amd64.deb"
  },
  "p6-base-libcap2": {
   "sha256": "45b76e517cfcfbcb46b5a43d4b1685ac82c2e8552e63839a67d89ab60362a0bb",
@@ -203,6 +211,10 @@
   "sha256": "bc3f2d252627a0165aa4cdb33e84942de65031f32b028a5e8a8002756bcc2c1a",
   "url": "https://archive.debian.org/debian/pool/main/l/ldb/libldb1_1.1.27-1+deb9u1_amd64.deb"
  },
+ "p6-base-liblz4-1": {
+  "sha256": "21cfbfc1e35f77a899d006b0ea65132d4b3e596ae8cc53841423eef36b634741",
+  "url": "https://archive.debian.org/debian/pool/main/l/lz4/liblz4-1_0.0~r131-2+b1_amd64.deb"
+ },
  "p6-base-liblzma5": {
   "sha256": "0dd0d94608fb054c7dca567692eab847d7f1dfd521ebe9c12bf7f6f64c95b006",
   "url": "https://archive.debian.org/debian/pool/main/x/xz-utils/liblzma5_5.2.2-1.2+b1_amd64.deb"
@@ -218,6 +230,10 @@
  "p6-base-libpopt0": {
   "sha256": "54aa356b128564c204ef610101b4fa2993fd88f4930869fb66fca22194e14294",
   "url": "https://archive.debian.org/debian/pool/main/p/popt/libpopt0_1.16-10+b2_amd64.deb"
+ },
+ "p6-base-libpytalloc-util2": {
+  "sha256": "398c711d01b4776dbe8672a6bdb7a6ea2b07b09c3113ad7304b940a839b7b8bb",
+  "url": "https://archive.debian.org/debian/pool/main/t/talloc/libpytalloc-util2_2.1.8-1_amd64.deb"
  },
  "p6-base-libpython2.7": {
   "sha256": "9c0c3f3aef753ba4c81f7635c386e394a6d560af0b07270f0dc83fb4334ec4e0",

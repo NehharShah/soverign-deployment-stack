@@ -83,7 +83,13 @@ def stage_base_closure(staging, inventory, blobs):
     artifacts = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
     pins = {k: v for k, v in artifacts.items()
             if k.startswith(BASE_PINS_PREFIX)}
-    pins[LIBC6_PIN] = artifacts[LIBC6_PIN]
+    # the P7 member debs (zlib1g/libgnutls30/libpcre3/... the missing set
+    # the runner audit named) and the glibc pin ride the same sweep; the
+    # exim daemon debs are filtered out (their pulled binaries are P7's)
+    for k, v in artifacts.items():
+        if (k.startswith('p7-lib') or k == 'p7-zlib1g') \
+                and not k.endswith('u3') and not k.endswith('u7'):
+            pins[k] = v
     totals = []
     for pin_key, pin in sorted(pins.items()):
         blob = verified_download(pin, DEST / (pin_key + '.deb'))
