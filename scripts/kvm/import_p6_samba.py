@@ -78,7 +78,7 @@ def stage_base_closure(staging, inventory, blobs):
     guest loader missed first — run 51014202382 console), every ELF member
     flat with soname-link materialization (the same loader rule as the
     samba debs), digests recorded."""
-    from prepare import verified_download
+    from import_p7_exim import verified_download_retry
     import_p7 = _import_p7()
     artifacts = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
     pins = {k: v for k, v in artifacts.items()
@@ -92,7 +92,7 @@ def stage_base_closure(staging, inventory, blobs):
             pins[k] = v
     totals = []
     for pin_key, pin in sorted(pins.items()):
-        blob = verified_download(pin, DEST / (pin_key + '.deb'))
+        blob = verified_download_retry(pin, DEST / (pin_key + '.deb'))
         blobs[pin_key] = blob
         tf = data_member(blob)
         if pin_key == LIBC6_PIN:
@@ -249,7 +249,7 @@ def deb_staging_members(pins, key):
         pin = artifacts[pin_key]
         if not pin['url'].startswith('https://'):
             raise SystemExit(f'{pin_key} url pin is not an https source')
-        blobs[pin_key] = verified_download(pin, DEST / (pin_key + '.deb'))
+        blobs[pin_key] = verified_download_retry(pin, DEST / (pin_key + '.deb'))
 
     staging = DEST / ('samba-' + key)
     staging.mkdir(parents=True, exist_ok=True)
