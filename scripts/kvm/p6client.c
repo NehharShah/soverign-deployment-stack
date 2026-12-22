@@ -161,7 +161,11 @@ static void smb_hdr(uint8_t cmd, int *wcp)
     wr16(reqbuf + 24, cur_tid);
     cur_mid += 1;
     wr16(reqbuf + 30, cur_mid);
-    *wcp = 33;                          /* WordCount byte position */
+    *wcp = 32;                          /* WordCount byte position (run 17:
+                                           written at 33 it collides with
+                                           word 0 of every wc>0 command —
+                                           NEGOTIATE's wc=0 alone survived, its
+                                           ByteCount slot coinciding) */
 }
 
 /* The NEGOTIATE uses wc=0: ByteCount directly follows the header. */
@@ -236,7 +240,11 @@ int main(void)
     st = send_negotiate((uint16_t)(at - 35));
     if (st < 0)
         die("S", st);
-    if (rep[33] < 12)                   /* extended security replies wc=17 */
+    if (rep[32] < 12)                   /* reply WordCount (extended
+                                           security answers wc=17); the
+                                           run-17 S=F was exactly this read
+                                           one byte late (rep[33] = the
+                                           dialect-index high byte) */
         die("S", st);
 
     /* ---- A1: SESSION SETUP ANDX (extended), NTLMSSP type 1 ------------ */
@@ -249,7 +257,7 @@ int main(void)
     wr16(reqbuf + w, 1); w += 2;        /* MaxMpxCount */
     wr16(reqbuf + w, 0); w += 2;        /* VcNumber */
     wr32(reqbuf + w, 0); w += 4;        /* SessionKey */
-    wr16(reqbuf + 48, 32);              /* w5..: SecurityBlobLength (w7) */
+    wr16(reqbuf + 47, 32);              /* word 7 (33+14): SecurityBlobLength */
     wr16(reqbuf + w, 0); w += 2;        /* Reserved */
     wr32(reqbuf + w, caps); w += 4;     /* Capabilities */
     {
@@ -276,7 +284,7 @@ int main(void)
     wr16(reqbuf + w, 1); w += 2;
     wr16(reqbuf + w, 0); w += 2;
     wr32(reqbuf + w, 0); w += 4;
-    wr16(reqbuf + 48, 64);              /* SecurityBlobLength */
+    wr16(reqbuf + 47, 64);              /* word 7: SecurityBlobLength */
     wr16(reqbuf + w, 0); w += 2;
     wr32(reqbuf + w, caps); w += 4;
     {
