@@ -914,7 +914,7 @@ printf 'P6G ' >> /scratch/rce-sentinel
 # -S routes every DEBUG line to smbd.log (p6-log never exists); the
 # sesssetup classifier lines (Got anonymous request / Domain= / name=)
 # are the verdict - one line, bounded to the 128-byte view
-grep -E "anonymous|sesssetup|Domain=|name=\[" /scratch/smbd.log 2>/dev/null | tail -1 | cut -c1-70 >> /scratch/rce-sentinel
+grep -E "anonymous|sesssetup|Domain=|name=\[" /scratch/smbd.log 2>/dev/null | tail -1 | cut -c1-30 >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
