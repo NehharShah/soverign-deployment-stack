@@ -99,7 +99,11 @@ jobs:
         run: |
           python3 scripts/kvm/build_p4_openssl.py
           python3 scripts/kvm/build_p4_openssl.py openssl-1.0.1g
-      - name: Reproduce P5 CVE-2014-6271, P7 CVE-2019-10149 and P4 CVE-2014-0160 end-to-end with the patched controls
+      - name: Build the P6 samba pair (CVE-2017-7494)
+        run: |
+          python3 scripts/kvm/import_p6_samba.py
+          python3 scripts/kvm/import_p6_samba.py fixed
+      - name: Reproduce P5 CVE-2014-6271, P7 CVE-2019-10149, P4 CVE-2014-0160 and P6 CVE-2017-7494 end-to-end with the patched controls
         run: |
           sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_213.py
       - name: Test containment after genuine guest RCE
