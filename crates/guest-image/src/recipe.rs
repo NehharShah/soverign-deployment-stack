@@ -635,6 +635,7 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
     );
     fs::File::create(&image)?.set_len(image_size)?;
     let options = format!("lazy_itable_init=0,hash_seed={UUID},root_owner=0:0");
+    let inode_arg = inode_count.to_string();
     let args: Vec<&std::ffi::OsStr> = [
         "-q",
         "-F",
@@ -647,7 +648,7 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
         "-m",
         "0",
         "-N",
-        &inode_count.to_string(),
+        inode_arg.as_str(),
         "-U",
         UUID,
         "-O",
