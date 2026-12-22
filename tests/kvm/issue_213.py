@@ -862,6 +862,10 @@ printing = bsd
 printcap name = /dev/null
 disable spoolss = yes
 ntlm auth = yes
+# the plain null-session client (no NTLMSSP) needs plaintext acceptance -
+# a default encrypt-passwords smbd drops the one-byte password on the floor
+# before auth ever runs (run 23: connection closed, empty P6G)
+encrypt passwords = no
 coredump directory = /scratch/p6-cores
 ncalrpc dir = /scratch/p6-ncalrpc
 [share]
