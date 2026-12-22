@@ -255,7 +255,12 @@ int main(void)
     /* the NEGOTIATE itself must also drop the extended-security flag2 bit
      * (smb_hdr writes 0xc801 here) - a mixed negotiate(ext)/setup(plain)
      * pair is exactly the shape that used to re-challenge; go fully plain */
-    smb_hdr(0x72, &w);
+    smb_hdr(0x73, &w);                  /* the SESSION_SETUP command - the
+                                           run-26 P6T dump proved a second
+                                           negotiate (an earlier edit had
+                                           rewritten this cmd byte to 0x72,
+                                           which is exactly samba's
+                                           'multiple negprot's' close) */
     wr16(reqbuf + 10, 0x8001);          /* NT_STATUS|LONG_NAMES, NO EXT_SEC */
     reqbuf[w++] = 13;                   /* WordCount */
     reqbuf[w++] = 0xff;                 /* AndXCommand: none */
