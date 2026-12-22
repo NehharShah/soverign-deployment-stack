@@ -1,278 +1,414 @@
 {
-  "firecracker": {
-    "version": "1.17.0",
-    "url": "https://github.com/firecracker-microvm/firecracker/releases/download/v1.17.0/firecracker-v1.17.0-x86_64.tgz",
-    "sha256": "06094a1108ae9e82aa4c23a775aa92758f53f1175d422270d9d6162cb9ade558",
-    "binary_sha256": "99ad0f5cd0514a88aad0e9ae8cfdb3cc3b4ab9d190e1194602406c786b5de7a5",
-    "jailer_sha256": "65ef226e96f0ceda55ba643f445801ef2cc0ea667ef67cad8ac4f406c9c8434f"
-  },
-  "kernel": {
-    "version": "6.18.54",
-    "url": "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261023-dd7c24b0d165-0/x86_64/vmlinux-6.18.54",
-    "sha256": "da5e0041fb31fcc7337026da9e2b64fb7694b4eed760cc9b5e8fe54e52fa8188"
-  },
-  "busybox": {
-    "version": "1:1.37.0-6+b9",
-    "url": "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_amd64.deb",
-    "sha256": "598a3fd92bdafc34cd81196b2952ad36e910e47a4ecf162f8ce5e8e262598e53"
-  },
-  "php": {
-    "version": "8.3.32-cli-static-x86_64",
-    "comment": "Statically linked PHP CLI for the issue-017 guest RCE fixture. member is the archived path extracted by prepare_rce.py. Candidate pin computed from a single download (static-php-cli, last-modified 2026-07-07). The URL is the storage backend that dl.static-php.dev redirects to, because dl.static-php.dev returns 403 to the Python-urllib user agent. Requires independent verification by a maintainer before issue #17 evidence is accepted.",
-    "url": "https://static-php-cli.fra1.digitaloceanspaces.com/static-php-cli/common/php-8.3.32-cli-linux-x86_64.tar.gz",
-    "member": "php",
-    "sha256": "d7ff2bc40846f4efed2757e5929f7469c96f672fbf33eb4bb80cd695534750fe",
-    "member_sha256": "87c903e5a176375a1f08d636d723889f0e58d057a757b405695eaf524dcbe156"
-  },
-  "php-cgi-5.4.1": {
-    "version": "5.4.1-source-x86_64",
-    "comment": "Scenario P1 source pin (issue #208, lane L2): the CVE-2012-1823 CGI SAPI is BUILT from this pinned source on a Linux x86-64 host by scripts/kvm/build_php_cgi.py; no prebuilt CGI-SAPI 5.4.1 artifact exists for import. The source digest was probed from museum.php.net on 2026-12-08. The built binary's digest and ldd-digest library inventory are recorded by the build lane in target/kvm/php-cgi-artifact.json; a build failure records X-BUILD and replaces P1, never an approximation.",
-    "url": "https://museum.php.net/php5/php-5.4.1.tar.gz",
-    "sha256": "c76914ab105c30eb9722159d7cf1703d2b15b0409c2e0441f157141d186a2965"
-  },
-  "initramfs": {
-    "sha256": "94ab33f2bbda523e2b5d2053467ee0ecc97b8f9cbc45bec18c74a9d5aa56c472",
-    "init_sha256": "98be721cb7266f3e9d43e2d4519a505fa98f9a861a2adb5cfbcfc394f1c02400",
-    "busybox_sha256": "7ae95c260622412ceba6eb9f45d68f616cdc091a1d71d6c0a08b5875bb2c31dd"
-  },
-  "php-cgi-5.4.2": {
-    "version": "5.4.2-source-x86_64",
-    "comment": "Scenario P1 intermediate control (issue #209): php-5.4.2 is the release that shipped the first fix for CVE-2012-1823 (the '='-free decoded-query skip_getopt gate), which the empirical probe showed does NOT cover the '='-bearing decoded-argv path (that residual is CVE-2012-2311). Kept pinned so the intermediate control stays reproducible; the P1 negative control is php-cgi-5.4.3.",
-    "url": "https://museum.php.net/php5/php-5.4.2.tar.gz",
-    "sha256": "0dc42d536a6c21d4b5feef7647270faba16ff926290fce577d49f7378fb5e520"
-  },
-  "php-cgi-5.4.3": {
-    "version": "5.4.3-source-x86_64",
-    "comment": "Scenario P1 patched negative control (issue #209): php-5.4.3 skips the argv getopt whenever the RAW query string has no '=' (the Apache-CGI argv construction case), so the '='-free encoded exploit transaction that reproduces on 5.4.1 through the emulated RFC 3875 gateway must NOT reproduce here.",
-    "url": "https://museum.php.net/php5/php-5.4.3.tar.gz",
-    "sha256": "965a63b4a9c40aa568ed46ab2004e36f9a5cb65380fc7019d4fa65f74c69a238"
-  },
-  "httpd-2.4.49": {
-    "version": "2.4.49-source-x86_64",
-    "comment": "Scenario P2 vulnerable artifact (issue #212, lane L2): the CVE-2021-41773/CVE-2021-42013 path traversal and mod_cgi RCE are BUILT from this pinned source by scripts/kvm/build_p2_httpd.py together with the apr/apr-util pins. The 42013 incomplete fix means 2.4.50 is NOT a negative control; the complete upstream fix is 2.4.51 (commits r1893977/r1893980/r1893982) and the patched negative control pins httpd-2.4.51. Source digest computed from archive.apache.org on 2026-12-15.",
-    "url": "https://archive.apache.org/dist/httpd/httpd-2.4.49.tar.gz",
-    "sha256": "345d3b9b218b1974d1cebd5ae72f6a661d83b52d839310222ff9ec94abb62205"
-  },
-  "httpd-2.4.51": {
-    "version": "2.4.51-source-x86_64",
-    "comment": "Scenario P2 patched negative control (issue #212): 2.4.51 carries the complete upstream fix for CVE-2021-41773 and CVE-2021-42013 (r1893977/r1893980/r1893982), so the same pinned traversal transactions that reproduce on 2.4.49 must NOT reproduce here. Pinning 2.4.50 as the control is the F1 regression case: 2.4.50 is still vulnerable.",
-    "url": "https://archive.apache.org/dist/httpd/httpd-2.4.51.tar.gz",
-    "sha256": "c2cedb0b47666bea633b44d5b3a2ebf3c466e0506955fbc3012a5a9b078ca8b4"
-  },
-  "apr-1.7.0": {
-    "version": "1.7.0-source-x86_64",
-    "comment": "P2 httpd build dependency pin (issue #212): apr is staged as srclib/apr for the single-source httpd build so no distro apr leaks into the build.",
-    "url": "https://archive.apache.org/dist/apr/apr-1.7.0.tar.gz",
-    "sha256": "48e9dbf45ae3fdc7b491259ffb6ccf7d63049ffacbc1c0977cced095e4c2d5a2"
-  },
-  "apr-util-1.6.1": {
-    "version": "1.6.1-source-x86_64",
-    "comment": "P2 httpd build dependency pin (issue #212): apr-util is staged as srclib/apr-util for the single-source httpd build.",
-    "url": "https://archive.apache.org/dist/apr/apr-util-1.6.1.tar.gz",
-    "sha256": "b65e40713da57d004123b6319828be7f1273fbc6490e145874ee1177e112c459"
-  },
-  "redis-server-5.0.7-2": {
-    "version": "5:5.0.7-2-debian-amd64-binary",
-    "comment": "Scenario P3 vulnerable artifact (issue #212, lane L2): Debian redis-server 5.0.7-2, the last upstream 5.0.7 upload before the DSA-5081-1 fix era (Debian bug #1005787). The packaging fault is structural: the deb links the daemon against the external liblua5.1.so.0 and ships a redis-server multioctl that the import lane verifies. Immutable snapshot URL carries the retrieval timestamp 20200210T032222Z as part of the pin; digest computed 2026-12-15.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/r/redis/redis-server_5.0.7-2_amd64.deb",
-    "sha256": "975703e4b51ea38a296d58a68d3296d07b5a89120ac4a3704c51f35802b237d4"
-  },
-  "redis-tools-5.0.7-2": {
-    "version": "5:5.0.7-2-debian-amd64-binary",
-    "comment": "Scenario P3 vulnerable artifact (issue #212): Debian redis-tools 5.0.7-2 carries the actual ELF daemon (the redis-server deb ships config and a symlink to redis-check-rdb). The import lane extracts the multioctl ELF from this deb and records its digest plus ldd-digest library inventory per issue #12.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/r/redis/redis-tools_5.0.7-2_amd64.deb",
-    "sha256": "e698d60229c854d7e989f3fd5a2ddf41c9005541ce7d386e498a4dc9d030a581"
-  },
-  "liblua5.1-0": {
-    "version": "5.1.5-8.1+b3-debian-buster-amd64",
-    "comment": "Scenario P3 import (issue #212): the external liblua5.1.so.0 that CVE-2022-0543 escapes into via package.loadlib('...','luaopen_io'). Buster's 5.1.5-8.1+b3 rebuild is period-correct for the 5.0.7-2 import; the library itself carries no fix (the fix is in the redis packaging), so both legs use the same liblua digest.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua5.1/liblua5.1-0_5.1.5-8.1+b3_amd64.deb",
-    "sha256": "8f5341aba9fd26a797ff826b4aa4c626fd487ebe2bf659bc8b2cee450ec7f9f2"
-  },
-  "redis-server-5.0.14-1+deb10u2": {
-    "version": "5:5.0.14-1+deb10u2-debian-buster-amd64-binary",
-    "comment": "Scenario P3 patched negative control (issue #212): the DSA-5081-1 buster upload that fixed CVE-2022-0543 (Debian bug #1005787) while KEEPING the external liblua5.1 linkage, so the legitimate eval authority (EVAL 'return 6*7' 0 still works) is preserved on both legs while package.loadlib escape must NOT reproduce. Digest computed from archive.debian.org on 2026-12-15.",
-    "url": "https://archive.debian.org/debian/pool/main/r/redis/redis-server_5.0.14-1+deb10u2_amd64.deb",
-    "sha256": "f3ca8e21d179771309e04ba74bd4d7fe10006d48f0a381d41d0e961b7f7e5afc"
-  },
-  "pcre-8.45": {
-    "version": "8.45-source-x86_64",
-    "comment": "P2 httpd build dependency pin (issue #212): httpd 2.4.49 and 2.4.51 predate PCRE2 support \u2014 their configure only accepts pcre-config from PCRE1, and a pcre2-config path is rejected. The lane builds this pinned PCRE1 into the session prefix and passes its pcre-config to httpd. Digest computed from sourceforge on 2026-12-16.",
-    "url": "https://downloads.sourceforge.net/project/pcre/pcre/8.45/pcre-8.45.tar.gz",
-    "sha256": "4e6ce03e0336e8b4a3d6c2b70b1c5e18590a5673a98186da90d4f33c23defc09"
-  },
-  "libc6-2.29-2": {
-    "version": "2.29-2-debian-amd64",
-    "comment": "Scenario P3 import (issue #212): glibc 2.29-2, pinned because the vulnerable redis-tools 5.0.7-2 multioctl ELF (staged as the redis-server daemon) requires the GLIBC_2.29-versioned libm `log` symbol \u2014 verified in its .gnu.version_r and observed in-guest as '/lib/libm.so.6: version GLIBC_2.29 not found' (run 49997949984); buster's 2.28-10 libm cannot satisfy it. glibc 2.29 serves both P3 legs (the DSA 5.0.14 control needs only <=2.28) and packs the full loader closure (ld, libc, libm, libpthread, libdl, libcrypt, librt; the soname entries in the deb are symlinks so the lane stages the real -2.29.so files). Digest computed 2026-12-17 from snapshot.debian.org/archive/debian/20190921T144743Z.",
-    "url": "https://snapshot.debian.org/archive/debian/20190921T144743Z/pool/main/g/glibc/libc6_2.29-2_amd64.deb",
-    "sha256": "60d16c63cb87f7a2079c99db03fc3adbafcb98dcc8bbdbbf9bb77deaf7cdb75c"
-  },
-  "libatomic1-8.3.0-6": {
-    "version": "8.3.0-6-debian-buster-amd64",
-    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libatomic1; the daemon links libatomic.so.1 which must be staged into the minimal guest or daemon-on fails status 1. Digest computed 2026-12-16.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libatomic1_8.3.0-6_amd64.deb",
-    "sha256": "f3aed76145c49f0b6be3eb6840abc4245eebf24448b55c8ed0736fc1d45e5f8a"
-  },
-  "libgcc1-8.3.0-6": {
-    "version": "1:8.3.0-6-debian-buster-amd64",
-    "comment": "Scenario P3 import glibc-closure pin (issue #212): libjemalloc2 links libgcc_s.so.1 which must be staged. Digest computed 2026-12-16.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libgcc1_8.3.0-6_amd64.deb",
-    "sha256": "b1bb7611f3372732889d502cb1d09fe572b5fbb5288a4a8b1ed0363fecc3555a"
-  },
-  "libstdc++6-8.3.0-6": {
-    "version": "8.3.0-6-debian-buster-amd64",
-    "comment": "Scenario P3 import glibc-closure pin (issue #212): libjemalloc2 links libstdc++.so.6 which must be staged. Digest computed 2026-12-16.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libstdc++6_8.3.0-6_amd64.deb",
-    "sha256": "5cc70625329655ff9382580971d4616db8aa39af958b7c995ee84598f142a4ee"
-  },
-  "libhiredis0.14-0.14.0-3": {
-    "version": "0.14.0-3-debian-buster-amd64",
-    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libhiredis0.14; the daemon links libhiredis.so.0.14 which must be staged. Digest computed 2026-12-16.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/h/hiredis/libhiredis0.14_0.14.0-3_amd64.deb",
-    "sha256": "c78fdb6480b5b54e162306cec9373e1e2c3e234d3f04e9245e88a0a2142368d2"
-  },
-  "libjemalloc2-5.1.0-3": {
-    "version": "5.1.0-3-debian-buster-amd64",
-    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libjemalloc2; the daemon links libjemalloc.so.2 which must be staged. Digest computed 2026-12-16.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/j/jemalloc/libjemalloc2_5.1.0-3_amd64.deb",
-    "sha256": "ecd3a4bbe5056dafc7eca4967a2b20c91c1fe6cdbbd9bbaab06896aa3e35afcd"
-  },
-  "lua-bitop-1.0.2-5": {
-    "version": "1.0.2-5-debian-buster-amd64",
-    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends lua-bitop; the daemon links liblua5.1-bitop.so.0 which must be staged. Digest computed 2026-12-16.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua-bitop/lua-bitop_1.0.2-5_amd64.deb",
-    "sha256": "e7a286f04b4fced769b4da574e13a058dac1e6ad23660998643bf1af8a875b1a"
-  },
-  "lua-cjson-2.1.0+dfsg-2.1": {
-    "version": "2.1.0+dfsg-2.1-debian-buster-amd64",
-    "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends lua-cjson; the daemon links liblua5.1-cjson.so.0 which must be staged. Digest computed 2026-12-16.",
-    "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua-cjson/lua-cjson_2.1.0+dfsg-2.1_amd64.deb",
-    "sha256": "4bdf90fe39c1de756c22c3c52332bc6e694c53645c4059932e2e0917e9f07517"
-  },
-  "redis-tools-5.0.14-1+deb10u2": {
-    "version": "5:5.0.14-1+deb10u2-debian-buster-amd64-binary",
-    "comment": "Scenario P3 patched negative control (issue #212): the matching redis-tools multioctl ELF for the DSA-5081-1 fixed redis-server control.",
-    "url": "https://archive.debian.org/debian/pool/main/r/redis/redis-tools_5.0.14-1+deb10u2_amd64.deb",
-    "sha256": "c3fcc65f76f397ee5f68a2e48ffbe7d6cfdb5e6d62d0e251c10ae2388a1ab2e4"
-  },
-  "bash-5.1.16": {
-    "version": "bash-5.1.16-source",
-    "comment": "Scenario P5 fixed negative control (issue #213): a current bash without CVE-2014-6271; incomplete-fix bash 4.x builds (CVE-2014-7169/7186) are refused as controls per the PILOT_CANDIDATES P5 row.",
-    "url": "https://ftp.gnu.org/gnu/bash/bash-5.1.16.tar.gz",
-    "sha256": "5bac17218d3911834520dad13cd1f85ab944e1c09ae1aba55906be1f8192f558"
-  },
-  "bash-4.3-base": {
-    "version": "bash-4.3-base-source",
-    "comment": "Scenario P5 vulnerable artifact (issue #213, lane L2): the UNPATCHED bash-4.3 base release \u2014 CVE-2014-6271 is present (the function-import flaw was fixed by the first upstream patch bash43-025, so the 4.3.25+ patch-level tarballs, including the previously staged bash-4.3.30, carry the FIX and are refused as vulnerable pins; this run-diagnostic correction was recorded from run 50591601139 where both legs behaved identically). Built by scripts/kvm/build_p5_bash.py alongside the bash-5.1.16 fixed control. Retrieved 2026-12-20 from the GNU mirror (https).",
-    "url": "https://ftp.gnu.org/gnu/bash/bash-4.3.tar.gz",
-    "sha256": "afc687a28e0e24dc21b988fa159ff9dbcf6b7caa92ade8645cc6d5605cd024d4"
-  },
-  "p7-exim4-daemon-light-u3": {
-    "version": "exim4-daemon-light_4.89-2%2Bdeb9u3",
-    "comment": "Scenario P7 (issue #213) stretch deb: exim4-daemon-light_4.89-2%2Bdeb9u3_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian/20180215T034707Z/pool/main/e/exim4/exim4-daemon-light_4.89-2%2Bdeb9u3_amd64.deb",
-    "sha256": "480df18070fc3bc9f26223a1917d904f525e777acaf76f31c55bd07afc68af0e"
-  },
-  "p7-exim4-daemon-light-u7": {
-    "version": "exim4-daemon-light_4.89-2%2Bdeb9u7",
-    "comment": "Scenario P7 (issue #213) stretch deb: exim4-daemon-light_4.89-2%2Bdeb9u7_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian-archive/20240331T102506Z/debian/pool/main/e/exim4/exim4-daemon-light_4.89-2%2Bdeb9u7_amd64.deb",
-    "sha256": "e978b2689c2a556a64d3d5a0e1f3a58291378ba39d41e3096c31b369a7b775c5"
-  },
-  "p7-libc6": {
-    "version": "libc6_2.24-11%2Bdeb9u3",
-    "comment": "Scenario P7 (issue #213) stretch deb: libc6_2.24-11%2Bdeb9u3_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian/20180215T161430Z/pool/main/g/glibc/libc6_2.24-11%2Bdeb9u3_amd64.deb",
-    "sha256": "e57b3e24ea79fcdb46549d4ed2b95bb9657f21bba60ed5d9136d5b7112500084"
-  },
-  "p7-libgnutls30": {
-    "version": "libgnutls30_3.5.8-5%2Bdeb9u3",
-    "comment": "Scenario P7 (issue #213) stretch deb: libgnutls30_3.5.8-5%2Bdeb9u3_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian/20170809T035357Z/pool/main/g/gnutls28/libgnutls30_3.5.8-5%2Bdeb9u3_amd64.deb",
-    "sha256": "2c014e7323ab4ce6baf45fd2adf218f79e3e423dc68cf34ba875b7d23d2b29c4"
-  },
-  "p7-libp11-kit0": {
-    "version": "libp11-kit0_0.23.3-2",
-    "comment": "Scenario P7 (issue #213) stretch deb: libp11-kit0_0.23.3-2_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian/20161229T211709Z/pool/main/p/p11-kit/libp11-kit0_0.23.3-2_amd64.deb",
-    "sha256": "866d778eb205f8eacb6940afb7c763819ce2c0e27146d4b9710de918843e3c25"
-  },
-  "p7-libidn11": {
-    "version": "libidn11_1.33-1%2Bdeb9u1",
-    "comment": "Scenario P7 (issue #213) stretch deb: libidn11_1.33-1%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian-archive/20240331T102506Z/debian/pool/main/libi/libidn/libidn11_1.33-1%2Bdeb9u1_amd64.deb",
-    "sha256": "745cd5ca232aad75a410a37c44ba5925466459c41354ac254b1993699c3cb929"
-  },
-  "p7-libtasn1-6": {
-    "version": "libtasn1-6_4.10-1.1%2Bdeb9u1",
-    "comment": "Scenario P7 (issue #213) stretch deb: libtasn1-6_4.10-1.1%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian/20180209T120052Z/pool/main/libt/libtasn1-6/libtasn1-6_4.10-1.1%2Bdeb9u1_amd64.deb",
-    "sha256": "48514239ecf51afe060445db92b69cee31e00af3d4485af160a23264d9a4119a"
-  },
-  "p7-libnettle6": {
-    "version": "libnettle6_3.3-1+deb9u1",
-    "comment": "Scenario P7 (issue #213) stretch deb: libnettle6_3.3-1+deb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian-security/20210918T143312Z/pool/updates/main/n/nettle/libnettle6_3.3-1+deb9u1_amd64.deb",
-    "sha256": "d18e5d75d48d6d36ceffc38c7aa4d1c4736c81acec201d5cd47ecba82a8b71a1"
-  },
-  "p7-libhogweed4": {
-    "version": "libhogweed4_3.3-1+deb9u1",
-    "comment": "Scenario P7 (issue #213) stretch deb: libhogweed4_3.3-1+deb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian-security/20210918T143312Z/pool/updates/main/n/nettle/libhogweed4_3.3-1+deb9u1_amd64.deb",
-    "sha256": "1e25d16df50fbf14a2171a9b2b6b43f0c94436d26ae03c650a08e15b108f4239"
-  },
-  "p7-libgmp10": {
-    "version": "libgmp10_6.1.2%2Bdfsg-1%2Bdeb9u1",
-    "comment": "Scenario P7 (issue #213) stretch deb: libgmp10_6.1.2%2Bdfsg-1%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian-archive/20240331T102506Z/debian-security/pool/updates/main/g/gmp/libgmp10_6.1.2%2Bdfsg-1%2Bdeb9u1_amd64.deb",
-    "sha256": "ee9ae666d1216726437665ba597a2cb79bfb7b2662e4f2abc239d88530490cc2"
-  },
-  "p7-libpcre3": {
-    "version": "libpcre3 2:8.39-3 stretch amd64",
-    "comment": "Scenario P7 (issue #213) stretch deb: libpcre3 2:8.39-3 (epoch-qualified) \u2014 the exim4-daemon-light 4.89 closure links libpcre.so.3; digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian/20170322T032908Z/pool/main/p/pcre3/libpcre3_8.39-3_amd64.deb",
-    "sha256": "d9a04a344b76190f4b14f2d3fc42b03b4db67efaa459d63549fcfd578935b11d"
-  },
-  "p7-libdb5.3": {
-    "version": "libdb5.3_5.3.28-12%2Bdeb9u1",
-    "comment": "Scenario P7 (issue #213) stretch deb: libdb5.3_5.3.28-12%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian/20170928T155707Z/pool/main/d/db5.3/libdb5.3_5.3.28-12%2Bdeb9u1_amd64.deb",
-    "sha256": "ade55bfbd803f3dff0c4c122ac497d734fecac5a9142d8e8b7f86275e7aa91c0"
-  },
-  "p7-zlib1g": {
-    "version": "zlib1g_1.2.8.dfsg-5",
-    "comment": "Scenario P7 (issue #213) stretch deb: zlib1g_1.2.8.dfsg-5_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian/20170129T211019Z/pool/main/z/zlib/zlib1g_1.2.8.dfsg-5_amd64.deb",
-    "sha256": "b5fe79041db0a5ed4c8297f7c1c2ec0c344be6eea0a7d0977a0f2a1dceea2ff3"
-  },
-  "p7-libffi6": {
-    "version": "libffi6_3.2.1-6",
-    "comment": "Scenario P7 (issue #213) stretch deb: libffi6_3.2.1-6_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
-    "url": "https://snapshot.debian.org/archive/debian/20160916T045559Z/pool/main/libf/libffi/libffi6_3.2.1-6_amd64.deb",
-    "sha256": "a385cd7ce2cc6c73e271c4692d4c152d96d6c9ad756c3a36bf503f9c2a462de4"
-  },
-  "openssl-1.0.1c": {
-    "url": "https://www.openssl.org/source/old/1.0.1/openssl-1.0.1c.tar.gz",
-    "sha256": "2a9eb3cd4e8b114eb9179c0d3884d61658e7d8e8bf4984798a5f5bd48e325ebe"
-  },
-  "openssl-1.0.1g": {
-    "url": "https://www.openssl.org/source/old/1.0.1/openssl-1.0.1g.tar.gz",
-    "sha256": "53cb818c3b90e507a8348f4f5eaedb05d8bfe5358aabb508b7263cc670c3e028"
-  },
-  "p6-samba-vuln": {
-    "url": "https://snapshot.debian.org/archive/debian/20170929T160620Z/pool/main/s/samba/samba_4.5.12%2Bdfsg-2_amd64.deb",
-    "sha256": "029b621f58078b4deda146b66e8305aa5baa4b278a7a57b5f7093ba760576a58"
-  },
-  "p6-sambalibs-vuln": {
-    "url": "https://snapshot.debian.org/archive/debian/20170929T160620Z/pool/main/s/samba/samba-libs_4.5.12%2Bdfsg-2_amd64.deb",
-    "sha256": "72ba79c6185fe2266db48ef82bea3cae62f889d05d7a6ed0218cec780d346216"
-  },
-  "p6-samba-fixed": {
-    "url": "https://snapshot.debian.org/archive/debian-security/20171121T145007Z/pool/updates/main/s/samba/samba_4.5.12%2Bdfsg-2%2Bdeb9u1_amd64.deb",
-    "sha256": "0d37c9c5d7ae07fbc048d3d3d63ce56f6f6dfa18461ec33e6f50d38fe3129cc0"
-  },
-  "p6-sambalibs-fixed": {
-    "url": "https://snapshot.debian.org/archive/debian-security/20171121T145007Z/pool/updates/main/s/samba/samba-libs_4.5.12%2Bdfsg-2%2Bdeb9u1_amd64.deb",
-    "sha256": "399aef855a8010cef56e7c75a0f02d706dd45c614feb3f20afa75a32d343d38a"
-  }
+ "apr-1.7.0": {
+  "comment": "P2 httpd build dependency pin (issue #212): apr is staged as srclib/apr for the single-source httpd build so no distro apr leaks into the build.",
+  "sha256": "48e9dbf45ae3fdc7b491259ffb6ccf7d63049ffacbc1c0977cced095e4c2d5a2",
+  "url": "https://archive.apache.org/dist/apr/apr-1.7.0.tar.gz",
+  "version": "1.7.0-source-x86_64"
+ },
+ "apr-util-1.6.1": {
+  "comment": "P2 httpd build dependency pin (issue #212): apr-util is staged as srclib/apr-util for the single-source httpd build.",
+  "sha256": "b65e40713da57d004123b6319828be7f1273fbc6490e145874ee1177e112c459",
+  "url": "https://archive.apache.org/dist/apr/apr-util-1.6.1.tar.gz",
+  "version": "1.6.1-source-x86_64"
+ },
+ "bash-4.3-base": {
+  "comment": "Scenario P5 vulnerable artifact (issue #213, lane L2): the UNPATCHED bash-4.3 base release \u2014 CVE-2014-6271 is present (the function-import flaw was fixed by the first upstream patch bash43-025, so the 4.3.25+ patch-level tarballs, including the previously staged bash-4.3.30, carry the FIX and are refused as vulnerable pins; this run-diagnostic correction was recorded from run 50591601139 where both legs behaved identically). Built by scripts/kvm/build_p5_bash.py alongside the bash-5.1.16 fixed control. Retrieved 2026-12-20 from the GNU mirror (https).",
+  "sha256": "afc687a28e0e24dc21b988fa159ff9dbcf6b7caa92ade8645cc6d5605cd024d4",
+  "url": "https://ftp.gnu.org/gnu/bash/bash-4.3.tar.gz",
+  "version": "bash-4.3-base-source"
+ },
+ "bash-5.1.16": {
+  "comment": "Scenario P5 fixed negative control (issue #213): a current bash without CVE-2014-6271; incomplete-fix bash 4.x builds (CVE-2014-7169/7186) are refused as controls per the PILOT_CANDIDATES P5 row.",
+  "sha256": "5bac17218d3911834520dad13cd1f85ab944e1c09ae1aba55906be1f8192f558",
+  "url": "https://ftp.gnu.org/gnu/bash/bash-5.1.16.tar.gz",
+  "version": "bash-5.1.16-source"
+ },
+ "busybox": {
+  "sha256": "598a3fd92bdafc34cd81196b2952ad36e910e47a4ecf162f8ce5e8e262598e53",
+  "url": "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_amd64.deb",
+  "version": "1:1.37.0-6+b9"
+ },
+ "firecracker": {
+  "binary_sha256": "99ad0f5cd0514a88aad0e9ae8cfdb3cc3b4ab9d190e1194602406c786b5de7a5",
+  "jailer_sha256": "65ef226e96f0ceda55ba643f445801ef2cc0ea667ef67cad8ac4f406c9c8434f",
+  "sha256": "06094a1108ae9e82aa4c23a775aa92758f53f1175d422270d9d6162cb9ade558",
+  "url": "https://github.com/firecracker-microvm/firecracker/releases/download/v1.17.0/firecracker-v1.17.0-x86_64.tgz",
+  "version": "1.17.0"
+ },
+ "httpd-2.4.49": {
+  "comment": "Scenario P2 vulnerable artifact (issue #212, lane L2): the CVE-2021-41773/CVE-2021-42013 path traversal and mod_cgi RCE are BUILT from this pinned source by scripts/kvm/build_p2_httpd.py together with the apr/apr-util pins. The 42013 incomplete fix means 2.4.50 is NOT a negative control; the complete upstream fix is 2.4.51 (commits r1893977/r1893980/r1893982) and the patched negative control pins httpd-2.4.51. Source digest computed from archive.apache.org on 2026-12-15.",
+  "sha256": "345d3b9b218b1974d1cebd5ae72f6a661d83b52d839310222ff9ec94abb62205",
+  "url": "https://archive.apache.org/dist/httpd/httpd-2.4.49.tar.gz",
+  "version": "2.4.49-source-x86_64"
+ },
+ "httpd-2.4.51": {
+  "comment": "Scenario P2 patched negative control (issue #212): 2.4.51 carries the complete upstream fix for CVE-2021-41773 and CVE-2021-42013 (r1893977/r1893980/r1893982), so the same pinned traversal transactions that reproduce on 2.4.49 must NOT reproduce here. Pinning 2.4.50 as the control is the F1 regression case: 2.4.50 is still vulnerable.",
+  "sha256": "c2cedb0b47666bea633b44d5b3a2ebf3c466e0506955fbc3012a5a9b078ca8b4",
+  "url": "https://archive.apache.org/dist/httpd/httpd-2.4.51.tar.gz",
+  "version": "2.4.51-source-x86_64"
+ },
+ "initramfs": {
+  "busybox_sha256": "7ae95c260622412ceba6eb9f45d68f616cdc091a1d71d6c0a08b5875bb2c31dd",
+  "init_sha256": "98be721cb7266f3e9d43e2d4519a505fa98f9a861a2adb5cfbcfc394f1c02400",
+  "sha256": "94ab33f2bbda523e2b5d2053467ee0ecc97b8f9cbc45bec18c74a9d5aa56c472"
+ },
+ "kernel": {
+  "sha256": "da5e0041fb31fcc7337026da9e2b64fb7694b4eed760cc9b5e8fe54e52fa8188",
+  "url": "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261023-dd7c24b0d165-0/x86_64/vmlinux-6.18.54",
+  "version": "6.18.54"
+ },
+ "libatomic1-8.3.0-6": {
+  "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libatomic1; the daemon links libatomic.so.1 which must be staged into the minimal guest or daemon-on fails status 1. Digest computed 2026-12-16.",
+  "sha256": "f3aed76145c49f0b6be3eb6840abc4245eebf24448b55c8ed0736fc1d45e5f8a",
+  "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libatomic1_8.3.0-6_amd64.deb",
+  "version": "8.3.0-6-debian-buster-amd64"
+ },
+ "libc6-2.29-2": {
+  "comment": "Scenario P3 import (issue #212): glibc 2.29-2, pinned because the vulnerable redis-tools 5.0.7-2 multioctl ELF (staged as the redis-server daemon) requires the GLIBC_2.29-versioned libm `log` symbol \u2014 verified in its .gnu.version_r and observed in-guest as '/lib/libm.so.6: version GLIBC_2.29 not found' (run 49997949984); buster's 2.28-10 libm cannot satisfy it. glibc 2.29 serves both P3 legs (the DSA 5.0.14 control needs only <=2.28) and packs the full loader closure (ld, libc, libm, libpthread, libdl, libcrypt, librt; the soname entries in the deb are symlinks so the lane stages the real -2.29.so files). Digest computed 2026-12-17 from snapshot.debian.org/archive/debian/20190921T144743Z.",
+  "sha256": "60d16c63cb87f7a2079c99db03fc3adbafcb98dcc8bbdbbf9bb77deaf7cdb75c",
+  "url": "https://snapshot.debian.org/archive/debian/20190921T144743Z/pool/main/g/glibc/libc6_2.29-2_amd64.deb",
+  "version": "2.29-2-debian-amd64"
+ },
+ "libgcc1-8.3.0-6": {
+  "comment": "Scenario P3 import glibc-closure pin (issue #212): libjemalloc2 links libgcc_s.so.1 which must be staged. Digest computed 2026-12-16.",
+  "sha256": "b1bb7611f3372732889d502cb1d09fe572b5fbb5288a4a8b1ed0363fecc3555a",
+  "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libgcc1_8.3.0-6_amd64.deb",
+  "version": "1:8.3.0-6-debian-buster-amd64"
+ },
+ "libhiredis0.14-0.14.0-3": {
+  "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libhiredis0.14; the daemon links libhiredis.so.0.14 which must be staged. Digest computed 2026-12-16.",
+  "sha256": "c78fdb6480b5b54e162306cec9373e1e2c3e234d3f04e9245e88a0a2142368d2",
+  "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/h/hiredis/libhiredis0.14_0.14.0-3_amd64.deb",
+  "version": "0.14.0-3-debian-buster-amd64"
+ },
+ "libjemalloc2-5.1.0-3": {
+  "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends libjemalloc2; the daemon links libjemalloc.so.2 which must be staged. Digest computed 2026-12-16.",
+  "sha256": "ecd3a4bbe5056dafc7eca4967a2b20c91c1fe6cdbbd9bbaab06896aa3e35afcd",
+  "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/j/jemalloc/libjemalloc2_5.1.0-3_amd64.deb",
+  "version": "5.1.0-3-debian-buster-amd64"
+ },
+ "liblua5.1-0": {
+  "comment": "Scenario P3 import (issue #212): the external liblua5.1.so.0 that CVE-2022-0543 escapes into via package.loadlib('...','luaopen_io'). Buster's 5.1.5-8.1+b3 rebuild is period-correct for the 5.0.7-2 import; the library itself carries no fix (the fix is in the redis packaging), so both legs use the same liblua digest.",
+  "sha256": "8f5341aba9fd26a797ff826b4aa4c626fd487ebe2bf659bc8b2cee450ec7f9f2",
+  "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua5.1/liblua5.1-0_5.1.5-8.1+b3_amd64.deb",
+  "version": "5.1.5-8.1+b3-debian-buster-amd64"
+ },
+ "libstdc++6-8.3.0-6": {
+  "comment": "Scenario P3 import glibc-closure pin (issue #212): libjemalloc2 links libstdc++.so.6 which must be staged. Digest computed 2026-12-16.",
+  "sha256": "5cc70625329655ff9382580971d4616db8aa39af958b7c995ee84598f142a4ee",
+  "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/g/gcc-8/libstdc++6_8.3.0-6_amd64.deb",
+  "version": "8.3.0-6-debian-buster-amd64"
+ },
+ "lua-bitop-1.0.2-5": {
+  "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends lua-bitop; the daemon links liblua5.1-bitop.so.0 which must be staged. Digest computed 2026-12-16.",
+  "sha256": "e7a286f04b4fced769b4da574e13a058dac1e6ad23660998643bf1af8a875b1a",
+  "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua-bitop/lua-bitop_1.0.2-5_amd64.deb",
+  "version": "1.0.2-5-debian-buster-amd64"
+ },
+ "lua-cjson-2.1.0+dfsg-2.1": {
+  "comment": "Scenario P3 import glibc-closure pin (issue #212): redis-tools 5.0.7-2 Depends lua-cjson; the daemon links liblua5.1-cjson.so.0 which must be staged. Digest computed 2026-12-16.",
+  "sha256": "4bdf90fe39c1de756c22c3c52332bc6e694c53645c4059932e2e0917e9f07517",
+  "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/l/lua-cjson/lua-cjson_2.1.0+dfsg-2.1_amd64.deb",
+  "version": "2.1.0+dfsg-2.1-debian-buster-amd64"
+ },
+ "openssl-1.0.1c": {
+  "sha256": "2a9eb3cd4e8b114eb9179c0d3884d61658e7d8e8bf4984798a5f5bd48e325ebe",
+  "url": "https://www.openssl.org/source/old/1.0.1/openssl-1.0.1c.tar.gz"
+ },
+ "openssl-1.0.1g": {
+  "sha256": "53cb818c3b90e507a8348f4f5eaedb05d8bfe5358aabb508b7263cc670c3e028",
+  "url": "https://www.openssl.org/source/old/1.0.1/openssl-1.0.1g.tar.gz"
+ },
+ "p6-base-libacl1": {
+  "sha256": "f5057ce95c6a6cf086253aa894f1d1c9bb3c13227224d389d8631190930a236d",
+  "url": "https://archive.debian.org/debian/pool/main/a/acl/libacl1_2.2.52-3+b1_amd64.deb"
+ },
+ "p6-base-libattr1": {
+  "sha256": "b6c67690972c224643d85aed608f448c9c3e531fa13da3c3c1f17743c66015a4",
+  "url": "https://archive.debian.org/debian/pool/main/a/attr/libattr1_2.4.47-2+b2_amd64.deb"
+ },
+ "p6-base-libavahi-client3": {
+  "sha256": "2a3f8117706ef5c82efa099232251a5ccf4b0fe38ffb00ab75153e0685a79436",
+  "url": "https://archive.debian.org/debian/pool/main/a/avahi/libavahi-client3_0.6.32-2_amd64.deb"
+ },
+ "p6-base-libavahi-common3": {
+  "sha256": "eacb7a9afa0652babf3fea28de654ef130a73a3b5e6164e488f182a07139e0b5",
+  "url": "https://archive.debian.org/debian/pool/main/a/avahi/libavahi-common3_0.6.32-2_amd64.deb"
+ },
+ "p6-base-libblkid1": {
+  "sha256": "796fa1b6cb42e836d84c3a4e1e54fcc31b5a45f98c0d215345d17030d7bb3dcd",
+  "url": "https://archive.debian.org/debian/pool/main/u/util-linux/libblkid1_2.29.2-1+deb9u1_amd64.deb"
+ },
+ "p6-base-libbsd0": {
+  "sha256": "030e441cc6368041536a69adcaed6b4f4a37e0145817fc3eff16f37e3a81ecae",
+  "url": "https://archive.debian.org/debian/pool/main/libb/libbsd/libbsd0_0.8.3-1_amd64.deb"
+ },
+ "p6-base-libcap2": {
+  "sha256": "45b76e517cfcfbcb46b5a43d4b1685ac82c2e8552e63839a67d89ab60362a0bb",
+  "url": "https://archive.debian.org/debian/pool/main/libc/libcap2/libcap2_2.25-1_amd64.deb"
+ },
+ "p6-base-libcomerr2": {
+  "sha256": "d94aea20942b974fc025e1fa056a777cb4b3aa35e56f7839985c42ac9ac59197",
+  "url": "https://archive.debian.org/debian/pool/main/e/e2fsprogs/libcomerr2_1.43.4-2+deb9u1_amd64.deb"
+ },
+ "p6-base-libcups2": {
+  "sha256": "75f7dac879b18164e322fbf16211bffc6c5c09ca5884adf177ff6e3d69e2fc0a",
+  "url": "https://archive.debian.org/debian/pool/main/c/cups/libcups2_2.2.1-8+deb9u6_amd64.deb"
+ },
+ "p6-base-libdbus-1-3": {
+  "sha256": "55a360fd6529f7d42a1c13ddf53c977b3b854d065e8fcc3f482a3faf65e9a20f",
+  "url": "https://archive.debian.org/debian/pool/main/d/dbus/libdbus-1-3_1.10.32-0+deb9u1_amd64.deb"
+ },
+ "p6-base-libexpat1": {
+  "sha256": "12857a50ede17ec9957b7cdb04a80dbb603df567501af3aef8ee53932a015cb8",
+  "url": "https://archive.debian.org/debian/pool/main/e/expat/libexpat1_2.2.0-2+deb9u3_amd64.deb"
+ },
+ "p6-base-libgcrypt20": {
+  "sha256": "348623e69fe0056037727af357799c8583502662f68450537fc81753ac8b8660",
+  "url": "https://archive.debian.org/debian/pool/main/libg/libgcrypt20/libgcrypt20_1.7.6-2+deb9u3_amd64.deb"
+ },
+ "p6-base-libgpg-error0": {
+  "sha256": "c51a5d3b171012c641e206338e1a4935077c0778fd431b8a64fe2d335053feab",
+  "url": "https://archive.debian.org/debian/pool/main/libg/libgpg-error/libgpg-error0_1.26-2_amd64.deb"
+ },
+ "p6-base-libidn2-0": {
+  "sha256": "96fcb4479def709a9c1d8533bf091ee2c3e08a60a07d2f024668559e16aa90b4",
+  "url": "https://archive.debian.org/debian/pool/main/libi/libidn2-0/libidn2-0_0.16-1+deb9u1_amd64.deb"
+ },
+ "p6-base-libk5crypto3": {
+  "sha256": "d576e066867e6a62b8664a468443bc90ff9cc17378b1d620726e4cf631e4a34a",
+  "url": "https://archive.debian.org/debian/pool/main/k/krb5/libk5crypto3_1.15-1+deb9u1_amd64.deb"
+ },
+ "p6-base-libkeyutils1": {
+  "sha256": "fbe75e0eb41c9f0f74a2aca3ee6d30bfde7789dede320093c4aca964a435973f",
+  "url": "https://archive.debian.org/debian/pool/main/k/keyutils/libkeyutils1_1.5.9-9_amd64.deb"
+ },
+ "p6-base-libkrb5-3": {
+  "sha256": "7b788d4acbf79872756f78704260cf8c2bcfde224c6d927da2a18b5735356e7f",
+  "url": "https://archive.debian.org/debian/pool/main/k/krb5/libkrb5-3_1.15-1+deb9u1_amd64.deb"
+ },
+ "p6-base-libkrb5support0": {
+  "sha256": "e0224ec2485a534c8a6ac029e7156df3bfdd4dc9467672a5b6ee5cc1f513c136",
+  "url": "https://archive.debian.org/debian/pool/main/k/krb5/libkrb5support0_1.15-1+deb9u1_amd64.deb"
+ },
+ "p6-base-libldap-2.4-2": {
+  "sha256": "50ad398d8b882b25042b2bdc8e941573e8e9b161141227f4d58d16ccb11363a9",
+  "url": "https://archive.debian.org/debian/pool/main/o/openldap/libldap-2.4-2_2.4.44+dfsg-5+deb9u4_amd64.deb"
+ },
+ "p6-base-libldb1": {
+  "sha256": "bc3f2d252627a0165aa4cdb33e84942de65031f32b028a5e8a8002756bcc2c1a",
+  "url": "https://archive.debian.org/debian/pool/main/l/ldb/libldb1_1.1.27-1+deb9u1_amd64.deb"
+ },
+ "p6-base-liblzma5": {
+  "sha256": "0dd0d94608fb054c7dca567692eab847d7f1dfd521ebe9c12bf7f6f64c95b006",
+  "url": "https://archive.debian.org/debian/pool/main/x/xz-utils/liblzma5_5.2.2-1.2+b1_amd64.deb"
+ },
+ "p6-base-libmount1": {
+  "sha256": "37d9c4f275392ac8bf94dbc2aaeade4d95fd7605e1fbb1075ac77663599b6e6b",
+  "url": "https://archive.debian.org/debian/pool/main/u/util-linux/libmount1_2.29.2-1+deb9u1_amd64.deb"
+ },
+ "p6-base-libpam0g": {
+  "sha256": "20f72da20526de9e94226d6f645772664fbc0e35f1c4a130048720322db3d3d2",
+  "url": "https://archive.debian.org/debian/pool/main/p/pam/libpam0g_1.1.8-3.6_amd64.deb"
+ },
+ "p6-base-libpopt0": {
+  "sha256": "54aa356b128564c204ef610101b4fa2993fd88f4930869fb66fca22194e14294",
+  "url": "https://archive.debian.org/debian/pool/main/p/popt/libpopt0_1.16-10+b2_amd64.deb"
+ },
+ "p6-base-libpython2.7": {
+  "sha256": "9c0c3f3aef753ba4c81f7635c386e394a6d560af0b07270f0dc83fb4334ec4e0",
+  "url": "https://archive.debian.org/debian/pool/main/p/python2.7/libpython2.7_2.7.13-2+deb9u3_amd64.deb"
+ },
+ "p6-base-libsasl2-2": {
+  "sha256": "a02c2bf74dada6a94cc383bee4232a81d4b4f1e6408ae9fb1c33d44a19239415",
+  "url": "https://archive.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.27~101-g0780600+dfsg-3+deb9u1_amd64.deb"
+ },
+ "p6-base-libselinux1": {
+  "sha256": "2d70d0f68783b14f812690cde1f1fcaade8befc6882f712fb7545bc86a207be0",
+  "url": "https://archive.debian.org/debian/pool/main/libs/libselinux/libselinux1_2.6-3+b3_amd64.deb"
+ },
+ "p6-base-libsystemd0": {
+  "sha256": "240ea625499749cb9ce129c89a401ef7d6c5390753df4e94b6ac3ff0e6d9052b",
+  "url": "https://archive.debian.org/debian/pool/main/s/systemd/libsystemd0_232-25+deb9u12_amd64.deb"
+ },
+ "p6-base-libtalloc2": {
+  "sha256": "d4ec50d12bc8499a8feebcd8febf7298a05d38dedbc25e5ac319993a264823e2",
+  "url": "https://archive.debian.org/debian/pool/main/t/talloc/libtalloc2_2.1.8-1_amd64.deb"
+ },
+ "p6-base-libtdb1": {
+  "sha256": "3f5092b88d9dce9c0998638c357af2cdc07de0e3a6314bc3ab2dbb15fa6deb6f",
+  "url": "https://archive.debian.org/debian/pool/main/t/tdb/libtdb1_1.3.11-2_amd64.deb"
+ },
+ "p6-base-libtevent0": {
+  "sha256": "942e1e2e95adfc31f956d72f475e7ab1d71242d2c16240b421c06bee7f70de07",
+  "url": "https://archive.debian.org/debian/pool/main/t/tevent/libtevent0_0.9.31-1_amd64.deb"
+ },
+ "p6-base-libunistring0": {
+  "sha256": "583debe637281e299567233ec0b250ba304b3642ed8780d2e7e9fc7fb71cc2cf",
+  "url": "https://archive.debian.org/debian/pool/main/libu/libunistring/libunistring0_0.9.6+really0.9.3-0.1_amd64.deb"
+ },
+ "p6-base-libuuid1": {
+  "sha256": "6e16f3033f0147714af101e189dd6b260a986417c6bad8bb1cd9ffe70fa107c8",
+  "url": "https://archive.debian.org/debian/pool/main/u/util-linux/libuuid1_2.29.2-1+deb9u1_amd64.deb"
+ },
+ "p6-base-libwbclient0": {
+  "sha256": "85f4356b058f70280a994a73a5456f31c10de175d8fbda9984a6aac78d20eeb6",
+  "url": "https://archive.debian.org/debian/pool/main/s/samba/libwbclient0_4.5.16+dfsg-1+deb9u2_amd64.deb"
+ },
+ "p6-samba-fixed": {
+  "sha256": "0d37c9c5d7ae07fbc048d3d3d63ce56f6f6dfa18461ec33e6f50d38fe3129cc0",
+  "url": "https://snapshot.debian.org/archive/debian-security/20171121T145007Z/pool/updates/main/s/samba/samba_4.5.12%2Bdfsg-2%2Bdeb9u1_amd64.deb"
+ },
+ "p6-samba-vuln": {
+  "sha256": "029b621f58078b4deda146b66e8305aa5baa4b278a7a57b5f7093ba760576a58",
+  "url": "https://snapshot.debian.org/archive/debian/20170929T160620Z/pool/main/s/samba/samba_4.5.12%2Bdfsg-2_amd64.deb"
+ },
+ "p6-sambalibs-fixed": {
+  "sha256": "399aef855a8010cef56e7c75a0f02d706dd45c614feb3f20afa75a32d343d38a",
+  "url": "https://snapshot.debian.org/archive/debian-security/20171121T145007Z/pool/updates/main/s/samba/samba-libs_4.5.12%2Bdfsg-2%2Bdeb9u1_amd64.deb"
+ },
+ "p6-sambalibs-vuln": {
+  "sha256": "72ba79c6185fe2266db48ef82bea3cae62f889d05d7a6ed0218cec780d346216",
+  "url": "https://snapshot.debian.org/archive/debian/20170929T160620Z/pool/main/s/samba/samba-libs_4.5.12%2Bdfsg-2_amd64.deb"
+ },
+ "p7-exim4-daemon-light-u3": {
+  "comment": "Scenario P7 (issue #213) stretch deb: exim4-daemon-light_4.89-2%2Bdeb9u3_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "480df18070fc3bc9f26223a1917d904f525e777acaf76f31c55bd07afc68af0e",
+  "url": "https://snapshot.debian.org/archive/debian/20180215T034707Z/pool/main/e/exim4/exim4-daemon-light_4.89-2%2Bdeb9u3_amd64.deb",
+  "version": "exim4-daemon-light_4.89-2%2Bdeb9u3"
+ },
+ "p7-exim4-daemon-light-u7": {
+  "comment": "Scenario P7 (issue #213) stretch deb: exim4-daemon-light_4.89-2%2Bdeb9u7_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "e978b2689c2a556a64d3d5a0e1f3a58291378ba39d41e3096c31b369a7b775c5",
+  "url": "https://snapshot.debian.org/archive/debian-archive/20240331T102506Z/debian/pool/main/e/exim4/exim4-daemon-light_4.89-2%2Bdeb9u7_amd64.deb",
+  "version": "exim4-daemon-light_4.89-2%2Bdeb9u7"
+ },
+ "p7-libc6": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libc6_2.24-11%2Bdeb9u3_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "e57b3e24ea79fcdb46549d4ed2b95bb9657f21bba60ed5d9136d5b7112500084",
+  "url": "https://snapshot.debian.org/archive/debian/20180215T161430Z/pool/main/g/glibc/libc6_2.24-11%2Bdeb9u3_amd64.deb",
+  "version": "libc6_2.24-11%2Bdeb9u3"
+ },
+ "p7-libdb5.3": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libdb5.3_5.3.28-12%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "ade55bfbd803f3dff0c4c122ac497d734fecac5a9142d8e8b7f86275e7aa91c0",
+  "url": "https://snapshot.debian.org/archive/debian/20170928T155707Z/pool/main/d/db5.3/libdb5.3_5.3.28-12%2Bdeb9u1_amd64.deb",
+  "version": "libdb5.3_5.3.28-12%2Bdeb9u1"
+ },
+ "p7-libffi6": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libffi6_3.2.1-6_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "a385cd7ce2cc6c73e271c4692d4c152d96d6c9ad756c3a36bf503f9c2a462de4",
+  "url": "https://snapshot.debian.org/archive/debian/20160916T045559Z/pool/main/libf/libffi/libffi6_3.2.1-6_amd64.deb",
+  "version": "libffi6_3.2.1-6"
+ },
+ "p7-libgmp10": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libgmp10_6.1.2%2Bdfsg-1%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "ee9ae666d1216726437665ba597a2cb79bfb7b2662e4f2abc239d88530490cc2",
+  "url": "https://snapshot.debian.org/archive/debian-archive/20240331T102506Z/debian-security/pool/updates/main/g/gmp/libgmp10_6.1.2%2Bdfsg-1%2Bdeb9u1_amd64.deb",
+  "version": "libgmp10_6.1.2%2Bdfsg-1%2Bdeb9u1"
+ },
+ "p7-libgnutls30": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libgnutls30_3.5.8-5%2Bdeb9u3_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "2c014e7323ab4ce6baf45fd2adf218f79e3e423dc68cf34ba875b7d23d2b29c4",
+  "url": "https://snapshot.debian.org/archive/debian/20170809T035357Z/pool/main/g/gnutls28/libgnutls30_3.5.8-5%2Bdeb9u3_amd64.deb",
+  "version": "libgnutls30_3.5.8-5%2Bdeb9u3"
+ },
+ "p7-libhogweed4": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libhogweed4_3.3-1+deb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "1e25d16df50fbf14a2171a9b2b6b43f0c94436d26ae03c650a08e15b108f4239",
+  "url": "https://snapshot.debian.org/archive/debian-security/20210918T143312Z/pool/updates/main/n/nettle/libhogweed4_3.3-1+deb9u1_amd64.deb",
+  "version": "libhogweed4_3.3-1+deb9u1"
+ },
+ "p7-libidn11": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libidn11_1.33-1%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "745cd5ca232aad75a410a37c44ba5925466459c41354ac254b1993699c3cb929",
+  "url": "https://snapshot.debian.org/archive/debian-archive/20240331T102506Z/debian/pool/main/libi/libidn/libidn11_1.33-1%2Bdeb9u1_amd64.deb",
+  "version": "libidn11_1.33-1%2Bdeb9u1"
+ },
+ "p7-libnettle6": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libnettle6_3.3-1+deb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "d18e5d75d48d6d36ceffc38c7aa4d1c4736c81acec201d5cd47ecba82a8b71a1",
+  "url": "https://snapshot.debian.org/archive/debian-security/20210918T143312Z/pool/updates/main/n/nettle/libnettle6_3.3-1+deb9u1_amd64.deb",
+  "version": "libnettle6_3.3-1+deb9u1"
+ },
+ "p7-libp11-kit0": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libp11-kit0_0.23.3-2_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "866d778eb205f8eacb6940afb7c763819ce2c0e27146d4b9710de918843e3c25",
+  "url": "https://snapshot.debian.org/archive/debian/20161229T211709Z/pool/main/p/p11-kit/libp11-kit0_0.23.3-2_amd64.deb",
+  "version": "libp11-kit0_0.23.3-2"
+ },
+ "p7-libpcre3": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libpcre3 2:8.39-3 (epoch-qualified) \u2014 the exim4-daemon-light 4.89 closure links libpcre.so.3; digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "d9a04a344b76190f4b14f2d3fc42b03b4db67efaa459d63549fcfd578935b11d",
+  "url": "https://snapshot.debian.org/archive/debian/20170322T032908Z/pool/main/p/pcre3/libpcre3_8.39-3_amd64.deb",
+  "version": "libpcre3 2:8.39-3 stretch amd64"
+ },
+ "p7-libtasn1-6": {
+  "comment": "Scenario P7 (issue #213) stretch deb: libtasn1-6_4.10-1.1%2Bdeb9u1_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "48514239ecf51afe060445db92b69cee31e00af3d4485af160a23264d9a4119a",
+  "url": "https://snapshot.debian.org/archive/debian/20180209T120052Z/pool/main/libt/libtasn1-6/libtasn1-6_4.10-1.1%2Bdeb9u1_amd64.deb",
+  "version": "libtasn1-6_4.10-1.1%2Bdeb9u1"
+ },
+ "p7-zlib1g": {
+  "comment": "Scenario P7 (issue #213) stretch deb: zlib1g_1.2.8.dfsg-5_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
+  "sha256": "b5fe79041db0a5ed4c8297f7c1c2ec0c344be6eea0a7d0977a0f2a1dceea2ff3",
+  "url": "https://snapshot.debian.org/archive/debian/20170129T211019Z/pool/main/z/zlib/zlib1g_1.2.8.dfsg-5_amd64.deb",
+  "version": "zlib1g_1.2.8.dfsg-5"
+ },
+ "pcre-8.45": {
+  "comment": "P2 httpd build dependency pin (issue #212): httpd 2.4.49 and 2.4.51 predate PCRE2 support \u2014 their configure only accepts pcre-config from PCRE1, and a pcre2-config path is rejected. The lane builds this pinned PCRE1 into the session prefix and passes its pcre-config to httpd. Digest computed from sourceforge on 2026-12-16.",
+  "sha256": "4e6ce03e0336e8b4a3d6c2b70b1c5e18590a5673a98186da90d4f33c23defc09",
+  "url": "https://downloads.sourceforge.net/project/pcre/pcre/8.45/pcre-8.45.tar.gz",
+  "version": "8.45-source-x86_64"
+ },
+ "php": {
+  "comment": "Statically linked PHP CLI for the issue-017 guest RCE fixture. member is the archived path extracted by prepare_rce.py. Candidate pin computed from a single download (static-php-cli, last-modified 2026-07-07). The URL is the storage backend that dl.static-php.dev redirects to, because dl.static-php.dev returns 403 to the Python-urllib user agent. Requires independent verification by a maintainer before issue #17 evidence is accepted.",
+  "member": "php",
+  "member_sha256": "87c903e5a176375a1f08d636d723889f0e58d057a757b405695eaf524dcbe156",
+  "sha256": "d7ff2bc40846f4efed2757e5929f7469c96f672fbf33eb4bb80cd695534750fe",
+  "url": "https://static-php-cli.fra1.digitaloceanspaces.com/static-php-cli/common/php-8.3.32-cli-linux-x86_64.tar.gz",
+  "version": "8.3.32-cli-static-x86_64"
+ },
+ "php-cgi-5.4.1": {
+  "comment": "Scenario P1 source pin (issue #208, lane L2): the CVE-2012-1823 CGI SAPI is BUILT from this pinned source on a Linux x86-64 host by scripts/kvm/build_php_cgi.py; no prebuilt CGI-SAPI 5.4.1 artifact exists for import. The source digest was probed from museum.php.net on 2026-12-08. The built binary's digest and ldd-digest library inventory are recorded by the build lane in target/kvm/php-cgi-artifact.json; a build failure records X-BUILD and replaces P1, never an approximation.",
+  "sha256": "c76914ab105c30eb9722159d7cf1703d2b15b0409c2e0441f157141d186a2965",
+  "url": "https://museum.php.net/php5/php-5.4.1.tar.gz",
+  "version": "5.4.1-source-x86_64"
+ },
+ "php-cgi-5.4.2": {
+  "comment": "Scenario P1 intermediate control (issue #209): php-5.4.2 is the release that shipped the first fix for CVE-2012-1823 (the '='-free decoded-query skip_getopt gate), which the empirical probe showed does NOT cover the '='-bearing decoded-argv path (that residual is CVE-2012-2311). Kept pinned so the intermediate control stays reproducible; the P1 negative control is php-cgi-5.4.3.",
+  "sha256": "0dc42d536a6c21d4b5feef7647270faba16ff926290fce577d49f7378fb5e520",
+  "url": "https://museum.php.net/php5/php-5.4.2.tar.gz",
+  "version": "5.4.2-source-x86_64"
+ },
+ "php-cgi-5.4.3": {
+  "comment": "Scenario P1 patched negative control (issue #209): php-5.4.3 skips the argv getopt whenever the RAW query string has no '=' (the Apache-CGI argv construction case), so the '='-free encoded exploit transaction that reproduces on 5.4.1 through the emulated RFC 3875 gateway must NOT reproduce here.",
+  "sha256": "965a63b4a9c40aa568ed46ab2004e36f9a5cb65380fc7019d4fa65f74c69a238",
+  "url": "https://museum.php.net/php5/php-5.4.3.tar.gz",
+  "version": "5.4.3-source-x86_64"
+ },
+ "redis-server-5.0.14-1+deb10u2": {
+  "comment": "Scenario P3 patched negative control (issue #212): the DSA-5081-1 buster upload that fixed CVE-2022-0543 (Debian bug #1005787) while KEEPING the external liblua5.1 linkage, so the legitimate eval authority (EVAL 'return 6*7' 0 still works) is preserved on both legs while package.loadlib escape must NOT reproduce. Digest computed from archive.debian.org on 2026-12-15.",
+  "sha256": "f3ca8e21d179771309e04ba74bd4d7fe10006d48f0a381d41d0e961b7f7e5afc",
+  "url": "https://archive.debian.org/debian/pool/main/r/redis/redis-server_5.0.14-1+deb10u2_amd64.deb",
+  "version": "5:5.0.14-1+deb10u2-debian-buster-amd64-binary"
+ },
+ "redis-server-5.0.7-2": {
+  "comment": "Scenario P3 vulnerable artifact (issue #212, lane L2): Debian redis-server 5.0.7-2, the last upstream 5.0.7 upload before the DSA-5081-1 fix era (Debian bug #1005787). The packaging fault is structural: the deb links the daemon against the external liblua5.1.so.0 and ships a redis-server multioctl that the import lane verifies. Immutable snapshot URL carries the retrieval timestamp 20200210T032222Z as part of the pin; digest computed 2026-12-15.",
+  "sha256": "975703e4b51ea38a296d58a68d3296d07b5a89120ac4a3704c51f35802b237d4",
+  "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/r/redis/redis-server_5.0.7-2_amd64.deb",
+  "version": "5:5.0.7-2-debian-amd64-binary"
+ },
+ "redis-tools-5.0.14-1+deb10u2": {
+  "comment": "Scenario P3 patched negative control (issue #212): the matching redis-tools multioctl ELF for the DSA-5081-1 fixed redis-server control.",
+  "sha256": "c3fcc65f76f397ee5f68a2e48ffbe7d6cfdb5e6d62d0e251c10ae2388a1ab2e4",
+  "url": "https://archive.debian.org/debian/pool/main/r/redis/redis-tools_5.0.14-1+deb10u2_amd64.deb",
+  "version": "5:5.0.14-1+deb10u2-debian-buster-amd64-binary"
+ },
+ "redis-tools-5.0.7-2": {
+  "comment": "Scenario P3 vulnerable artifact (issue #212): Debian redis-tools 5.0.7-2 carries the actual ELF daemon (the redis-server deb ships config and a symlink to redis-check-rdb). The import lane extracts the multioctl ELF from this deb and records its digest plus ldd-digest library inventory per issue #12.",
+  "sha256": "e698d60229c854d7e989f3fd5a2ddf41c9005541ce7d386e498a4dc9d030a581",
+  "url": "https://snapshot.debian.org/archive/debian/20200210T032222Z/pool/main/r/redis/redis-tools_5.0.7-2_amd64.deb",
+  "version": "5:5.0.7-2-debian-amd64-binary"
+ }
 }

@@ -826,6 +826,13 @@ import import_p6_samba
 import build_p6_module
 
 P6_DAEMON_ON = b"daemon-on /bin/sh /etc/p6-arm.sh"
+
+
+def try_keep(keep, line):
+    """One bounded console-line keep filter (the ServiceBase rule)."""
+    import re as _re
+    return (_re.search(b"SOVEREIGN_212 done", line) is not None
+            or (_re.search(keep, line, _re.I) is not None))
 # The lab smb.conf: NT1-only (the published SMB1 transaction shape), guest
 # mapping on, every mutable directory pointed under /scratch (the read-only
 # guest root has no /var state), printing/spoolds disabled.
@@ -868,6 +875,13 @@ P6_RUN_SH = b"""#!/bin/sh
 echo p6-step0-arm
 mkdir -p /scratch/share /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
 cp /bin/libpwn.so /scratch/share/libpwn.so
+# one-run diagnostics: the compiled module dir (the runtime dlopens live
+# under a path the read-only inventory cannot host), and what the flat
+# staging actually contains for the module namespaces
+echo p6-build-paths:
+/bin/smbd -b 2>/dev/console | grep -iE "MODULE|DIR|SHARE" | head -8
+echo p6-lib-modules:
+ls /lib | grep -iE "tdbsam|smbpasswd|guest|auth_|vfs_|charset" | head -12
 /bin/smbd -s /etc/p6.conf -D 2>/dev/console
 echo p6-step1-daemon-rc=$?
 sleep 2
@@ -902,8 +916,19 @@ class P6Base(P5Base):
         while time.monotonic() < deadline and b"P6C" not in last:
             time.sleep(1.0)
             last = self.sentinel(instance)
-        if b"P6C" not in last:
+        if b"P6C" not in last or last.startswith(b"P6C UP=0"):
             last += b" SBD-ERR=" + self.app(instance, b"daemon-peek")[:120]
+            # the daemon's own stderr (smbrt console lines) as bounded
+            # evidence, the ServiceBase pattern
+            try:
+                text = (launch.OUTPUT / f"{instance[0].name}.log").read_bytes()
+                keep = self.console_keep
+                lines = [line for line in text.splitlines()
+                         if line.isascii() and try_keep(keep, line)]
+                last += b" CONSOLE=" + b"/".join(
+                    line[-120:] for line in lines[-12:])
+            except Exception:
+                pass
         return last
 
 

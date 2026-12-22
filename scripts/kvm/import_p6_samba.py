@@ -50,7 +50,58 @@ def ledger_outcome(key, reason, outcome):
     return outcome
 
 
-def data_member(blob):
+# The stretch base closure, computed offline: every staged ELF's transitive
+# DT_NEEDED closes over (samba debs + these 34 archive.debian.org
+# stretch-final debs + the P7 libc6 pin). The public samba-family sonames
+# (talloc/tdb/tevent/ldb/wbclient) are soname-stable across the 4.5 series;
+# versions+digests are pinned per deb in artifacts.json p6-base-* keys and
+# re-verified at download.
+BASE_PINS_PREFIX = 'p6-base-'
+LIBC6_PIN = 'p7-libc6'
+
+
+def _import_p7():
+    """The P7 lane constants (the glibc member map) without side effects."""
+    import import_p7_exim
+    return import_p7_exim
+
+
+def require_x86_64_elf(blob):
+    from import_p3_redis import require_x86_64_elf as check
+    check(blob)
+
+
+def stage_base_closure(staging, inventory, blobs):
+    """Download the 34 pinned base debs plus the stretch glibc (the P7
+    pin), stage every ELF member flat with soname-link materialization
+    (the same loader rule as the samba debs), and record the digests."""
+    from prepare import verified_download
+    import_p7 = _import_p7()
+    artifacts = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
+    pins = {k: v for k, v in artifacts.items()
+            if k.startswith(BASE_PINS_PREFIX)}
+    pins[LIBC6_PIN] = artifacts[LIBC6_PIN]
+    totals = []
+    for pin_key, pin in sorted(pins.items()):
+        blob = verified_download(pin, DEST / (pin_key + '.deb'))
+        blobs[pin_key] = blob
+        tf = data_member(blob)
+        if pin_key == LIBC6_PIN:
+            # glibc members live at fixed loader-facing sonames (the P7
+            # mapping; the loader string-matches DT_NEEDED verbatim)
+            members = list(import_p7.LIBC_MEMBERS)
+            for member_path, staged_soname in members:
+                payload = tf.extractfile('./' + member_path).read()
+                require_x86_64_elf(payload)
+                (staging / staged_soname).write_bytes(payload)
+                (staging / staged_soname).chmod(0o755)
+                inventory[staged_soname] = digest(payload)
+            totals.append((pin_key, len(members), 0))
+            continue
+        inventory, n_real, n_links = stage_flat_shared(tf, staging, inventory, pin_key)
+        totals.append((pin_key, n_real, n_links))
+    return totals
+
     pos = blob.find(b'data.tar')
     # walk the ar headers to the member boundary
     scan = 8
@@ -124,6 +175,10 @@ def deb_staging_members(pins, key):
         inventory, n_real, n_links = stage_flat_shared(
             tf, staging, inventory, label)
         totals.append((label, n_real, n_links))
+    base_totals = stage_base_closure(staging, inventory, blobs)
+    totals = totals + [('base:' + name, n, l) for name, n, l in base_totals]
+
+
     # the server binary itself (ELF-checked, digest-pinned; PT_INTERP
     # relocated to the guest's /lib loader before staging — the P7
     # transformation; the staged digest is therefore the MODIFIED bytes and
