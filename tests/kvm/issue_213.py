@@ -867,7 +867,7 @@ browseable = yes
 P6_RUN_SH = b"""#!/bin/sh
 echo p6-step0-arm
 mkdir -p /scratch/share /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
-cp /etc/libpwn.so /scratch/share/libpwn.so
+cp /bin/libpwn.so /scratch/share/libpwn.so
 /bin/smbd -s /etc/p6.conf -D 2>/dev/console
 echo p6-step1-daemon-rc=$?
 sleep 2
@@ -1020,7 +1020,11 @@ def transaction_images_p6(key):
         ("etc/passwd", str(passwd.name)),
         ("etc/group", str(group.name)),
         ("etc/nsswitch.conf", str(nsswitch.name)),
-        ("etc/libpwn.so", str(module_so)),
+        # The module is an ELF shared object: the builder accepts ELF
+        # payloads only under bin/ (etc/ is for non-ELF data, run
+        # 50987059917), so it rides bin/libpwn.so and the arm wrapper
+        # copies it into the writable share.
+        ("bin/libpwn.so", str(module_so)),
         ("bin/p6client", str(client)),
         ("bin/sh", str(busybox)),
         ("bin/mkdir", str(busybox)),
