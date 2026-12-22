@@ -268,11 +268,11 @@
     "sha256": "72ba79c6185fe2266db48ef82bea3cae62f889d05d7a6ed0218cec780d346216"
   },
   "p6-samba-fixed": {
-    "url": "https://snapshot.debian.org/archive/debian/20170929T160620Z/pool/main/s/samba/samba_4.5.12%2Bdfsg-2%2Bdeb9u1_amd64.deb",
+    "url": "https://snapshot.debian.org/archive/debian-security/20171121T145007Z/pool/updates/main/s/samba/samba_4.5.12%2Bdfsg-2%2Bdeb9u1_amd64.deb",
     "sha256": "0d37c9c5d7ae07fbc048d3d3d63ce56f6f6dfa18461ec33e6f50d38fe3129cc0"
   },
   "p6-sambalibs-fixed": {
-    "url": "https://snapshot.debian.org/archive/debian/20170929T160620Z/pool/main/s/samba/samba-libs_4.5.12%2Bdfsg-2%2Bdeb9u1_amd64.deb",
+    "url": "https://snapshot.debian.org/archive/debian-security/20171121T145007Z/pool/updates/main/s/samba/samba-libs_4.5.12%2Bdfsg-2%2Bdeb9u1_amd64.deb",
     "sha256": "399aef855a8010cef56e7c75a0f02d706dd45c614feb3f20afa75a32d343d38a"
   }
 }
