@@ -50,10 +50,62 @@ def ledger_outcome(key, reason, outcome):
     return outcome
 
 
+def data_member(blob):
+    pos = blob.find(b'data.tar')
+    # walk the ar headers to the member boundary
+    scan = 8
+    while scan < len(blob):
+        hdr = blob[scan:scan + 60]
+        name = hdr[:16].decode(errors='replace').strip()
+        if not name:
+            break
+        if name.endswith('/'):
+            name = name[:-1]
+        size = int(hdr[48:58])
+        if name.startswith('data.tar'):
+            import tarfile, io
+            return tarfile.open(fileobj=io.BytesIO(
+                blob[scan + 60:scan + 60 + size]), mode='r:*')
+        scan += 60 + size + (size % 2)
+    raise RuntimeError('the deb container is malformed')
+
+
+def stage_flat_shared(tf, staging, inventory, labels):
+    """Stage every real shared object flat, and materialize zero-size
+    symlink members (the soname links) as copies of their targets — the
+    guest loader matches DT_NEEDED verbatim, and the guest image builder
+    rejects symlinks, so each link becomes its target's bytes."""
+    real = {}
+    links = []
+    for member in tf.getmembers():
+        name = member.name.rsplit('/', 1)[-1]
+        if '.so' not in name:
+            continue
+        if (member.linkname or '') and member.size == 0:
+            links.append(name)
+        elif member.size > 64 and tf.extractfile(member).read(4) == b'\x7fELF':
+            real[name] = tf.extractfile(member).read()
+    for name, payload in real.items():
+        staged = staging / name
+        staged.write_bytes(payload)
+        staged.chmod(0o755)
+        inventory[name] = digest(payload)
+    for name in links:
+        target = next((r for r in real
+                       if r == name or r.startswith(name + '.')), None)
+        if target and name not in inventory:
+            staged = staging / name
+            staged.write_bytes(real[target])
+            staged.chmod(0o755)
+            inventory[name] = digest(real[target])
+    return inventory, len(real), len(links)
+
+
 def deb_staging_members(pins, key):
-    """Download both debs, verify their pins, stage smbd + the samba-libs
-    sonames, and run the ldd audit with the base closure pasted alongside."""
-    from import_p3_redis import deb_binary, require_x86_64_elf
+    """Download both debs, verify their pins, stage smbd + every shared
+    object (real and soname-linked) from both the server deb and
+    samba-libs, and audit ldd with the staged directory on the path."""
+    from import_p3_redis import require_x86_64_elf
     from prepare import verified_download
     artifacts = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
     blobs = {}
@@ -61,55 +113,26 @@ def deb_staging_members(pins, key):
         pin = artifacts[pin_key]
         if not pin['url'].startswith('https://'):
             raise SystemExit(f'{pin_key} url pin is not an https source')
-        blob = verified_download(pin, DEST / (pin_key + '.deb'))
-        blobs[pin_key] = blob
+        blobs[pin_key] = verified_download(pin, DEST / (pin_key + '.deb'))
 
-    def data_member(blob):
-        pos = blob.find(b'data.tar')
-        # walk the ar headers to the member boundary
-        scan = 8
-        while scan < len(blob):
-            hdr = blob[scan:scan + 60]
-            name = hdr[:16].decode(errors='replace').strip()
-            if not name:
-                break
-            if name.endswith('/'):
-                name = name[:-1]
-            size = int(hdr[48:58])
-            if name.startswith('data.tar'):
-                import tarfile, io
-                return tarfile.open(fileobj=io.BytesIO(
-                    blob[scan + 60:scan + 60 + size]), mode='r:*')
-            scan += 60 + size + (size % 2)
-        raise RuntimeError('the deb container is malformed')
-
-    fblob = blobs[pins[0]]      # samba server deb
-    lblob = blobs[pins[1]]      # samba-libs deb
     staging = DEST / ('samba-' + key)
     staging.mkdir(parents=True, exist_ok=True)
-    ftf = data_member(fblob)
+    inventory = {}
+    totals = []
+    for label, blob_key in (('server', pins[0]), ('libs', pins[1])):
+        tf = data_member(blobs[blob_key])
+        inventory, n_real, n_links = stage_flat_shared(
+            tf, staging, inventory, label)
+        totals.append((label, n_real, n_links))
+    # the server binary itself (ELF-checked, digest-pinned)
+    ftf = data_member(blobs[pins[0]])
     smbd_bytes = ftf.extractfile('./usr/sbin/smbd').read()
     require_x86_64_elf(smbd_bytes)
     staged_binary = staging / DEMON
     staged_binary.write_bytes(smbd_bytes)
     staged_binary.chmod(0o755)
-    inventory = {DEMON: digest(smbd_bytes)}
-    # the private sonames from samba-libs land in /lib (the guest loader path)
-    ltf = data_member(lblob)
-    sonames = 0
-    for member in ltf.getmembers():
-        if '.so' not in member.name:
-            continue
-        payload = ltf.extractfile(member).read()
-        if len(payload) < 64 or not payload.startswith(b'\x7fELF'):
-            continue
-        name = member.name.rsplit('/', 1)[-1]
-        staged = staging / name
-        staged.write_bytes(payload)
-        staged.chmod(0o755)
-        inventory[name] = digest(payload)
-        sonames += 1
-    return staged_binary, inventory, sonames, blobs
+    inventory[DEMON] = digest(smbd_bytes)
+    return staged_binary, inventory, totals, blobs
 
 
 def audit_unresolved(staged_binary, key):
@@ -135,7 +158,7 @@ def main(argv_key=None):
             key, f"import host is {host}; the deb closure runs on the runner",
             'X-PLATFORM'))
     try:
-        staged_binary, inventory, sonames, blobs = deb_staging_members(
+        staged_binary, inventory, totals, blobs = deb_staging_members(
             PIN_KEYS[key], key)
         unresolved, ldd_lines = audit_unresolved(staged_binary, key)
         if unresolved:
@@ -143,7 +166,7 @@ def main(argv_key=None):
                 key, 'ldd unresolved: ' + '; '.join(unresolved)[:400],
                 'X-IMPORT'), ldd_summary=unresolved, ldd_lines=ldd_lines[:30])
         return record('OBTAINED', staged=str(staged_binary),
-                      binaries=inventory, sonames=sonames,
+                      binaries=inventory, staged_totals=list(map(list, totals)),
                       negative_control=('samba 4.5.12+dfsg-2+deb9u1 '
                                         '(DSA-3876-1, the stretch patch)'),
                       ldd_lines=ldd_lines[:30])
