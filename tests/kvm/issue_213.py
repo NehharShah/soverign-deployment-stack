@@ -845,7 +845,7 @@ bind interfaces only = yes
 smb ports = 445
 server max protocol = NT1
 server min protocol = NT1
-log level = 2 auth:5 passdb:5
+log level = 3 auth:5 passdb:5
 log file = /scratch/p6-log
 max log size = 1000
 lock directory = /scratch/p6-lock
@@ -866,6 +866,9 @@ ntlm auth = yes
 # a default encrypt-passwords smbd drops the one-byte password on the floor
 # before auth ever runs (run 23: connection closed, empty P6G)
 encrypt passwords = no
+# the server CLOSED the plain setup twice (runs 23/24, identical) - name a
+# candidate closer: signing enforcement on the unsigned session
+server signing = disabled
 coredump directory = /scratch/p6-cores
 ncalrpc dir = /scratch/p6-ncalrpc
 [share]
@@ -907,8 +910,10 @@ echo p6e-END > /dev/console
 # auth console lines never reached it) - the auth verdict rides IN the
 # sentinel, appended after the client's own publication
 /bin/p6client
-printf 'P6G ' >> /scratch/rce-sentinel
-grep -E "check_ntlm|ntlmssp|auth" /scratch/p6-log* 2>/dev/null | tail -1 | cut -c1-100 >> /scratch/rce-sentinel
+printf 'P6G L:' >> /scratch/rce-sentinel
+tail -c 90 /scratch/p6-log* 2>/dev/null >> /scratch/rce-sentinel
+printf ' | S:' >> /scratch/rce-sentinel
+tail -c 30 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
