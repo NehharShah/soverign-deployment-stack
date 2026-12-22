@@ -256,10 +256,13 @@ int main(void)
     wr16(reqbuf + w, 4096); w += 2;     /* MaxBufferSize */
     wr16(reqbuf + w, 1); w += 2;        /* MaxMpxCount */
     wr16(reqbuf + w, 0); w += 2;        /* VcNumber */
-    wr32(reqbuf + w, 0); w += 4;        /* SessionKey */
-    wr16(reqbuf + 47, 32);              /* word 7 (33+14): SecurityBlobLength */
-    wr16(reqbuf + w, 0); w += 2;        /* Reserved */
-    wr32(reqbuf + w, caps); w += 4;     /* Capabilities */
+    wr32(reqbuf + w, 0); w += 4;        /* SessionKey (words 5-6, 43..46) */
+    /* run 18 LOGON_FAILURE: the blob-length slot (word 7, 47..48) was
+     * written and then clobbered by the Reserved write — the cursor below
+     * addresses words 8-11 explicitly */
+    wr16(reqbuf + 47, 32);              /* word 7: SecurityBlobLength */
+    wr32(reqbuf + 49, 0);               /* words 8-9: Reserved */
+    wr32(reqbuf + 53, caps);            /* words 10-11: Capabilities */
     {
         static const uint8_t type1[32] = {
             'N', 'T', 'L', 'M', 'S', 'S', 'P', 0,
@@ -268,7 +271,7 @@ int main(void)
             0, 0, 0, 0, 0, 0, 0, 0,     /* domain trio */
             0, 0, 0, 0, 0, 0, 0, 0      /* workstation trio */
         };
-        memcpy(reqbuf + w, type1, 32);
+        memcpy(reqbuf + 59, type1, 32);
     }
     expect("A", send_wc(12, 32), 0xc0000016u); /* MORE_PROCESSING_REQUIRED */
 
@@ -285,8 +288,8 @@ int main(void)
     wr16(reqbuf + w, 0); w += 2;
     wr32(reqbuf + w, 0); w += 4;
     wr16(reqbuf + 47, 64);              /* word 7: SecurityBlobLength */
-    wr16(reqbuf + w, 0); w += 2;
-    wr32(reqbuf + w, caps); w += 4;
+    wr32(reqbuf + 49, 0);               /* words 8-9: Reserved */
+    wr32(reqbuf + 53, caps);            /* words 10-11: Capabilities */
     {
         uint8_t type3[64];
         memset(type3, 0, sizeof(type3));
@@ -295,7 +298,7 @@ int main(void)
         wr32(type3 + 12, 0x00000a01u);  /* UNICODE|NTLM|ANONYMOUS */
         /* all six LM/NT/domain/user/workstation/session-key trios stay
          * zero-length at offsets 16..63 — the anonymous form */
-        memcpy(reqbuf + w, type3, 64);
+        memcpy(reqbuf + 59, type3, 64);
     }
     expect("A", send_wc(12, 64), 0);
     cur_uid = rd16(rep + 28);
