@@ -280,6 +280,21 @@ int main(void)
         memcpy(reqbuf + at2, "Unix", 4); at2 += 5;
         memcpy(reqbuf + at2, "p6", 2); at2 += 3;
         wr16(reqbuf + 59, (uint16_t)(at2 - 61));
+        /* run 25: samba logged 'multiple negprot's are not permitted' -
+         * it dispatched our SETUP as a second 0x72. Publish the frame
+         * bytes actually built before they cross the wire */
+        {
+            char dump[64];
+            int da = snprintf(dump, sizeof(dump), "P6T ");
+            for (int i = 0; i < 12 && da + 2 < (int)sizeof(dump); i++)
+                da += snprintf(dump + da, sizeof(dump) - da, "%02x",
+                               reqbuf[i]);
+            da += snprintf(dump + da, sizeof(dump) - da, " wc=") ;
+            dump[da++] = "0123456789abcdef"[reqbuf[32] >> 4];
+            dump[da++] = "0123456789abcdef"[reqbuf[32] & 15];
+            dump[da] = 0;
+            publish(dump);
+        }
         expect("A", txn(72), 0);
     }
     cur_uid = rd16(rep + 28);
