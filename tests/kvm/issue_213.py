@@ -872,19 +872,29 @@ browseable = yes
 # harness stand-in for the CVE's attacker upload step (a writable-share
 # upload; documented, not hidden). The console keeps smbd's stderr.
 P6_RUN_SH = b"""#!/bin/sh
-echo p6-step0-arm
+# the arm script's stdout rides the daemon-peek channel (run 14: only
+# SBD-ERR reached the harness) — every diagnostic is routed to
+# /dev/console with a kept marker so the harness console actually
+# carries it
+echo p6-step0-arm > /dev/console
 mkdir -p /scratch/share /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
 cp /bin/libpwn.so /scratch/share/libpwn.so
 # one-run diagnostics: the compiled module dir (the runtime dlopens live
 # under a path the read-only inventory cannot host), and what the flat
 # staging actually contains for the module namespaces
-echo p6-build-paths:
-/bin/smbd -b 2>/dev/console | grep -iE "MODULE|DIR|SHARE" | head -8
-echo p6-lib-modules:
-ls /lib | grep -iE "tdbsam|smbpasswd|guest|auth_|vfs_|charset" | head -12
-/bin/smbd -s /etc/p6.conf -D 2>/dev/console
-echo p6-step1-daemon-rc=$?
+echo p6s-START > /dev/console
+/bin/smbd -b > /scratch/p6b.txt 2>&1
+grep -iE "MODULE|DIR|SHARE" /scratch/p6b.txt | sed 's/^/p6b /' > /dev/console
+ls /lib | grep -iE "tdbsam|smbpasswd|guest|auth_|vfs_|charset" | sed 's/^/p6l /' > /dev/console
+echo p6s-MID > /dev/console
+# -F -S: foreground, log to stdout — the startup failure (run 14:
+# SBD-ERR=exited:1 with a silent console) cannot hide its message a
+# second time
+/bin/smbd -s /etc/p6.conf -F -S > /scratch/smbd.log 2>&1 &
 sleep 2
+echo p6e-START > /dev/console
+sed 's/^/p6e /' /scratch/smbd.log > /dev/console
+echo p6e-END > /dev/console
 exec /bin/p6client
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
@@ -896,7 +906,8 @@ P6_NSSWITCH = b"passwd: files db\ngroup: files db\n"
 class P6Base(P5Base):
     SUFFIX = "p6"
     console_keep = P5Base.console_keep + b"|" + b"|".join(
-        [b"smbd", b"SMB", b"P6C", b"p6-step", b"p6host"])
+        [b"smbd", b"SMB", b"P6C", b"p6-step", b"p6host",
+         b"p6b ", b"p6l ", b"p6e ", b"p6s-"])
     daemon_on = P6_DAEMON_ON
 
     def enable(self, instance):
