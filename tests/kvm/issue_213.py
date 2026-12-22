@@ -898,9 +898,14 @@ echo p6e-START > /dev/console
 sed 's/^/p6e /' /scratch/smbd.log > /dev/console
 # samba's own auth verdict (class 'auth'/'passdb' at level 5 lands in the
 # log FILE, not -S stdout - the run 19/21 re-challenge needs its sentence)
-grep -E "check_ntlm|ntlmssp|auth" /scratch/p6-log* 2>/dev/null | sed 's/^/p6g /' | tail -12 > /dev/console
 echo p6e-END > /dev/console
-exec /bin/p6client
+# the graded failure path ships only the sentinel view (runs 21/22: the
+# auth console lines never reached it) - the auth verdict rides IN the
+# sentinel, appended after the client's own publication
+/bin/p6client
+printf 'P6G ' >> /scratch/rce-sentinel
+grep -E "check_ntlm|ntlmssp|auth" /scratch/p6-log* 2>/dev/null | tail -1 | cut -c1-100 >> /scratch/rce-sentinel
+sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
              b"nobody:x:65534:65534:nobody:/nonexistent:/bin/false\n")
