@@ -845,7 +845,7 @@ bind interfaces only = yes
 smb ports = 445
 server max protocol = NT1
 server min protocol = NT1
-log level = 2
+log level = 2 auth:5 passdb:5
 log file = /scratch/p6-log
 max log size = 1000
 lock directory = /scratch/p6-lock
@@ -896,6 +896,9 @@ echo p6s-MID > /dev/console
 sleep 2
 echo p6e-START > /dev/console
 sed 's/^/p6e /' /scratch/smbd.log > /dev/console
+# samba's own auth verdict (class 'auth'/'passdb' at level 5 lands in the
+# log FILE, not -S stdout — the run 19/21 re-challenge needs its sentence)
+grep -E "check_ntlm|ntlmssp|auth" /scratch/p6-log* 2>/dev/null | sed 's/^/p6g /' | tail -12 > /dev/console
 echo p6e-END > /dev/console
 exec /bin/p6client
 """

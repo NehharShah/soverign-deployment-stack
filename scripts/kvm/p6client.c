@@ -129,15 +129,12 @@ static void publish(const char *line)
 static void die(const char *stage, int status)
 {
     char line[160];
-    int at = snprintf(line, sizeof(line), "P6C %s=F ", stage);
-    if (status < 0)
-        snprintf(line + at, sizeof(line) - at, "io=%d", status);
-    else {
-        at += snprintf(line + at, sizeof(line) - at,
-                       "st=%08x tail=", (uint32_t)status);
-        for (int i = 0; i < 16 && i < replen && at + 2 < (int)sizeof(line); i++)
-            at += snprintf(line + at, sizeof(line) - at, "%02x", rep[i]);
-    }
+    int at = snprintf(line, sizeof(line), "P6C %s=F st=%08x ", stage,
+                      (uint32_t)status);
+    /* the run 19/21 A2 re-challenge printed io= only — a negative int
+     * status hiding the tail; statuses print unsigned, tail always ships */
+    for (int i = 0; i < 16 && i < replen && at + 2 < (int)sizeof(line); i++)
+        at += snprintf(line + at, sizeof(line) - at, "%02x", rep[i]);
     publish(line);
     exit(1);
 }
