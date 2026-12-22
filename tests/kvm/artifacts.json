@@ -171,6 +171,10 @@
   "sha256": "c51a5d3b171012c641e206338e1a4935077c0778fd431b8a64fe2d335053feab",
   "url": "https://archive.debian.org/debian/pool/main/libg/libgpg-error/libgpg-error0_1.26-2_amd64.deb"
  },
+ "p6-base-libgssapi-krb5-2": {
+  "sha256": "1be19361962bc3549f310f7da90da7e3b96c5f930e2296d7ea170720455becbb",
+  "url": "https://archive.debian.org/debian/pool/main/k/krb5/libgssapi-krb5-2_1.15-1+deb9u1_amd64.deb"
+ },
  "p6-base-libidn2-0": {
   "sha256": "96fcb4479def709a9c1d8533bf091ee2c3e08a60a07d2f024668559e16aa90b4",
   "url": "https://archive.debian.org/debian/pool/main/libi/libidn2-0/libidn2-0_0.16-1+deb9u1_amd64.deb"

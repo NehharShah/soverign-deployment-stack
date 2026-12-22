@@ -72,9 +72,12 @@ def require_x86_64_elf(blob):
 
 
 def stage_base_closure(staging, inventory, blobs):
-    """Download the 34 pinned base debs plus the stretch glibc (the P7
-    pin), stage every ELF member flat with soname-link materialization
-    (the same loader rule as the samba debs), and record the digests."""
+    """Stage the offline-computed distro closure: the 34 pinned
+    archive.debian.org stretch debs, the P7 stretch glibc pin, AND the P7
+    member debs (zlib1g in the missing LIB_MEMBERS set was the soname the
+    guest loader missed first — run 51014202382 console), every ELF member
+    flat with soname-link materialization (the same loader rule as the
+    samba debs), digests recorded."""
     from prepare import verified_download
     import_p7 = _import_p7()
     artifacts = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
@@ -88,19 +91,93 @@ def stage_base_closure(staging, inventory, blobs):
         tf = data_member(blob)
         if pin_key == LIBC6_PIN:
             # glibc members live at fixed loader-facing sonames (the P7
-            # mapping; the loader string-matches DT_NEEDED verbatim)
-            members = list(import_p7.LIBC_MEMBERS)
-            for member_path, staged_soname in members:
+            # mapping; the loader string-matches DT_NEEDED verbatim). libutil
+            # is the P6-only addition: the solver's closure (now really
+            # parsing DT_NEEDED — the earlier resolver's section-name bug
+            # had vacuously closed it) names it from cups/avahi family code.
+            n = 0
+            for member_path, staged_soname in (
+                    list(import_p7.LIBC_MEMBERS)
+                    + [('lib/x86_64-linux-gnu/libutil-2.24.so', 'libutil.so.1')]):
                 payload = tf.extractfile('./' + member_path).read()
                 require_x86_64_elf(payload)
                 (staging / staged_soname).write_bytes(payload)
                 (staging / staged_soname).chmod(0o755)
                 inventory[staged_soname] = digest(payload)
-            totals.append((pin_key, len(members), 0))
+                n += 1
+            totals.append((pin_key, n, 0))
+            continue
+        if pin_key.startswith('p7-'):
+            # the P7 LIB_MEMBERS debs (deb pkg name == the pin key minus
+            # the 'p7-' prefix): gnutls stack, pcre3, db5.3, zlib1g, ffi6...
+            n = 0
+            pkg = pin_key[len('p7-'):]
+            for pin_member, member_path, staged_soname in import_p7.LIB_MEMBERS:
+                if pin_member != pkg:
+                    continue
+                payload = tf.extractfile('./' + member_path).read()
+                require_x86_64_elf(payload)
+                (staging / staged_soname).write_bytes(payload)
+                (staging / staged_soname).chmod(0o755)
+                inventory[staged_soname] = digest(payload)
+                n += 1
+            totals.append((pin_key, n, 0))
             continue
         inventory, n_real, n_links = stage_flat_shared(tf, staging, inventory, pin_key)
         totals.append((pin_key, n_real, n_links))
     return totals
+
+
+def audit_dt_needed_closure(staging):
+    """Honest import gate: every DT_NEEDED across the staged ELFs must
+    resolve within the staged file set (the offline resolver's promise,
+    re-executed runner-side over the staged bytes — a missing soname
+    killed the daemon silently in the guest at run 51006493322). Returns
+    (staged_count, needed_count, missing)."""
+    import struct
+    staged = {p.name for p in staging.iterdir() if p.is_file()}
+    missing = set()
+
+    def needed_of(path):
+        elf = path.read_bytes()
+        if elf[4] != 2 or elf[5] != 1:
+            return []
+        e_shoff, = struct.unpack_from('<Q', elf, 0x28)
+        e_shentsize, e_shnum, e_shstrndx = struct.unpack_from('<HHH', elf, 0x3A)
+        secs = [struct.unpack_from('<IIQQQQIIQQ', elf, e_shoff + i * e_shentsize)
+                for i in range(e_shnum)]
+        strtab = secs[e_shstrndx]
+        sn = elf[strtab[4]:strtab[4] + strtab[5]]
+        names = {}
+        for i, s in enumerate(secs):
+            end = sn.index(0, s[0])
+            names[i] = sn[s[0]:end].decode(errors='replace')
+        dynstr_s = next((s for i, s in enumerate(secs)
+                         if names[i] == '.dynstr'), None)
+        out = []
+        for s in secs:
+            if s[1] != 6 or dynstr_s is None:
+                continue
+            body = elf[s[4]:s[4] + s[5]]
+            dbody = elf[dynstr_s[4]:dynstr_s[4] + dynstr_s[5]]
+            for j in range(0, len(body) - 15, 16):
+                tag, val = struct.unpack_from('<qQ', body, j)
+                if tag == 1:
+                    end = dbody.index(0, val)
+                    out.append(dbody[val:end].decode())
+        return out
+
+    total_needed = 0
+    for path in sorted(staging.iterdir()):
+        try:
+            needs = needed_of(path)
+        except OSError:
+            continue
+        total_needed += len(needs)
+        for need in needs:
+            if need not in staged:
+                missing.add(need)
+    return len(staged), total_needed, sorted(missing)
 
 
 def data_member(blob):
@@ -192,6 +269,10 @@ def deb_staging_members(pins, key):
     require_x86_64_elf(smbd_bytes)
     inventory['interp_relocation'] = interp_note
     inventory['source_deb_sha256'] = digest(blobs[pins[0]])
+    staged_n, needed_n, missing = audit_dt_needed_closure(staging)
+    if missing:
+        raise RuntimeError('the staged closure does not resolve: missing '
+                           f'{missing!r} over {staged_n} staged files / {needed_n} needed')
     staged_binary = staging / DEMON
     staged_binary.write_bytes(smbd_bytes)
     staged_binary.chmod(0o755)
