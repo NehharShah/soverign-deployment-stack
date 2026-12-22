@@ -910,10 +910,11 @@ echo p6e-END > /dev/console
 # auth console lines never reached it) - the auth verdict rides IN the
 # sentinel, appended after the client's own publication
 /bin/p6client
-printf 'P6G L:' >> /scratch/rce-sentinel
-tail -c 90 /scratch/p6-log* 2>/dev/null >> /scratch/rce-sentinel
-printf ' | S:' >> /scratch/rce-sentinel
-tail -c 30 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
+printf 'P6G ' >> /scratch/rce-sentinel
+# -S routes every DEBUG line to smbd.log (p6-log never exists); the
+# sesssetup classifier lines (Got anonymous request / Domain= / name=)
+# are the verdict - one line, bounded to the 128-byte view
+grep -E "anonymous|sesssetup|Domain=|name=\[" /scratch/smbd.log 2>/dev/null | tail -1 | cut -c1-70 >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
