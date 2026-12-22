@@ -623,6 +623,16 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
         None => 16 * 1024 * 1024,
         Some(bytes) => (bytes as u64 + 32 * 1024 * 1024).div_ceil(1024 * 1024) * 1024 * 1024,
     };
+    // The inode table scales with the scenario inventory: every staged file
+    // is one inode, and the historical fixed 256 would leave no room for the
+    // P6 samba closure (~290 unique sonames plus one entry each — run
+    // 51006493322 mke2fs "Could not allocate inode"). Below 256 staged files
+    // the count stays exactly 256, so every pre-existing image is
+    // byte-for-byte unchanged.
+    let inode_count = std::cmp::max(
+        256,
+        (inputs.files().keys().count() + DIRS.len() + 8) as u64 + 64,
+    );
     fs::File::create(&image)?.set_len(image_size)?;
     let options = format!("lazy_itable_init=0,hash_seed={UUID},root_owner=0:0");
     let args: Vec<&std::ffi::OsStr> = [
@@ -637,7 +647,7 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
         "-m",
         "0",
         "-N",
-        "256",
+        &inode_count.to_string(),
         "-U",
         UUID,
         "-O",
