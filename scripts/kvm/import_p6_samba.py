@@ -242,7 +242,7 @@ def deb_staging_members(pins, key):
     object (real and soname-linked) from both the server deb and
     samba-libs, and audit ldd with the staged directory on the path."""
     from import_p3_redis import require_x86_64_elf
-    from prepare import verified_download
+    from import_p7_exim import verified_download_retry
     artifacts = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
     blobs = {}
     for pin_key in pins:
