@@ -295,7 +295,11 @@ int main(void)
         memset(type3, 0, sizeof(type3));
         memcpy(type3, "NTLMSSP\0", 8);
         wr32(type3 + 8, 3);             /* NTLMSSP AUTHENTICATE */
-        wr32(type3 + 12, 0x00000a01u);  /* UNICODE|NTLM|ANONYMOUS */
+        /* flags live at offset 60 in the AUTHENTICATE message (offset 12 is
+         * the LM-response length pair — the run-19 C0000016 re-challenge:
+         * a flag value at +12 parses as a 2561-byte LM length); the six
+         * zero-length trios span 12..59 */
+        wr32(type3 + 60, 0x00000a01u);  /* UNICODE|NTLM|ANONYMOUS */
         /* all six LM/NT/domain/user/workstation/session-key trios stay
          * zero-length at offsets 16..63 — the anonymous form */
         memcpy(reqbuf + 59, type3, 64);
