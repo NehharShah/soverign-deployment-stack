@@ -231,9 +231,9 @@
   "sha256": "54aa356b128564c204ef610101b4fa2993fd88f4930869fb66fca22194e14294",
   "url": "https://archive.debian.org/debian/pool/main/p/popt/libpopt0_1.16-10+b2_amd64.deb"
  },
- "p6-base-libpytalloc-util2": {
-  "sha256": "398c711d01b4776dbe8672a6bdb7a6ea2b07b09c3113ad7304b940a839b7b8bb",
-  "url": "https://archive.debian.org/debian/pool/main/t/talloc/libpytalloc-util2_2.1.8-1_amd64.deb"
+ "p6-base-python-talloc": {
+  "sha256": "fa57ef731e3657c58f6b718bf95d01782f2e097f2cbcb158f7d5b8cb3ac06f01",
+  "url": "https://archive.debian.org/debian/pool/main/t/talloc/python-talloc_2.1.8-1_amd64.deb"
  },
  "p6-base-libpython2.7": {
   "sha256": "9c0c3f3aef753ba4c81f7635c386e394a6d560af0b07270f0dc83fb4334ec4e0",
