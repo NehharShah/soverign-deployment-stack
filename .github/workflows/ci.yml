@@ -22,9 +22,12 @@ jobs:
     # The scenario set (issues 010-018 plus the Gate-1/2 legs) needs more
     # than the previous 15, and the M3 bundle (P5+P7+P4 builds and legs)
     # reached past the previous 35 (run 50749683578 cancelled at 35m16s,
-    # bare "cancelled" not a failure); an exhausted timeout is reported as
-    # a bare "cancelled", not as failure.
-    timeout-minutes: 50
+    # bare "cancelled" not a failure); the P6 lane adds the samba deb
+    # imports and four more guest legs on top of the 50-minute budget
+    # (runs 50946859250/50959899448 measured ~35-40m with the P6 import
+    # lane alone); an exhausted timeout is reported as a bare
+    # "cancelled", not as failure.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,6 +106,8 @@ jobs:
         run: |
           python3 scripts/kvm/import_p6_samba.py
           python3 scripts/kvm/import_p6_samba.py fixed
+      - name: Build the P6 instruments (payload module and SMB1 client)
+        run: python3 scripts/kvm/build_p6_module.py
       - name: Reproduce P5 CVE-2014-6271, P7 CVE-2019-10149, P4 CVE-2014-0160 and P6 CVE-2017-7494 end-to-end with the patched controls
         run: |
           sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_213.py

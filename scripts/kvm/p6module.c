@@ -19,16 +19,27 @@ __attribute__((constructor))
 static void p6_init(void)
 {
     const char path[] = "/scratch/rce-sentinel";
-    char record[] = "P6-loaded-uid=NNNNNN\n";
+    char record[] = "P6-loaded-uid=\n";
     long uid = raw_syscall(102, 0, 0, 0, 0, 0, 0);   /* getuid */
-    int i = 14;
     if (uid < 0) uid = 0;
+    /* collect the decimal digits least-significant-first, then lay them
+     * into the record most-significant-first (a direct append emits the
+     * number reversed) */
+    char digits[20];
+    int nd = 0;
     do {
-        record[i++] = (char)('0' + (int)(uid % 10));
+        digits[nd++] = (char)('0' + (int)(uid % 10));
         uid /= 10;
-    } while (uid > 0 && i < 18);
+    } while (uid > 0 && nd < 20);
+    int i = 14;
+    while (nd > 0)
+        record[i++] = digits[--nd];
     record[i++] = '\n';
-    long fd = raw_syscall(257, -100, (long)path, 0644 | 0100, 0, 0, 0); /* openat */
+    /* openat(dfd, path, O_WRONLY|O_CREAT|O_TRUNC, 0644): the write flags
+     * live in argument three and the file mode in argument four — a bare
+     * 0644|0100 in the flags slot is neither writable nor a mode (and a
+     * zero mode makes the created file unopenable on the next leg) */
+    long fd = raw_syscall(257, -100, (long)path, 01 | 0100 | 01000, 0644, 0, 0);
     if (fd >= 0) {
         raw_syscall(1, fd, (long)record, i, 0, 0, 0); /* write */
         raw_syscall(3, fd, 0, 0, 0, 0, 0);            /* close */

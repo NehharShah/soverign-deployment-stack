@@ -124,15 +124,55 @@ def deb_staging_members(pins, key):
         inventory, n_real, n_links = stage_flat_shared(
             tf, staging, inventory, label)
         totals.append((label, n_real, n_links))
-    # the server binary itself (ELF-checked, digest-pinned)
+    # the server binary itself (ELF-checked, digest-pinned; PT_INTERP
+    # relocated to the guest's /lib loader before staging — the P7
+    # transformation; the staged digest is therefore the MODIFIED bytes and
+    # the pristine deb digest is recorded beside it)
     ftf = data_member(blobs[pins[0]])
     smbd_bytes = ftf.extractfile('./usr/sbin/smbd').read()
     require_x86_64_elf(smbd_bytes)
+    smbd_bytes, interp_note = reinterp_smbd(smbd_bytes)
+    require_x86_64_elf(smbd_bytes)
+    inventory['interp_relocation'] = interp_note
+    inventory['source_deb_sha256'] = digest(blobs[pins[0]])
     staged_binary = staging / DEMON
     staged_binary.write_bytes(smbd_bytes)
     staged_binary.chmod(0o755)
     inventory[DEMON] = digest(smbd_bytes)
     return staged_binary, inventory, totals, blobs
+
+
+INTERP_OLD_PREFIX = b'/lib64/ld-linux-x86-64.so.2'
+
+
+def reinterp_smbd(blob):
+    """PT_INTERP relocation (the P7 lane's transformation, copied): the
+    Stretch smbd's interpreter is /lib64/ld-linux-x86-64.so.2 and the guest
+    root has no /lib64; the loader language is the same staged glibc under
+    /lib, so the segment is rewritten in place (shorter, NUL-padded)."""
+    import struct
+    INTERP_NEW = b'/lib/ld-linux-x86-64.so.2'
+    moved = INTERP_NEW + b'\x00' * (len(INTERP_OLD_PREFIX) + 1 - len(INTERP_NEW))
+    assert blob[:4] == b'\x7fELF' and blob[5] == 1, 'not a little-endian ELF'
+    e_phoff, = struct.unpack_from('<Q', blob, 0x20)
+    e_phentsize, e_phnum = struct.unpack_from('<HH', blob, 0x36)
+    data = bytearray(blob)
+    found = 0
+    for i in range(e_phnum):
+        off = e_phoff + i * e_phentsize
+        p_type, = struct.unpack_from('<I', data, off)
+        if p_type != 3:
+            continue
+        p_offset, = struct.unpack_from('<Q', data, off + 8)
+        p_filesz, = struct.unpack_from('<Q', data, off + 32)
+        current = bytes(data[p_offset:p_offset + p_filesz])
+        if not current.startswith(INTERP_OLD_PREFIX + b'\x00'):
+            raise RuntimeError('unexpected PT_INTERP content: ' + current[:40].hex())
+        data[p_offset:p_offset + p_filesz] = moved + b'\x00' * (p_filesz - len(moved))
+        found += 1
+    if found != 1:
+        raise RuntimeError(f'expected one PT_INTERP segment, found {found}')
+    return bytes(data), {"from": INTERP_OLD_PREFIX.decode(), "to": INTERP_NEW.decode()}
 
 
 def audit_unresolved(staged_binary, key):
