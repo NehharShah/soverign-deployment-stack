@@ -136,11 +136,14 @@ def deb_staging_members(pins, key):
 
 
 def audit_unresolved(staged_binary, key):
-    from import_p3_redis import deb_binary
     if platform.system() != 'Linux':
-        return ['linux-only']
+        return ['linux-only'], []
+    # The staged sonames sit beside the binary; ldd must see them as the
+    # guest loader would (LD_LIBRARY_PATH=/lib in the guest).
+    env = {'LD_LIBRARY_PATH': str(staged_binary.resolve().parent),
+           'PATH': '/usr/bin:/bin'}
     out = subprocess.run(['ldd', str(staged_binary)], check=False,
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, env=env)
     lines = [line.strip() for line in out.stdout.splitlines()]
     unresolved = [line for line in lines if 'not found' in line]
     return unresolved, lines
