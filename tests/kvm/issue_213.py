@@ -897,7 +897,7 @@ sleep 2
 echo p6e-START > /dev/console
 sed 's/^/p6e /' /scratch/smbd.log > /dev/console
 # samba's own auth verdict (class 'auth'/'passdb' at level 5 lands in the
-# log FILE, not -S stdout — the run 19/21 re-challenge needs its sentence)
+# log FILE, not -S stdout - the run 19/21 re-challenge needs its sentence)
 grep -E "check_ntlm|ntlmssp|auth" /scratch/p6-log* 2>/dev/null | sed 's/^/p6g /' | tail -12 > /dev/console
 echo p6e-END > /dev/console
 exec /bin/p6client
