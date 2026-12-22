@@ -873,7 +873,7 @@ browseable = yes
 # upload; documented, not hidden). The console keeps smbd's stderr.
 P6_RUN_SH = b"""#!/bin/sh
 # the arm script's stdout rides the daemon-peek channel (run 14: only
-# SBD-ERR reached the harness) — every diagnostic is routed to
+# SBD-ERR reached the harness) - every diagnostic is routed to
 # /dev/console with a kept marker so the harness console actually
 # carries it
 echo p6-step0-arm > /dev/console
@@ -887,7 +887,7 @@ echo p6s-START > /dev/console
 grep -iE "MODULE|DIR|SHARE" /scratch/p6b.txt | sed 's/^/p6b /' > /dev/console
 ls /lib | grep -iE "tdbsam|smbpasswd|guest|auth_|vfs_|charset" | sed 's/^/p6l /' > /dev/console
 echo p6s-MID > /dev/console
-# -F -S: foreground, log to stdout — the startup failure (run 14:
+# -F -S: foreground, log to stdout - the startup failure (run 14:
 # SBD-ERR=exited:1 with a silent console) cannot hide its message a
 # second time
 /bin/smbd -s /etc/p6.conf -F -S > /scratch/smbd.log 2>&1 &
