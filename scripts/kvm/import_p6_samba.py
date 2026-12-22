@@ -102,6 +102,8 @@ def stage_base_closure(staging, inventory, blobs):
         totals.append((pin_key, n_real, n_links))
     return totals
 
+
+def data_member(blob):
     pos = blob.find(b'data.tar')
     # walk the ar headers to the member boundary
     scan = 8
