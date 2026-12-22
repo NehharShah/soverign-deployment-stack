@@ -863,6 +863,7 @@ printcap name = /dev/null
 disable spoolss = yes
 ntlm auth = yes
 coredump directory = /scratch/p6-cores
+ncalrpc dir = /scratch/p6-ncalrpc
 [share]
 path = /scratch/share
 guest ok = yes
@@ -878,7 +879,7 @@ P6_RUN_SH = b"""#!/bin/sh
 # /dev/console with a kept marker so the harness console actually
 # carries it
 echo p6-step0-arm > /dev/console
-mkdir -p /scratch/share /scratch/p6-cores /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
+mkdir -p /scratch/share /scratch/p6-cores /scratch/p6-ncalrpc /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
 cp /bin/libpwn.so /scratch/share/libpwn.so
 # one-run diagnostics: the compiled module dir (the runtime dlopens live
 # under a path the read-only inventory cannot host), and what the flat
