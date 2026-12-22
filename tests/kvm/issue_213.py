@@ -1029,12 +1029,20 @@ def transaction_images_p6(key):
     )
     # The import inventory mixes sonames with the interp/digest bookkeeping
     # keys (the P7 pattern); only the sonames are staged libraries, smbd is
-    # the interpreter destination.
-    libraries = [{"destination": f"lib/{name}", "source": str(DEST / name),
+    # the interpreter destination. The samba lane stages into
+    # DEST/samba-<key>/ — NOT DEST itself (the P7 lane stages flat, this
+    # one does not; run 50978306068's builder NotFound).
+    staging = Path(report["staged"]).parent
+    libraries = [{"destination": f"lib/{name}",
+                  "source": str(staging / name),
                   "sha256": sha}
                  for name, sha in report["binaries"].items()
                  if name not in ("smbd", "interp_relocation",
                                  "source_deb_sha256")]
+    for entry in libraries:
+        launch.require(Path(entry["source"]).is_file(),
+                       f"the staged samba closure is incomplete: "
+                       f"{entry['source']} is missing")
     manifest = dict(
         interpreter=str(samba_staged),
         libraries=libraries,
