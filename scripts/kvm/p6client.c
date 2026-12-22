@@ -280,7 +280,11 @@ int main(void)
     {
         int at2 = 61;
         reqbuf[61] = 0x00;              /* the one password byte */
-        reqbuf[at2++] = 0;              /* account: empty */
+        /* account "guest": map to guest = Bad User maps NONEXISTENT user
+         * names onto the guest account - the empty account is rejected
+         * outright (run 27's C000006D) */
+        memcpy(reqbuf + at2, "guest", 5); at2 += 5;
+        reqbuf[at2++] = 0;
         reqbuf[at2++] = 0;              /* primary domain: empty */
         memcpy(reqbuf + at2, "Unix", 4); at2 += 5;
         memcpy(reqbuf + at2, "p6", 2); at2 += 3;
@@ -300,7 +304,7 @@ int main(void)
             dump[da] = 0;
             publish(dump);
         }
-        expect("A", txn(72), 0);
+        expect("A", txn(77), 0);        /* 59+2 bc + 1+6+1+5+3 data (16) */
     }
     cur_uid = rd16(rep + 28);
 
