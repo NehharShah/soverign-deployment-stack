@@ -233,7 +233,10 @@ int main(void)
     memcpy(reqbuf + at, "NT LM 0.12", 10);
     at += 10;
     reqbuf[at++] = 0x00;
-    wr16(reqbuf + 10, 0x8001);          /* NT_STATUS|LONG_NAMES, NO EXT_SEC */
+    wr16(reqbuf + 10, 0x4001);          /* NT_STATUS(0x4000)|LONG_NAMES - NOT
+                                       0x8000, which is UNICODE_STRINGS:
+                                       run 34's verdict read a garbage
+                                       account out of our ASCII nulls */
     st = send_negotiate((uint16_t)(at - 35));
     if (st < 0)
         die("S", st);
@@ -261,7 +264,10 @@ int main(void)
                                            rewritten this cmd byte to 0x72,
                                            which is exactly samba's
                                            'multiple negprot's' close) */
-    wr16(reqbuf + 10, 0x8001);          /* NT_STATUS|LONG_NAMES, NO EXT_SEC */
+    wr16(reqbuf + 10, 0x4001);          /* NT_STATUS(0x4000)|LONG_NAMES - NOT
+                                       0x8000, which is UNICODE_STRINGS:
+                                       run 34's verdict read a garbage
+                                       account out of our ASCII nulls */
     reqbuf[w++] = 13;                   /* WordCount */
     reqbuf[w++] = 0xff;                 /* AndXCommand: none */
     reqbuf[w++] = 0;                    /* AndXReserved */
