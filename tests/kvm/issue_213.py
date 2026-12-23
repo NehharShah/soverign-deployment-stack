@@ -921,7 +921,10 @@ echo p6e-END > /dev/console
 # the graded failure path ships only the sentinel view (runs 21/22: the
 # auth console lines never reached it) - the auth verdict rides IN the
 # sentinel, appended after the client's own publication
+# the diagnostics only ride a FAILURE exit - on success the UP line alone
+# must stay inside the 128-byte read cap (run 69: 38+108 overflowed it)
 /bin/p6client
+if [ $? -ne 0 ]; then
 printf 'P6G ' >> /scratch/rce-sentinel
 # -S routes every DEBUG line to smbd.log (p6-log never exists); the
 # sesssetup classifier lines (Got anonymous request / Domain= / name=)
@@ -931,7 +934,8 @@ printf 'P6J ' >> /scratch/rce-sentinel
 # it; seen at runs 15/16) - stream the whole tcon/connect narrative there
 tail -c 4000 /scratch/smbd.log 2>/dev/null | grep -iE "tcon|service|connect|sanity|sharing|sec ctx|vfs|bind|listen|exit|error|mkdir|messaging" | tail -25 | sed 's/^/p6j /' > /dev/console
 printf 'P6K ' >> /scratch/rce-sentinel
-tail -c 96 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
+tail -c 60 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
+fi
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
