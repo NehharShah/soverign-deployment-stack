@@ -311,13 +311,20 @@ int main(void)
     wr16(reqbuf + w, 1); w += 2;        /* PasswordLength */
     /* ByteCount at 33+2*4=41; data at 43: the password byte, the path, the
      * service string */
-    reqbuf[43] = 0x00;                  /* the one password byte */
-    q = reqbuf + 44;
+    /* reply.c reply_tcon_and_X: with encrypted_passwords off the path is
+     * parsed from buf + passlen + 1 (the password field is NOT read) -
+     * two leading filler bytes satisfy that skip */
+    reqbuf[43] = 0x00;                  /* the one password length byte */
+    reqbuf[44] = 0x00;                  /* the +1 skip byte */
+    q = reqbuf + 45;
     memcpy(q, "\\\\127.0.0.1\\IPC$", 14);
     q += 14;
     *q++ = 0;
     memcpy(q, "IPC$", 4);
     q += 4;
+    *q++ = 0;
+    memcpy(q, "IPC", 3);                /* the client device-type string */
+    q += 3;
     *q++ = 0;
     expect("T", send_wc(4, (uint16_t)(q - reqbuf - 43)), 0);
     cur_tid = rd16(rep + 24);
