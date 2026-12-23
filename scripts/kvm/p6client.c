@@ -336,7 +336,7 @@ int main(void)
     {
         char dump[80];
         int da = snprintf(dump, sizeof(dump), "P6U ");
-        for (int i = 33; i < 67 && da + 2 < (int)sizeof(dump); i++)
+        for (int i = 41; i < 59 && da + 2 < (int)sizeof(dump); i++)
             da += snprintf(dump + da, sizeof(dump) - da, "%02x", reqbuf[i]);
         publish(dump);
     }
