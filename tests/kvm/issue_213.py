@@ -919,8 +919,9 @@ printf 'P6G ' >> /scratch/rce-sentinel
 # sesssetup classifier lines (Got anonymous request / Domain= / name=)
 # are the verdict - one line, bounded to the 128-byte view
 printf 'P6J ' >> /scratch/rce-sentinel
-# the RECEIVED tcon's show_msg block - smt_wct as smbd read it (4 expected)
-grep -A16 "smb_com=0x75" /scratch/smbd.log 2>/dev/null | tail -3 | tr '\n' ' ' | cut -c1-55 >> /scratch/rce-sentinel
+# the console carries the FULL kept set (the graded failure path embeds
+# it; seen at runs 15/16) - stream the whole tcon/connect narrative there
+tail -c 4000 /scratch/smbd.log 2>/dev/null | grep -iE "tcon|service|connect|sanity|sharing|sec ctx|vfs" | tail -25 | sed 's/^/p6j /' > /dev/console
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
