@@ -919,7 +919,7 @@ printf 'P6G ' >> /scratch/rce-sentinel
 # sesssetup classifier lines (Got anonymous request / Domain= / name=)
 # are the verdict - one line, bounded to the 128-byte view
 printf 'SVC=' >> /scratch/rce-sentinel
-grep "couldn.t find service" /scratch/smbd.log 2>/dev/null | tail -1 | sed "s/.*find service //" | tr -d '\n' | cut -c1-60 >> /scratch/rce-sentinel
+grep "couldn.t find service" /scratch/smbd.log 2>/dev/null | tail -1 | sed "s/.*find service //" | cat -v | tr -d '\n' | cut -c1-60 >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
