@@ -891,7 +891,7 @@ P6_RUN_SH = b"""#!/bin/sh
 # /dev/console with a kept marker so the harness console actually
 # carries it
 echo p6-step0-arm > /dev/console
-mkdir -p /scratch/share /scratch/p6-tmp /scratch/p6-ipc
+mkdir -p /scratch/share /scratch/p6-tmp /scratch/p6-ipc /scratch/p6-cores /scratch/p6-ncalrpc /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
 # the guest session is nobody (65534); the file create was denied
 # (C0000022) - open ONLY the three share dirs: the other /scratch dirs
 # pass smbd's STRICT dir checks (mode-0700 self-owned) and the blanket
