@@ -875,6 +875,7 @@ ncalrpc dir = /scratch/p6-ncalrpc
 path = /scratch/p6-ipc
 guest ok = yes
 read only = yes
+fstype = IPC
 [share]
 path = /scratch/share
 guest ok = yes
