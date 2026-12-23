@@ -321,8 +321,12 @@ int main(void)
     reqbuf[43] = 0x00;                  /* the one password length byte */
     reqbuf[44] = 0x00;                  /* the +1 skip byte */
     q = reqbuf + 45;
-    memcpy(q, "\\\\127.0.0.1\\IPC$", 14);
-    q += 14;
+    /* THE run 30-51 sticking point was ONE memcpy integer: this literal
+     * decodes to SIXTEEN bytes and the copy took FOURTEEN, so smbd parsed
+     * service 'IPC' against the declared [ipc$] and every parse theory
+     * wrongly chased downstream artifacts. Size by the literal */
+    memcpy(q, "\\\\127.0.0.1\\IPC$", 16);
+    q += 16;
     *q++ = 0;
     memcpy(q, "IPC$", 4);
     q += 4;
