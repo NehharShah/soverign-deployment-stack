@@ -151,7 +151,11 @@ static void smb_hdr(uint8_t cmd, int *wcp)
     memset(reqbuf, 0, 128);
     reqbuf[0] = 0xff; reqbuf[1] = 'S'; reqbuf[2] = 'M'; reqbuf[3] = 'B';
     reqbuf[4] = cmd;
-    wr16(reqbuf + 10, 0xc801);          /* flags2: NT_STATUS|EXT_SEC|LONG_NAMES */
+    wr16(reqbuf + 10, 0x4001);          /* flags2: NT_STATUS|LONG_NAMES - run
+                                           39: the T/K/X requests inherited
+                                           0xc801 whose 0x8000 bit is
+                                           UNICODE_STRINGS and samba parsed
+                                           the paths as UTF-16 (SVC= garbage) */
     wr16(reqbuf + 26, (uint16_t)getpid());
     wr16(reqbuf + 28, cur_uid);
     wr16(reqbuf + 24, cur_tid);
