@@ -891,7 +891,10 @@ P6_RUN_SH = b"""#!/bin/sh
 # /dev/console with a kept marker so the harness console actually
 # carries it
 echo p6-step0-arm > /dev/console
-mkdir -p /scratch/share /scratch/p6-tmp /scratch/p6-ipc /scratch/p6-cores /scratch/p6-ncalrpc /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
+mkdir -p /scratch/share /scratch/p6-tmp /scratch/p6-ipc
+# the guest session is nobody (65534); the smbd daemon created these as
+# root and the file create was denied (C0000022) - open the share dirs
+chmod 0777 /scratch/share /scratch/p6-tmp /scratch/p6-ipc /scratch/p6-cores /scratch/p6-ncalrpc /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
 cp /bin/libpwn.so /scratch/share/libpwn.so
 # one-run diagnostics: the compiled module dir (the runtime dlopens live
 # under a path the read-only inventory cannot host), and what the flat
