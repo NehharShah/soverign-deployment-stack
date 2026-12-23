@@ -845,7 +845,7 @@ bind interfaces only = yes
 smb ports = 445
 server max protocol = NT1
 server min protocol = NT1
-log level = 3 auth:5 passdb:5
+log level = 4 auth:5 passdb:5
 log file = /scratch/p6-log
 max log size = 1000
 lock directory = /scratch/p6-lock
@@ -919,9 +919,10 @@ printf 'P6G ' >> /scratch/rce-sentinel
 # sesssetup classifier lines (Got anonymous request / Domain= / name=)
 # are the verdict - one line, bounded to the 128-byte view
 printf 'P6J ' >> /scratch/rce-sentinel
-# the looked-up service name as RAW OCTAL without od's offset column
-# (the peer cross-check notes od -c leading offsets ate the budget)
-grep "couldn.t find service" /scratch/smbd.log 2>/dev/null | tail -1 | sed "s/.*find service //" | tr '\n' ']' | od -An -c | tr -d ' \n' | cut -c1-40 >> /scratch/rce-sentinel
+# the tcon-parsed service name as samba 4.5 sees it (before any lookup):
+# 'Client requested device type [%s] for share [%s]' at DEBUG(4) — the
+# decisive one-layer-up fact for the literal-'ip' lookup
+grep "Client requested device type" /scratch/smbd.log 2>/dev/null | tail -1 | cut -c1-55 >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
