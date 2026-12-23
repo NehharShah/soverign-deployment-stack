@@ -328,9 +328,10 @@ int main(void)
     memcpy(q, "\\\\127.0.0.1\\IPC$", 16);
     q += 16;
     *q++ = 0;
-    memcpy(q, "IPC$", 4);
-    q += 4;
-    *q++ = 0;
+    /* reply.c(1067) verdict: the device pull (MIN(6,bufrem), STR_ASCII)
+     * sat on 'IPC\$' because I sent the service string AND the device -
+     * the wire carries password, path, then the DEVICE only ('chosen
+     * service' comes from the path); BAD_DEVICE_TYPE ('IPC\$' != 'IPC') */
     memcpy(q, "IPC", 3);                /* the client device-type string */
     q += 3;
     *q++ = 0;
