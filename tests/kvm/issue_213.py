@@ -919,9 +919,7 @@ printf 'P6G ' >> /scratch/rce-sentinel
 # sesssetup classifier lines (Got anonymous request / Domain= / name=)
 # are the verdict - one line, bounded to the 128-byte view
 printf 'P6J ' >> /scratch/rce-sentinel
-# sharing-violation at tcon (C00000CB) - the connect/VFS line names the
-# failing service and path
-grep -E "SMB_VFS_CONNECT|Max connections|sanity|SHARING" /scratch/smbd.log 2>/dev/null | tail -1 | sed "s/^.*service //" | cut -c1-55 >> /scratch/rce-sentinel
+tail -c 55 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
