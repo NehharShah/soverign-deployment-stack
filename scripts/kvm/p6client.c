@@ -66,7 +66,9 @@ static int dial(void)
     a.sin_family = AF_INET;
     a.sin_port = htons(PORT);
     a.sin_addr.s_addr = htonl(0x7f000001);
-    for (int i = 0; i < 24; i++) {
+    for (int i = 0; i < 80; i++) {       /* 20s: the run 63 specimen timed
+                                            out the 6s dial on log-5 parsing
+                                            jitter; the arm sleeps 2s first */
         fd = socket(AF_INET, SOCK_STREAM, 0);
         if (fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0)
             return 0;
