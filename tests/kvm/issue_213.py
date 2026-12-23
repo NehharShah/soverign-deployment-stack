@@ -927,7 +927,7 @@ printf 'P6G ' >> /scratch/rce-sentinel
 printf 'P6J ' >> /scratch/rce-sentinel
 # the console carries the FULL kept set (the graded failure path embeds
 # it; seen at runs 15/16) - stream the whole tcon/connect narrative there
-tail -c 4000 /scratch/smbd.log 2>/dev/null | grep -iE "tcon|service|connect|sanity|sharing|sec ctx|vfs|bind|listen|exit|error" | tail -25 | sed 's/^/p6j /' > /dev/console
+tail -c 4000 /scratch/smbd.log 2>/dev/null | grep -iE "tcon|service|connect|sanity|sharing|sec ctx|vfs|bind|listen|exit|error|mkdir|messaging" | tail -25 | sed 's/^/p6j /' > /dev/console
 printf 'P6K ' >> /scratch/rce-sentinel
 tail -c 96 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
 sleep 60
