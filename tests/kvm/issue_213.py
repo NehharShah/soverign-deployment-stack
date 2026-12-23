@@ -891,7 +891,7 @@ P6_RUN_SH = b"""#!/bin/sh
 # /dev/console with a kept marker so the harness console actually
 # carries it
 echo p6-step0-arm > /dev/console
-mkdir -p /scratch/share /scratch/p6-ipc /scratch/p6-cores /scratch/p6-ncalrpc /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
+mkdir -p /scratch/share /scratch/p6-tmp /scratch/p6-ipc /scratch/p6-cores /scratch/p6-ncalrpc /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
 cp /bin/libpwn.so /scratch/share/libpwn.so
 # one-run diagnostics: the compiled module dir (the runtime dlopens live
 # under a path the read-only inventory cannot host), and what the flat
@@ -904,7 +904,9 @@ echo p6s-MID > /dev/console
 # -F -S: foreground, log to stdout - the startup failure (run 14:
 # SBD-ERR=exited:1 with a silent console) cannot hide its message a
 # second time
-/bin/smbd -s /etc/p6.conf -F -S > /scratch/smbd.log 2>&1 &
+# the auto-added IPC\$ share takes path = tmpdir() = /tmp (lib/util/util.c
+# reads the environment first) - the guest has no /tmp, so fix it here
+TMPDIR=/scratch/p6-tmp /bin/smbd -s /etc/p6.conf -F -S > /scratch/smbd.log 2>&1 &
 sleep 2
 echo p6e-START > /dev/console
 sed 's/^/p6e /' /scratch/smbd.log > /dev/console
