@@ -845,7 +845,7 @@ bind interfaces only = yes
 smb ports = 445
 server max protocol = NT1
 server min protocol = NT1
-log level = 4 auth:5 passdb:5
+log level = 5 auth:5 passdb:5
 log file = /scratch/p6-log
 max log size = 1000
 lock directory = /scratch/p6-lock
@@ -919,7 +919,9 @@ printf 'P6G ' >> /scratch/rce-sentinel
 # sesssetup classifier lines (Got anonymous request / Domain= / name=)
 # are the verdict - one line, bounded to the 128-byte view
 printf 'P6J ' >> /scratch/rce-sentinel
-grep "Client requested device type" /scratch/smbd.log 2>/dev/null | tail -1 | sed "s/^.*device type //" | cut -c1-60 >> /scratch/rce-sentinel
+# show_msg at DEBUG(5) prints the RECEIVED tcon request's parsed header
+# (flg2/wct/vwv/bcc) - received vs built settles the wire question
+grep -A24 "smb_com=0x75" /scratch/smbd.log 2>/dev/null | grep -E "flg2=|wct=|vwv.3=|bcc=" | tail -4 | tr '\n' ' ' | cut -c1-58 >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
