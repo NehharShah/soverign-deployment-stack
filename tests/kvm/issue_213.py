@@ -897,6 +897,8 @@ mkdir -p /scratch/share /scratch/p6-tmp /scratch/p6-ipc /scratch/p6-cores /scrat
 # pass smbd's STRICT dir checks (mode-0700 self-owned) and the blanket
 # chmod 0777 (run 63) made every one of them 'mkdir failed' at startup
 chmod 0777 /scratch/share /scratch/p6-tmp /scratch/p6-ipc
+echo p6c-chmod-rc=$? > /dev/console
+ls -ld /scratch/share | sed 's/^/p6c /' > /dev/console
 cp /bin/libpwn.so /scratch/share/libpwn.so
 # one-run diagnostics: the compiled module dir (the runtime dlopens live
 # under a path the read-only inventory cannot host), and what the flat
