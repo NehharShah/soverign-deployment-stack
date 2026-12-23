@@ -954,7 +954,12 @@ class P6Base(P5Base):
         while time.monotonic() < deadline and b"P6C" not in last:
             time.sleep(1.0)
             last = self.sentinel(instance)
-        if b"P6C" not in last or last.startswith(b"P6C UP=0"):
+        # a stage-failure publication (=F) carries no console narrative on
+        # its own - the peek + kept console lines are the diagnosis, and
+        # every later run needs them (runs 38-56 squeezed through the
+        # 128-byte read cap instead)
+        if b"P6C" not in last or last.startswith(b"P6C UP=0") \
+                or b"=F" in last:
             last += b" SBD-ERR=" + self.app(instance, b"daemon-peek")[:120]
             # the daemon's own stderr (smbrt console lines) as bounded
             # evidence, the ServiceBase pattern
