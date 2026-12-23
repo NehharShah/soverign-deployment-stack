@@ -190,7 +190,7 @@ static int send_wc(int wc, uint16_t nbytes)
  * the weak leg expectations itself — the graded X stage accepts whatever the
  * daemon answers and reports it). */
 static int ntcreate(const char *stage_name, uint16_t tid,
-                    const char *pipename, uint32_t ok)
+                    const char *pipename, uint16_t disp, uint32_t ok)
 {
     int w, st, namelen = (int)strlen(pipename);
     smb_hdr(0xa2, &w);
@@ -208,7 +208,11 @@ static int ntcreate(const char *stage_name, uint16_t tid,
     wr32(reqbuf + w, 0); w += 4;        /* AllocationSize high */
     wr16(reqbuf + w, 0); w += 2;        /* ExtFileAttributes */
     wr16(reqbuf + w, 0x0007u); w += 2;  /* ShareAccess */
-    wr16(reqbuf + w, 0x0001u); w += 2;  /* CreateDisposition: OPEN */
+    wr16(reqbuf + w, disp); w += 2;     /* CreateDisposition (the run 68
+                                           lesson: the K create sent OPEN
+                                           (1) instead of FILE_CREATE (2) -
+                                           the '2' had been landing in the
+                                           expected-status slot) */
     wr16(reqbuf + w, 0); w += 2;        /* CreateOptions */
     wr32(reqbuf + w, 2); w += 4;        /* Impersonation: identification */
     wr16(reqbuf + w, 0); w += 2;        /* SecurityFlags */
@@ -373,7 +377,7 @@ int main(void)
 
     /* ---- K: positive control, a file create on the writable share ------- */
     {
-        int kst = ntcreate("K", file_tid, "\\kctl.txt", 2);
+        int kst = ntcreate("K", file_tid, "\\kctl.txt", 2, 0);
         if (kst != 0)
             return 1;
     }
@@ -385,7 +389,8 @@ int main(void)
      * OBJECT_NAME_NOT_FOUND on both builds (the probe cannot register), so
      * the graded evidence is the module record, not a zero status. */
     {
-        int xst = ntcreate("X", cur_tid, "\\PIPE\\/scratch/share/libpwn.so", 0xffffffffu);
+        int xst = ntcreate("X", cur_tid, "\\PIPE\\/scratch/share/libpwn.so",
+                           1, 0xffffffffu);
         snprintf(line, sizeof(line),
                  "P6C UP=1 S=0 A=0 T=0 K=0 X=%08x", (uint32_t)xst);
     }
