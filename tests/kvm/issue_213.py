@@ -918,7 +918,7 @@ printf 'P6G ' >> /scratch/rce-sentinel
 # -S routes every DEBUG line to smbd.log (p6-log never exists); the
 # sesssetup classifier lines (Got anonymous request / Domain= / name=)
 # are the verdict - one line, bounded to the 128-byte view
-grep -E "Check auth for|anonymous request|FAILED with|Rejecting|wct=" /scratch/smbd.log 2>/dev/null | tail -2 | tr '\n' ';' | cut -c1-68 >> /scratch/rce-sentinel
+grep -E "couldn.t find service|refusing|anonymous request|FAILED with|wct=" /scratch/smbd.log 2>/dev/null | tail -2 | tr '\n' ';' | cut -c1-68 >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
