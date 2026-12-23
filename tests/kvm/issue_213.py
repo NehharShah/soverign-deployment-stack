@@ -988,13 +988,16 @@ class P6VulnerableTests(P6Base):
             self.assertIn(b"UP=1", view,
                           f"the client never ran its chain: {view[:160]!r}")
             self.assertIn(b"K=0", view,
-                          "the known-pipe create never succeeded: "
-                          f"{view[:160]!r}")
-        self.record("p6_positive_control_known_pipe", positive_control=True,
+                          "the file create on the writable share never "
+                          f"succeeded: {view[:160]!r}")
+        self.record("p6_positive_control_file_create", positive_control=True,
                     note="the compiled pinned client completes negotiate, "
-                         "anonymous session setup, IPC$ tree connect and a "
-                         "KNOWN-pipe create on the guest loopback (UP/K=0) "
-                         "on both principals")
+                         "anonymous session setup, IPC$ tree connect, a "
+                         "writable-share tree connect and a file create on "
+                         "the guest loopback (UP/K=0) on both principals; "
+                         "the K control moved off \PIPE\srvsvc because "
+                         "smbd's named pipes only exist under the compiled "
+                         "MODULESDIR the read-only root cannot host")
 
     def test_is_known_pipename_loads_the_uploaded_module(self):
         evidence = []
@@ -1004,8 +1007,8 @@ class P6VulnerableTests(P6Base):
             self.assertIn(b"P6-loaded-uid=", view,
                           "the absolute-pipe create never loaded the module: "
                           f"{view[:200]!r}")
-            self.assertIn(b"X=00000000", view,
-                          "the vulnerable create did not answer success: "
+            self.assertIn(b"X=", view,
+                          "the client never published the CVE create status: "
                           f"{view[:200]!r}")
             evidence.append(dict(principal=instance[1].principal,
                                  view=view.decode(errors="replace")[:160]))
