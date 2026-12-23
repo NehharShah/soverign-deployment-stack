@@ -330,16 +330,6 @@ int main(void)
     memcpy(q, "IPC", 3);                /* the client device-type string */
     q += 3;
     *q++ = 0;
-    /* samba looked up service 'ip' (runs 40/41) - publish the exact frame
-     * bytes the client built, words + data, so the wire-vs-received
-     * offset is settled by evidence and not theory */
-    {
-        char dump[80];
-        int da = snprintf(dump, sizeof(dump), "P6U ");
-        for (int i = 41; i < 59 && da + 2 < (int)sizeof(dump); i++)
-            da += snprintf(dump + da, sizeof(dump) - da, "%02x", reqbuf[i]);
-        publish(dump);
-    }
     expect("T", send_wc(4, (uint16_t)(q - reqbuf - 43)), 0);
     cur_tid = rd16(rep + 24);
 
