@@ -920,7 +920,7 @@ printf 'P6G ' >> /scratch/rce-sentinel
 # are the verdict - one line, bounded to the 128-byte view
 printf 'P6J ' >> /scratch/rce-sentinel
 # the tcon-parsed service name as samba 4.5 sees it (before any lookup):
-# 'Client requested device type [%s] for share [%s]' at DEBUG(4) — the
+# 'Client requested device type [%s] for share [%s]' at DEBUG(4) - the
 # decisive one-layer-up fact for the literal-'ip' lookup
 grep "Client requested device type" /scratch/smbd.log 2>/dev/null | tail -1 | cut -c1-55 >> /scratch/rce-sentinel
 sleep 60
