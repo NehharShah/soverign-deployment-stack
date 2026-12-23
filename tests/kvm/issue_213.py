@@ -1115,6 +1115,7 @@ def transaction_images_p6(key):
         ("bin/mkdir", str(busybox)),
         ("bin/cp", str(busybox)),
         ("bin/sleep", str(busybox)),
+        ("bin/chmod", str(busybox)),
     )
     # The import inventory mixes sonames with the interp/digest bookkeeping
     # keys (the P7 pattern); only the sonames are staged libraries, smbd is
