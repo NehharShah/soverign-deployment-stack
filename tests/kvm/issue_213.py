@@ -881,6 +881,9 @@ path = /scratch/share
 guest ok = yes
 read only = no
 browseable = yes
+# the anonymous/guest token denied even reads on a 0777 dir (runs 70-95):
+# force the file operations onto root
+force user = root
 """
 # The arm wrapper: the staging of the module at /scratch/share is the
 # harness stand-in for the CVE's attacker upload step (a writable-share
