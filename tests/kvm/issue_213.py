@@ -927,7 +927,9 @@ sleep 2
 # the whole sentinel publication stays within the 128-byte read cap
 # (mode 25 + client line ~35-58 + P6K 44 <= 127)
 /bin/p6client
-tail -c 120000 /scratch/smbd.log 2>/dev/null | grep -A40 "switch message SMBntcreateX" | grep -viE "sec ctx|token|lock order|conn_ctx|group is|pop_sec|push_" | tail -14 | sed 's/^/p6j /' > /dev/console
+grep -c SMBntcreateX /scratch/smbd.log > /dev/console
+echo p6j-COUNT > /dev/console
+tail -c 2000 /scratch/smbd.log 2>/dev/null | sed 's/^/p6j /' > /dev/console
 printf 'P6K ' >> /scratch/rce-sentinel
 tail -c 40 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
 sleep 60
