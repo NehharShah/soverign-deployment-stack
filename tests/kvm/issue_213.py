@@ -908,6 +908,9 @@ mkdir -p /scratch/share /scratch/p6-tmp /scratch/p6-ipc /scratch/p6-cores /scrat
 # chmod 0777 (run 63) made every one of them 'mkdir failed' at startup
 chmod 0777 /scratch/share /scratch/p6-tmp /scratch/p6-ipc
 cp /bin/libpwn.so /scratch/share/libpwn.so
+# run 102's verdict: the dlopen RAN and failed 'file too short' - publish
+# both sizes (byte-exactness evidence: the staged binary vs the share copy)
+echo "p6s-S $(stat -c %s /bin/libpwn.so /scratch/share/libpwn.so 2>&1 | tr '\n' ' ' | cut -c1-40)" > /dev/console
 # one-run diagnostics: the compiled module dir (the runtime dlopens live
 # under a path the read-only inventory cannot host), and what the flat
 # staging actually contains for the module namespaces
