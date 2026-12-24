@@ -915,11 +915,8 @@ echo p6s-MID > /dev/console
 # reads the environment first) - the guest has no /tmp, so fix it here
 TMPDIR=/scratch/p6-tmp /bin/smbd -s /etc/p6.conf -F -S > /scratch/smbd.log 2>&1 &
 sleep 2
-echo p6e-START > /dev/console
-sed 's/^/p6e /' /scratch/smbd.log > /dev/console
-# samba's own auth verdict (class 'auth'/'passdb' at level 5 lands in the
-# log FILE, not -S stdout - the run 19/21 re-challenge needs its sentence)
-echo p6e-END > /dev/console
+# the level-5 p6e flood monopolized the 12-line console window (runs 57+ kept
+# only it, burying the p6j narratives) - removed
 # the graded failure path ships only the sentinel view (runs 21/22: the
 # auth console lines never reached it) - the auth verdict rides IN the
 # sentinel, appended after the client's own publication
@@ -945,7 +942,7 @@ class P6Base(P5Base):
     SUFFIX = "p6"
     console_keep = P5Base.console_keep + b"|" + b"|".join(
         [b"smbd", b"SMB", b"P6C", b"p6-step", b"p6host",
-         b"p6b ", b"p6l ", b"p6e ", b"p6s-"])
+         b"p6b ", b"p6l ", b"p6e ", b"p6s-", b"p6j ", b"p6n "])
     daemon_on = P6_DAEMON_ON
 
     def enable(self, instance):
