@@ -897,7 +897,8 @@ mkdir -p /scratch/share /scratch/p6-tmp /scratch/p6-ipc /scratch/p6-cores /scrat
 # pass smbd's STRICT dir checks (mode-0700 self-owned) and the blanket
 # chmod 0777 (run 63) made every one of them 'mkdir failed' at startup
 chmod 0777 /scratch/share /scratch/p6-tmp /scratch/p6-ipc
-ls -ld /scratch/share | tail -c 60 >> /scratch/rce-sentinel
+# mode+owner only (10+10 bytes) - the whole sentinel file must stay <=128
+ls -ld /scratch/share | cut -c1-25 >> /scratch/rce-sentinel
 cp /bin/libpwn.so /scratch/share/libpwn.so
 # one-run diagnostics: the compiled module dir (the runtime dlopens live
 # under a path the read-only inventory cannot host), and what the flat
@@ -926,16 +927,14 @@ echo p6e-END > /dev/console
 # must stay inside the 128-byte read cap (run 69: 38+108 overflowed it)
 /bin/p6client
 if [ $? -ne 0 ]; then
-printf 'P6G ' >> /scratch/rce-sentinel
+printf 'P6K ' >> /scratch/rce-sentinel
 # -S routes every DEBUG line to smbd.log (p6-log never exists); the
 # sesssetup classifier lines (Got anonymous request / Domain= / name=)
 # are the verdict - one line, bounded to the 128-byte view
-printf 'P6J ' >> /scratch/rce-sentinel
 # the console carries the FULL kept set (the graded failure path embeds
 # it; seen at runs 15/16) - stream the whole tcon/connect narrative there
 tail -c 6000 /scratch/smbd.log 2>/dev/null | grep -A30 "switch message SMBntcreateX" | grep -viE "sec ctx|token|lock order|conn_ctx|group is|pop_sec" | tail -12 | sed 's/^/p6j /' > /dev/console
-printf 'P6K ' >> /scratch/rce-sentinel
-tail -c 60 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
+tail -c 40 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
 fi
 sleep 60
 """
