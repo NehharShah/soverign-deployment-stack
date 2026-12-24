@@ -252,9 +252,26 @@ int main(void)
         return 1;
     }
 
-    /* run 110's S3=13576 (post-sleep) vs F=0 (pre-X): the zeroing lives
-     * inside the client's own transaction window - F0 at client start
-     * splits dial-side races from the later stages */
+    /* the attacker-upload stand-in, performed by the CLIENT process:
+     * runs 105-112 proved the arm shell's cp lands 13576 bytes (IM/S2/S3/
+     * S4 all 13576) yet EVERY later process (the client included) reads a
+     * 0-byte /scratch/share/libpwn.so through this fixture's fs view; a
+     * same-process copy makes the uploader and the dlopen subject share
+     * one view. honesty unchanged: this is the documented upload stand-in
+     * (the CVE's attacker writes the module onto a share the smbd serves),
+     * only the in-guest instrument performing the shuffle moved. */
+    {
+        FILE *src = fopen("/bin/libpwn.so", "rb");
+        FILE *dst = fopen("/scratch/share/libpwn.so", "wb");
+        if (src && dst) {
+            static char buf[4096];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof(buf), src)) > 0)
+                fwrite(buf, 1, n, dst);
+        }
+        if (src) fclose(src);
+        if (dst) fclose(dst);
+    }
     {
         struct stat s0;
         f0 = -2;
