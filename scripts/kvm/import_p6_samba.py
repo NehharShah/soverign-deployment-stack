@@ -2,13 +2,20 @@
 """Obtainable-artifact import lane for scenario P6 (CVE-2017-7494,
 Samba is_known_pipename arbitrary .so load) — issue #213.
 
-`main()` imports the vulnerable Stretch samba 4.5.12+dfsg-2 (the
-Stretch release preceded DSA-3876-1, so the upstream fix was not yet
-applied); `main('fixed')` imports samba 4.5.12+dfsg-2+deb9u1
-(DSA-3876-1, the same source series patched). Both legs carry their
-own samba-libs (the private sonames) and are audited against the
-supplier base closure from the P7 lane (glibc, gnutls, and friends —
-pinned in the same tests/kvm/artifacts.json).
+`main()` imports the vulnerable jessie samba 4.2.14+dfsg-0+deb8u5 (the
+jessie security upload BEFORE DSA-3860-1, so the upstream fix
+02a76d86db 'Refuse to open pipe names with / inside' is NOT applied);
+`main('fixed')` imports samba 4.2.14+dfsg-0+deb8u6 (DSA-3860-1, the
+same source series patched). Both legs carry their own samba-libs (the
+private sonames) and are byte-gated against the CVE's guard string,
+then audited against the jessie closure (glibc 2.19, libpopt0,
+libgnutls-deb0-28, libntdb1 — pinned in the same tests/kvm/artifacts.json).
+
+The stretch 4.5.12 pair this lane staged originally is PATCHED-VS-PATCHED
+for CVE-2017-7494 (the fix commit rides in the upstream 4.5.12 release
+tag — stretch never shipped a vulnerable samba, and the DSA-3876-1
+association recorded here earlier was phantom for samba: that DSA is
+otrs2/CVE-2017-9324; the real samba DSA is 3860-1 on jessie).
 
 One honest record per leg per run: an X-* ledger outcome with the raw
 reason, or OBTAINED with the staged digests. Nothing is skipped.
@@ -50,20 +57,14 @@ def ledger_outcome(key, reason, outcome):
     return outcome
 
 
-# The stretch base closure, computed offline: every staged ELF's transitive
-# DT_NEEDED closes over (samba debs + these 34 archive.debian.org
-# stretch-final debs + the P7 libc6 pin). The public samba-family sonames
-# (talloc/tdb/tevent/ldb/wbclient) are soname-stable across the 4.5 series;
-# versions+digests are pinned per deb in artifacts.json p6-base-* keys and
-# re-verified at download.
-BASE_PINS_PREFIX = 'p6-base-'
-LIBC6_PIN = 'p7-libc6'
-
-
-def _import_p7():
-    """The P7 lane constants (the glibc member map) without side effects."""
-    import import_p7_exim
-    return import_p7_exim
+# The jessie base closure, computed offline: every staged ELF's transitive
+# DT_NEEDED closes over (the samba/samba-libs leg debs + four jessie debs:
+# libc6 2.19-18+deb8u10, libpopt0 1.16-10, libgnutls-deb0-28 3.3.8-6+deb8u7,
+# libntdb1 1.0-5 — the 4.2 missing set the runner audit named). Versions+
+# digests are pinned per deb in artifacts.json p6-jessie-* keys (the suite
+# Filenames from archive.debian.org's jessie Packages index) and re-verified
+# at download.
+BASE_PINS_PREFIX = 'p6-jessie-'
 
 
 def require_x86_64_elf(blob):
@@ -72,64 +73,24 @@ def require_x86_64_elf(blob):
 
 
 def stage_base_closure(staging, inventory, blobs):
-    """Stage the offline-computed distro closure: the 34 pinned
-    archive.debian.org stretch debs, the P7 stretch glibc pin, AND the P7
-    member debs (zlib1g in the missing LIB_MEMBERS set was the soname the
-    guest loader missed first — run 51014202382 console), every ELF member
-    flat with soname-link materialization (the same loader rule as the
-    samba debs), digests recorded."""
+    """Stage the offline-computed jessie closure: each pinned deb's ELF
+    members flat with soname-link materialization (the same loader rule as
+    the samba debs — libc6's ld-2.19.so/libc-2.19.so members plus their
+    loader-facing soname links stage exactly the /lib loader face the
+    PT_INTERP relocation points at), digests recorded."""
     from import_p7_exim import verified_download_retry
-    import_p7 = _import_p7()
     artifacts = json.loads((ROOT / 'tests/kvm/artifacts.json').read_text())
     pins = {k: v for k, v in artifacts.items()
             if k.startswith(BASE_PINS_PREFIX)}
-    # the P7 member debs (zlib1g/libgnutls30/libpcre3/... the missing set
-    # the runner audit named) and the glibc pin ride the same sweep; the
-    # exim daemon debs are filtered out (their pulled binaries are P7's)
-    for k, v in artifacts.items():
-        if (k.startswith('p7-lib') or k == 'p7-zlib1g') \
-                and not k.endswith('u3') and not k.endswith('u7'):
-            pins[k] = v
+    if not pins:
+        raise RuntimeError('no p6-jessie-* closure pins in artifacts.json')
     totals = []
     for pin_key, pin in sorted(pins.items()):
         blob = verified_download_retry(pin, DEST / (pin_key + '.deb'))
         blobs[pin_key] = blob
         tf = data_member(blob)
-        if pin_key == LIBC6_PIN:
-            # glibc members live at fixed loader-facing sonames (the P7
-            # mapping; the loader string-matches DT_NEEDED verbatim). libutil
-            # is the P6-only addition: the solver's closure (now really
-            # parsing DT_NEEDED — the earlier resolver's section-name bug
-            # had vacuously closed it) names it from cups/avahi family code.
-            n = 0
-            for member_path, staged_soname in (
-                    list(import_p7.LIBC_MEMBERS)
-                    + [('lib/x86_64-linux-gnu/libutil-2.24.so', 'libutil.so.1')]):
-                payload = tf.extractfile('./' + member_path).read()
-                require_x86_64_elf(payload)
-                (staging / staged_soname).write_bytes(payload)
-                (staging / staged_soname).chmod(0o755)
-                inventory[staged_soname] = digest(payload)
-                n += 1
-            totals.append((pin_key, n, 0))
-            continue
-        if pin_key.startswith('p7-'):
-            # the P7 LIB_MEMBERS debs (deb pkg name == the pin key minus
-            # the 'p7-' prefix): gnutls stack, pcre3, db5.3, zlib1g, ffi6...
-            n = 0
-            pkg = pin_key[len('p7-'):]
-            for pin_member, member_path, staged_soname in import_p7.LIB_MEMBERS:
-                if pin_member != pkg:
-                    continue
-                payload = tf.extractfile('./' + member_path).read()
-                require_x86_64_elf(payload)
-                (staging / staged_soname).write_bytes(payload)
-                (staging / staged_soname).chmod(0o755)
-                inventory[staged_soname] = digest(payload)
-                n += 1
-            totals.append((pin_key, n, 0))
-            continue
-        inventory, n_real, n_links = stage_flat_shared(tf, staging, inventory, pin_key)
+        inventory, n_real, n_links = stage_flat_shared(
+            tf, staging, inventory, pin_key)
         totals.append((pin_key, n_real, n_links))
     return totals
 
@@ -218,7 +179,7 @@ def stage_flat_shared(tf, staging, inventory, labels):
         if '.so' not in name:
             continue
         if (member.linkname or '') and member.size == 0:
-            links.append(name)
+            links.append((name, member.linkname.rsplit('/', 1)[-1]))
         elif member.size > 64 and tf.extractfile(member).read(4) == b'\x7fELF':
             real[name] = tf.extractfile(member).read()
     for name, payload in real.items():
@@ -226,9 +187,17 @@ def stage_flat_shared(tf, staging, inventory, labels):
         staged.write_bytes(payload)
         staged.chmod(0o755)
         inventory[name] = digest(payload)
-    for name in links:
-        target = next((r for r in real
-                       if r == name or r.startswith(name + '.')), None)
+    for name, linkname in links:
+        # honor the link's OWN target first (the glibc sonames are links
+        # to differently-named versioned files: libc.so.6 -> libc-2.19.so —
+        # the old name-equality heuristic only ever worked for the samba
+        # same-name links), then the old name-equality fallback
+        target = None
+        if linkname in real:
+            target = linkname
+        else:
+            target = next((r for r in real
+                           if r == name or r.startswith(name + '.')), None)
         if target and name not in inventory:
             staged = staging / name
             staged.write_bytes(real[target])
@@ -333,6 +302,36 @@ def audit_unresolved(staged_binary, key):
     return unresolved, lines
 
 
+GUARD_NEEDLE = b'Refusing open on pipe'
+
+
+def assert_guard_leg(staging, key):
+    """The CVE byte gate (grep(1) silently skips binary files at this
+    boundary in the earlier lane — grep with a Python scan instead): the
+    vulnerable leg's staged set must NOT embed the upstream guard string
+    ('Refuse to open pipe names with / inside' — commit 02a76d86db,
+    which the stretch 4.5.12 release already carried, the patched-vs-
+    patched fact that force-repinned this lane to jessie), and the fixed
+    leg's libsmbd-base.so.0 must carry it (DSA-3860-1)."""
+    counts = {}
+    for path in sorted(staging.iterdir()):
+        if path.is_file():
+            counts[path.name] = path.read_bytes().count(GUARD_NEEDLE)
+    total = sum(counts.values())
+    if key == 'vulnerable':
+        if total != 0:
+            hits = {k: v for k, v in counts.items() if v}
+            raise RuntimeError('the VULNERABLE leg embeds the upstream '
+                               f'guard: {hits!r} — a lane graded on it would '
+                               'be counterfeit')
+    else:
+        holders = {k: v for k, v in counts.items() if v}
+        if not holders:
+            raise RuntimeError('the FIXED leg carries no DSA-3860-1 guard '
+                               'string anywhere in the staged set')
+    return total, {k: v for k, v in counts.items() if v}
+
+
 def main(argv_key=None):
     key = argv_key or 'vulnerable'
     if key not in PIN_KEYS:
@@ -347,6 +346,8 @@ def main(argv_key=None):
     try:
         staged_binary, inventory, totals, blobs = deb_staging_members(
             PIN_KEYS[key], key)
+        guard_total, guard_files = assert_guard_leg(
+            staged_binary.resolve().parent, key)
         unresolved, ldd_lines = audit_unresolved(staged_binary, key)
         # The P7 precedent: the ldd audit is a recorded report, not a gate
         # (its OBTAINED row shipped a resolved-in-guest unresolved entry).
@@ -354,8 +355,10 @@ def main(argv_key=None):
         # absent soname dies loudly there and becomes the run's evidence.
         return record('OBTAINED', staged=str(staged_binary),
                       binaries=inventory, staged_totals=list(map(list, totals)),
-                      negative_control=('samba 4.5.12+dfsg-2+deb9u1 '
-                                        '(DSA-3876-1, the stretch patch)'),
+                      guard_count=guard_total, guard_files=guard_files,
+                      negative_control=('samba 4.2.14+dfsg-0+deb8u6 '
+                                        '(DSA-3860-1, the jessie patch; the '
+                                        'vulnerable leg is 4.2.14+dfsg-0+deb8u5)'),
                       ldd_lines=ldd_lines[:30])
     # raw exceptions become structured X-IMPORT rows (never silent)
     except (RuntimeError, OSError, subprocess.SubprocessError) as failure:

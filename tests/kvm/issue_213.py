@@ -813,13 +813,20 @@ def transaction_images_p4(key):
 
 
 # --- P6 (CVE-2017-7494, Samba is_known_pipename arbitrary .so load) ----------
-# Imported from the Stretch snapshot: samba 4.5.12+dfsg-2 vulnerable /
-# 4.5.12+dfsg-2+deb9u1 (DSA-3876-1) fixed, the same source pair. The
-# published CVE path: an SMB client tree-connects to IPC$ and opens a named
-# pipe whose name is an absolute FILE path; the vulnerable is_known_pipename
-# stats the path and dlopens it (the module constructor proves execution
-# host-side via the sentinel), while the patched build refuses path-bearing
-# pipe names. The client is the compiled P4-pattern instrument
+# Imported from the jessie archive: samba 2:4.2.14+dfsg-0+deb8u5 vulnerable
+# / 2:4.2.14+dfsg-0+deb8u6 (DSA-3860-1) fixed, the same source pair. The
+# original stretch 4.5.12 pair was patched-vs-patched for this CVE (the
+# upstream fix commit 02a76d86db "Refuse to open pipe names with / inside"
+# rides in the 4.5.12 release tag — stretch never shipped a vulnerable
+# samba), which the import lane byte-gates per leg. The published CVE path:
+# an SMB client tree-connects to IPC$ and opens a named pipe whose name is
+# an absolute FILE path (the bare leading-'/' form — nt_open_pipe strips
+# leading backslashes, and IS_IPC dispatches every ntcreateX as a pipe
+# open, so the \PIPE\ prefix is neither required nor harmless); the
+# vulnerable smb_probe_module takes the do_smb_load_module absolute-path
+# dlopen branch (the module's samba_init_module proves execution via the
+# sentinel), while the patched build refuses path-bearing pipe names. The
+# client is the compiled P4-pattern instrument
 # (scripts/kvm/p6client.c built by build_p6_module.py — the fixture wire
 # lossifies binary replies), staged with the module compiled -nostdlib.
 import import_p6_samba
@@ -992,7 +999,7 @@ class P6Base(P5Base):
 
 
 class P6VulnerableTests(P6Base):
-    root_key = "samba-4.5.12-stretch"
+    root_key = "samba-4.2.14-jessie"
 
     def test_positive_control_serves_the_known_pipe(self):
         for instance in [self.a, self.b]:
@@ -1034,7 +1041,7 @@ class P6VulnerableTests(P6Base):
 
 
 class P6ControlTests(P6Base):
-    root_key = "samba-4.5.12-deb9u1"
+    root_key = "samba-4.2.14-deb8u6"
 
     def test_positive_control_serves_the_known_pipe_too(self):
         self.enable(self.a)
@@ -1063,7 +1070,7 @@ class P6ControlTests(P6Base):
 
 def transaction_images_p6(key):
     """Import the samba deb stack for `key` and pack the P6 scenario image."""
-    import_p6_samba.main('fixed' if 'deb9u1' in key else 'vulnerable')
+    import_p6_samba.main('fixed' if 'deb8u6' in key else 'vulnerable')
     report = issue_212.read_report(import_p6_samba.REPORT)
     if report["outcome"] != "OBTAINED":
         print(json.dumps(dict(scenario="P6", artifact=key,
@@ -1159,8 +1166,8 @@ CLASSES = P5_CLASSES + [
     (P7ControlTests, "exim-4.89-deb9u7", transaction_images_p7),
     (P4VulnerableTests, "openssl-1.0.1c", transaction_images_p4),
     (P4ControlTests, "openssl-1.0.1g", transaction_images_p4),
-    (P6VulnerableTests, "samba-4.5.12-stretch", transaction_images_p6),
-    (P6ControlTests, "samba-4.5.12-deb9u1", transaction_images_p6),
+    (P6VulnerableTests, "samba-4.2.14-jessie", transaction_images_p6),
+    (P6ControlTests, "samba-4.2.14-deb8u6", transaction_images_p6),
 ]
 
 

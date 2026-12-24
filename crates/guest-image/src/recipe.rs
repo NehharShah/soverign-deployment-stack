@@ -167,12 +167,13 @@ impl RuntimeApp {
         // The library cap bounds one scenario image's staged set. Every
         // entry is still digest-pinned and ELF-validated with this same
         // gate, and the interpreter/size bounds are unchanged; the count
-        // grew from 32 to 512 for the P6 samba lane (issue #213), whose
-        // honest closure after soname-link materialization is ~290
-        // unique names (samba private sonames + the stretch base
-        // closure) — hand-pruning the distro closure would be the
-        // dishonest alternative.
-        if libraries.len() > 512 || scripts.len() > 16 {
+        // grew from 32 to 512 for the P6 samba lane (issue #213, the
+        // stretch 4.5.12 lane: ~290 unique names), and to 1024 for the
+        // same lane's jessie 4.2.14 re-pin, whose honest closure after
+        // soname-link materialization is ~560 unique names (the samba
+        // private sonames plus the 26-deb jessie closure) — hand-pruning
+        // the distro closure would be the dishonest alternative.
+        if libraries.len() > 1024 || scripts.len() > 16 {
             return Err(invalid("scenario file set exceeds the inventory cap"));
         }
         for name in libraries.keys() {
