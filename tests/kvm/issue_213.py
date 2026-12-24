@@ -970,6 +970,11 @@ class P6Base(P5Base):
         # 128-byte read cap instead)
         if b"P6C" not in last or last.startswith(b"P6C UP=0") \
                 or b"=F" in last or b"X=" in last:
+            # the arm's post-client greps need a moment to land on the
+            # console before this read (the client publishes, exits, THEN
+            # the arm streams the narrative)
+            time.sleep(2.5)
+            last = self.sentinel(instance)
             last += b" SBD-ERR=" + self.app(instance, b"daemon-peek")[:120]
             # the daemon's own stderr (smbrt console lines) as bounded
             # evidence, the ServiceBase pattern

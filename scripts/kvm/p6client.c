@@ -403,7 +403,9 @@ int main(void)
         snprintf(line, sizeof(line),
                  "P6C UP=1 S=0 A=0 T=0 K=0 X=%08x", (uint32_t)xst);
     }
-    publish(line);
-    sleep(5);
+    publish(line);                       /* the sentinel write is complete
+                                            before this returns - no settle
+                                            sleep needed (the module record
+                                            precedes the publication) */
     return 0;
 }
