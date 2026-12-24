@@ -925,17 +925,14 @@ echo p6e-END > /dev/console
 # sentinel, appended after the client's own publication
 # the diagnostics only ride a FAILURE exit - on success the UP line alone
 # must stay inside the 128-byte read cap (run 69: 38+108 overflowed it)
+# the run 82 realization: the X-miss exits ZERO (UP=1 line published with
+# X=c0000034) so failure-gated diagnostics never ran - unconditional now;
+# the whole sentinel publication stays within the 128-byte read cap
+# (mode 25 + client line ~35-58 + P6K 44 <= 127)
 /bin/p6client
-if [ $? -ne 0 ]; then
-printf 'P6K ' >> /scratch/rce-sentinel
-# -S routes every DEBUG line to smbd.log (p6-log never exists); the
-# sesssetup classifier lines (Got anonymous request / Domain= / name=)
-# are the verdict - one line, bounded to the 128-byte view
-# the console carries the FULL kept set (the graded failure path embeds
-# it; seen at runs 15/16) - stream the whole tcon/connect narrative there
 tail -c 120000 /scratch/smbd.log 2>/dev/null | grep -A40 "switch message SMBntcreateX" | grep -viE "sec ctx|token|lock order|conn_ctx|group is|pop_sec|push_" | tail -14 | sed 's/^/p6j /' > /dev/console
+printf 'P6K ' >> /scratch/rce-sentinel
 tail -c 40 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
-fi
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
