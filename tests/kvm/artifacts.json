@@ -275,23 +275,24 @@
   "sha256": "85f4356b058f70280a994a73a5456f31c10de175d8fbda9984a6aac78d20eeb6",
   "url": "https://archive.debian.org/debian/pool/main/s/samba/libwbclient0_4.5.16+dfsg-1+deb9u2_amd64.deb"
  },
- "p6-samba-fixed": {
-  "sha256": "0d37c9c5d7ae07fbc048d3d3d63ce56f6f6dfa18461ec33e6f50d38fe3129cc0",
-  "url": "https://snapshot.debian.org/archive/debian-security/20171121T145007Z/pool/updates/main/s/samba/samba_4.5.12%2Bdfsg-2%2Bdeb9u1_amd64.deb"
+  "p6-samba-fixed": {
+  "sha256": "ecdc53303c5767611e0cc12f431f5b37d281ae780ed23b2ab22c8ec057057cbf",
+  "url": "https://snapshot.debian.org/archive/debian-security/20170524T073116Z/pool/updates/main/s/samba/samba_4.2.14%2Bdfsg-0%2Bdeb8u6_amd64.deb"
  },
  "p6-samba-vuln": {
-  "sha256": "029b621f58078b4deda146b66e8305aa5baa4b278a7a57b5f7093ba760576a58",
-  "url": "https://snapshot.debian.org/archive/debian/20170929T160620Z/pool/main/s/samba/samba_4.5.12%2Bdfsg-2_amd64.deb"
+  "sha256": "35b1e53d732792fa4f2799b6e99b9542af6569afdfd61faf6a720c020ae43676",
+  "url": "https://snapshot.debian.org/archive/debian-security/20170402T144822Z/pool/updates/main/s/samba/samba_4.2.14%2Bdfsg-0%2Bdeb8u5_amd64.deb"
  },
  "p6-sambalibs-fixed": {
-  "sha256": "399aef855a8010cef56e7c75a0f02d706dd45c614feb3f20afa75a32d343d38a",
-  "url": "https://snapshot.debian.org/archive/debian-security/20171121T145007Z/pool/updates/main/s/samba/samba-libs_4.5.12%2Bdfsg-2%2Bdeb9u1_amd64.deb"
+  "sha256": "add91ace1b911e8fcb5d4c9c918a5bfe912f39458eeed19c7348fc1fa6756580",
+  "url": "https://snapshot.debian.org/archive/debian-security/20170524T073116Z/pool/updates/main/s/samba/samba-libs_4.2.14%2Bdfsg-0%2Bdeb8u6_amd64.deb"
  },
  "p6-sambalibs-vuln": {
-  "sha256": "72ba79c6185fe2266db48ef82bea3cae62f889d05d7a6ed0218cec780d346216",
-  "url": "https://snapshot.debian.org/archive/debian/20170929T160620Z/pool/main/s/samba/samba-libs_4.5.12%2Bdfsg-2_amd64.deb"
+  "sha256": "bbf51f341c08925de1c0eb4c0f40118ab5a5ae452426c01ef0ccb5f77827b612",
+  "url": "https://snapshot.debian.org/archive/debian-security/20170402T144822Z/pool/updates/main/s/samba/samba-libs_4.2.14%2Bdfsg-0%2Bdeb8u5_amd64.deb"
  },
- "p7-exim4-daemon-light-u3": {
+
+"p7-exim4-daemon-light-u3": {
   "comment": "Scenario P7 (issue #213) stretch deb: exim4-daemon-light_4.89-2%2Bdeb9u3_amd64.deb \u2014 part of the exim4-daemon-light 4.89 runtime closure imported from the Debian snapshot archive (retrieved 2026-12-20); digest-verified by scripts/kvm/import_p7_exim.py.",
   "sha256": "480df18070fc3bc9f26223a1917d904f525e777acaf76f31c55bd07afc68af0e",
   "url": "https://snapshot.debian.org/archive/debian/20180215T034707Z/pool/main/e/exim4/exim4-daemon-light_4.89-2%2Bdeb9u3_amd64.deb",
