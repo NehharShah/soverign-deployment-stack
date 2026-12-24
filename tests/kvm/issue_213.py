@@ -933,8 +933,7 @@ printf 'P6K ' >> /scratch/rce-sentinel
 # are the verdict - one line, bounded to the 128-byte view
 # the console carries the FULL kept set (the graded failure path embeds
 # it; seen at runs 15/16) - stream the whole tcon/connect narrative there
-tail -c 6000 /scratch/smbd.log 2>/dev/null | grep -A30 "switch message SMBntcreateX" | grep -viE "sec ctx|token|lock order|conn_ctx|group is|pop_sec" | tail -12 | sed 's/^/p6j /' > /dev/console
-grep "Opening pipe" /scratch/smbd.log 2>/dev/null | tail -2 | sed 's/^/p6n /' > /dev/console
+tail -c 120000 /scratch/smbd.log 2>/dev/null | grep -A40 "switch message SMBntcreateX" | grep -viE "sec ctx|token|lock order|conn_ctx|group is|pop_sec|push_" | tail -14 | sed 's/^/p6j /' > /dev/console
 tail -c 40 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
 fi
 sleep 60
