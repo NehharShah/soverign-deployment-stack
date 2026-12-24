@@ -220,7 +220,13 @@ static int ntcreate(const char *stage_name, uint16_t tid,
     wr16(reqbuf + w, 0); w += 2;        /* CreateOptions */
     wr32(reqbuf + w, 2); w += 4;        /* Impersonation: identification */
     wr16(reqbuf + w, 0); w += 2;        /* SecurityFlags */
+    /* FOUR reserved words are required to land the cursor at 81 (32+1+48):
+     * with only THREE the cursor sat at 79 and send_wc's ByteCount
+     * overwrote the name's first two bytes - the run 89 wire showed
+     * np_open reading 'IPE\/scratch/share/libpwn.so' (the leading \P chewed
+     * by the ByteCount) */
     wr16(reqbuf + w, 0); w += 2;        /* reserved (pc to 24 words) */
+    wr16(reqbuf + w, 0); w += 2;        /* reserved */
     wr16(reqbuf + w, 0); w += 2;        /* reserved */
     wr16(reqbuf + w, 0); w += 2;        /* reserved */
     memcpy(reqbuf + w + 2, pipename, namelen); /* +2 skips the ByteCount */
