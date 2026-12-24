@@ -974,7 +974,7 @@ class P6Base(P5Base):
         # every later run needs them (runs 38-56 squeezed through the
         # 128-byte read cap instead)
         if b"P6C" not in last or last.startswith(b"P6C UP=0") \
-                or b"=F" in last:
+                or b"=F" in last or b"X=" in last:
             last += b" SBD-ERR=" + self.app(instance, b"daemon-peek")[:120]
             # the daemon's own stderr (smbrt console lines) as bounded
             # evidence, the ServiceBase pattern
