@@ -41,6 +41,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -412,10 +413,20 @@ int main(void)
      * OBJECT_NAME_NOT_FOUND on both builds (the probe cannot register), so
      * the graded evidence is the module record, not a zero status. */
     {
+        /* run 108's timeline: the share copy is 13576B at cp time (IM)
+         * and 0 at the P6K report - the client stats it BEFORE and AFTER
+         * the X create to split the window (F = pre-dlopen, G = post) */
+        struct stat sb;
+        long fsz = -1, gsz = -1;
+        if (stat("/scratch/share/libpwn.so", &sb) == 0)
+            fsz = (long)sb.st_size;
         int xst = ntcreate("X", cur_tid, "/scratch/share/libpwn.so",
                            1, 0x00000001u, 0xffffffffu);
+        if (stat("/scratch/share/libpwn.so", &sb) == 0)
+            gsz = (long)sb.st_size;
         snprintf(line, sizeof(line),
-                 "P6C UP=1 S=0 A=0 T=0 K=0 X=%08x", (uint32_t)xst);
+                 "P6C UP=1 S=0 A=0 T=0 K=0 X=%08x F=%ld G=%ld",
+                 (uint32_t)xst, fsz, gsz);
     }
     publish(line);                       /* the sentinel write is complete
                                             before this returns - no settle
