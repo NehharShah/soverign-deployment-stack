@@ -897,8 +897,6 @@ mkdir -p /scratch/share /scratch/p6-tmp /scratch/p6-ipc /scratch/p6-cores /scrat
 # pass smbd's STRICT dir checks (mode-0700 self-owned) and the blanket
 # chmod 0777 (run 63) made every one of them 'mkdir failed' at startup
 chmod 0777 /scratch/share /scratch/p6-tmp /scratch/p6-ipc
-# mode+owner only (10+10 bytes) - the whole sentinel file must stay <=128
-ls -ld /scratch/share | cut -c1-25 >> /scratch/rce-sentinel
 cp /bin/libpwn.so /scratch/share/libpwn.so
 # one-run diagnostics: the compiled module dir (the runtime dlopens live
 # under a path the read-only inventory cannot host), and what the flat
@@ -931,7 +929,7 @@ grep -c SMBntcreateX /scratch/smbd.log > /dev/console
 echo p6j-COUNT > /dev/console
 grep -E "Opening pipe|not a registered pipe|loaded dynamically|did not register" /scratch/smbd.log 2>/dev/null | tail -4 | sed 's/^/p6n /' > /dev/console
 printf 'P6K ' >> /scratch/rce-sentinel
-grep -oE "Opening pipe [^,]*|not a registered pipe[^,]*|did not register[^,]*" /scratch/smbd.log 2>/dev/null | tail -1 | cut -c1-55 >> /scratch/rce-sentinel
+grep -iE "DENIED|ALLOWED|can_delete|access check|is_known_pipename|Opening pipe" /scratch/smbd.log 2>/dev/null | tail -1 | cut -c1-40 >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
