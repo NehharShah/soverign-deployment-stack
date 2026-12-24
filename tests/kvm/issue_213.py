@@ -937,7 +937,7 @@ sleep 2
 /bin/p6client
 grep -c SMBntcreateX /scratch/smbd.log > /dev/console
 echo p6j-COUNT > /dev/console
-grep -E "Opening pipe|not a registered pipe|loaded dynamically|did not register" /scratch/smbd.log 2>/dev/null | tail -4 | sed 's/^/p6n /' > /dev/console
+grep -E "Opening pipe|not a registered pipe|loaded dynamically|did not register|Probing module|Error loading module|Unable to find|Module '.*' loaded|initialization failed" /scratch/smbd.log 2>/dev/null | tail -6 | sed 's/^/p6n /' > /dev/console
 printf 'P6K ' >> /scratch/rce-sentinel
 tail -c 60 /scratch/smbd.log 2>/dev/null >> /scratch/rce-sentinel
 sleep 60
