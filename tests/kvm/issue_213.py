@@ -932,7 +932,7 @@ grep -c SMBntcreateX /scratch/smbd.log > /dev/console
 echo p6j-COUNT > /dev/console
 grep -E "Opening pipe|not a registered pipe|loaded dynamically|did not register" /scratch/smbd.log 2>/dev/null | tail -4 | sed 's/^/p6n /' > /dev/console
 printf 'P6K ' >> /scratch/rce-sentinel
-grep -iE "DENIED|ALLOWED|access check|Unable to find|Error loading module|Probing module|did not register" /scratch/smbd.log 2>/dev/null | tail -1 | cut -c1-40 >> /scratch/rce-sentinel
+grep -E "Probing module|Error loading|Unable to find|is_known_pipename:|not a registered" /scratch/smbd.log 2>/dev/null | tail -2 | cut -c1-19 >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
