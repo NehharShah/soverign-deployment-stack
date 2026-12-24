@@ -256,7 +256,7 @@ int main(void)
                                        run 34's verdict read a garbage
                                        account out of our ASCII nulls */
     st = send_negotiate((uint16_t)(at - 35));
-    if (st < -99)
+    if (st >= -105 && st <= -100)
         die("S", st);
     if (rep[32] < 12)                   /* reply WordCount (extended
                                            security answers wc=17); the
