@@ -147,7 +147,7 @@ static void die(const char *stage, int status)
  * samba; the I/O codes are <= -100, statuses start at -0x40000000. */
 static void expect(const char *stage_name, int status, uint32_t ok)
 {
-    if (status < -99 || (uint32_t)status != ok)
+    if ((status >= -105 && status <= -100) || (uint32_t)status != ok)
         die(stage_name, status);
 }
 
@@ -225,7 +225,7 @@ static int ntcreate(const char *stage_name, uint16_t tid,
     wr16(reqbuf + w, 0); w += 2;        /* reserved */
     memcpy(reqbuf + w + 2, pipename, namelen); /* +2 skips the ByteCount */
     st = send_wc(24, (uint16_t)namelen);
-    if (st < -99)
+    if (st >= -105 && st <= -100)
         die(stage_name, st);
     if (ok != 0xffffffffu && (uint32_t)st != ok)
         die(stage_name, st);
