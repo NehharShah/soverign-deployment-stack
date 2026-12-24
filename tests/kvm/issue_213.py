@@ -912,6 +912,9 @@ cp /bin/libpwn.so /scratch/share/libpwn.so 2>/scratch/cp.err
 echo "$?" > /scratch/cp.rc
 stat -c %s /scratch/share/libpwn.so > /scratch/cp.im
 df -k /scratch/share | tail -1 | cut -c1-30 > /scratch/cp.df
+# run 109: the file is ALREADY 0 at the client (F=0) - the zeroing window
+# is cp..sleep; three checkpoints (post-diag, pre-smbd, post-sleep) split it
+:
 # run 102's verdict: the dlopen RAN and failed 'file too short' - publish
 # both sizes (byte-exactness evidence: the staged binary vs the share copy)
 echo "p6s-S $(stat -c %s /bin/libpwn.so /scratch/share/libpwn.so 2>&1 | tr '\n' ' ' | cut -c1-40)" > /dev/console
@@ -922,6 +925,7 @@ echo p6s-START > /dev/console
 /bin/smbd -b > /scratch/p6b.txt 2>&1
 grep -iE "MODULE|DIR|SHARE" /scratch/p6b.txt | sed 's/^/p6b /' > /dev/console
 ls /lib | grep -iE "tdbsam|smbpasswd|guest|auth_|vfs_|charset" | sed 's/^/p6l /' > /dev/console
+stat -c %s /scratch/share/libpwn.so > /scratch/sz2
 echo p6s-MID > /dev/console
 # -F -S: foreground, log to stdout - the startup failure (run 14:
 # SBD-ERR=exited:1 with a silent console) cannot hide its message a
@@ -930,6 +934,7 @@ echo p6s-MID > /dev/console
 # reads the environment first) - the guest has no /tmp, so fix it here
 TMPDIR=/scratch/p6-tmp /bin/smbd -s /etc/p6.conf -F -S > /scratch/smbd.log 2>&1 &
 sleep 2
+stat -c %s /scratch/share/libpwn.so > /scratch/sz3
 # the level-5 p6e flood monopolized the 12-line console window (runs 57+ kept
 # only it, burying the p6j narratives) - removed
 # the graded failure path ships only the sentinel view (runs 21/22: the
@@ -950,7 +955,7 @@ printf 'P6K ' >> /scratch/rce-sentinel
 # byte sizes ride the SENTINEL instead (B=image payload, C=share copy; the
 # loader verdict itself rides the p6n console lines, run 102)
 cp /bin/libpwn.so /scratch/share/libpwn.sek
-printf 'B:%s C:%s D:%s IM:%s DF:%s ' "$(stat -c %s /bin/libpwn.so 2>/dev/null)" "$(stat -c %s /scratch/share/libpwn.so 2>/dev/null)" "$(stat -c %s /scratch/share/libpwn.sek 2>/dev/null)" "$(cat /scratch/cp.im 2>/dev/null)" "$(tail -c 20 /scratch/cp.df 2>/dev/null | tr -d '\n')" >> /scratch/rce-sentinel
+printf 'C:%s IM:%s S2:%s S3:%s CP:%s D:%s ' "$(stat -c %s /scratch/share/libpwn.so 2>/dev/null)" "$(cat /scratch/cp.im 2>/dev/null)" "$(cat /scratch/sz2 2>/dev/null)" "$(cat /scratch/sz3 2>/dev/null)" "$(cat /scratch/cp.rc 2>/dev/null)" "$(stat -c %s /scratch/share/libpwn.sek 2>/dev/null)" >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
