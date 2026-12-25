@@ -467,7 +467,12 @@ int main(void)
             size_t chunk = modlen - off > 7000 ? 7000 : modlen - off;
             smb_hdr(0x2f, &w);
             wr16(reqbuf + 24, file_tid);
-            reqbuf[w++] = 12; reqbuf[w++] = 0xff; reqbuf[w++] = 0;
+            /* WordCount 14: the ten field words (AndX pair + AndXOffset,
+             * FID, offset 2w, timeout 2w, writeMode, remaining, lengthHigh,
+             * DataLength) plus FOUR trailing reserved words - the same
+             * pc-to-canonical rule the ntcreateX builder learned at
+             * ce61a9a; run 117's c0000008 was the wc=12 misparse. */
+            reqbuf[w++] = 14; reqbuf[w++] = 0xff; reqbuf[w++] = 0;
             wr16(reqbuf + w, 0); w += 2;          /* AndXOffset */
             wr16(reqbuf + w, (uint16_t)wfid); w += 2;   /* FID */
             wr32(reqbuf + w, (uint32_t)off); w += 4;    /* offset */
@@ -476,11 +481,14 @@ int main(void)
             wr16(reqbuf + w, 0); w += 2;          /* remaining */
             wr16(reqbuf + w, 0); w += 2;          /* length high */
             wr16(reqbuf + w, (uint16_t)chunk); w += 2;  /* length */
+            wr16(reqbuf + w, 0); w += 2;          /* reserved */
+            wr16(reqbuf + w, 0); w += 2;          /* reserved */
+            wr16(reqbuf + w, 0); w += 2;          /* reserved */
+            wr16(reqbuf + w, 0); w += 2;          /* reserved */
             {
-                /* SMBwriteX reply words: Count rides words 0-1 (rep+33);
-                 * data starts at 32(wc)+1+24(words)+2(BC)+1(pad) = 60 */
-                memcpy(reqbuf + 60, modbuf + off, chunk);
-                expect("W", send_wc(12, (uint16_t)(chunk + 1)), 0);
+                /* data starts at 32(wc) + 1 + 28(words) + 2(BC) + 1(pad) */
+                memcpy(reqbuf + 64, modbuf + off, chunk);
+                expect("W", send_wc(14, (uint16_t)(chunk + 1)), 0);
                 if (rd16(rep + 33) != chunk) {    /* reply Count */
                     publish("P6C W=SHORT"); return 1;
                 }
