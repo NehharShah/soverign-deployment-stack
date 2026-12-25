@@ -6,7 +6,7 @@
 //! deny.
 
 use sovereign::deploy::{DeployError, DeploySubmission, NodeDeployGate};
-use sovereign::grant::GrantRequest;
+use sovereign::grant::{GrantRequest, GrantRequestInput};
 use sovereign::oci::Digest;
 
 const ARTIFACT: &str = "sha256:3a1f00c2a5b32249abd43ad2bb2b77a1c9054b1d5d0e2a41b7f8ee7cbbdb0e11";
@@ -15,18 +15,18 @@ const NODE: &str = "node-1";
 const OTHER_NODE: &str = "node-2";
 
 fn request(node: &str, replica_ceiling: u32, budget_total: u64) -> GrantRequest {
-    GrantRequest::new(
-        "workload-a",
-        ARTIFACT,
-        "policy-sha256",
-        "schema-sha256",
-        "adapter-1.2.3",
-        "provider://account-a",
-        "vault://secrets/payments",
+    GrantRequest::new(GrantRequestInput {
+        principal: "workload-a",
+        artifact_digest: ARTIFACT,
+        policy_digest: "policy-sha256",
+        schema_digest: "schema-sha256",
+        adapter: "adapter-1.2.3",
+        provider_account: "provider://account-a",
+        credential_reference: "vault://secrets/payments",
         node,
         replica_ceiling,
         budget_total,
-    )
+    })
     .expect("request")
 }
 
@@ -156,18 +156,18 @@ fn approved_configuration_deploys_and_the_node_enforces_ceiling_and_budget() {
     // Live binding: one grant funds one workload's one replica. The
     // control plane re-admitting the same principal (even with a fresh
     // nonce) is a clone attempt against the ceiling: denied.
-    let other = GrantRequest::new(
-        "workload-b",
-        ARTIFACT,
-        "policy-sha256",
-        "schema-sha256",
-        "adapter-1.2.3",
-        "provider://account-a",
-        "vault://secrets/payments",
-        NODE,
-        2,
-        100,
-    )
+    let other = GrantRequest::new(GrantRequestInput {
+        principal: "workload-b",
+        artifact_digest: ARTIFACT,
+        policy_digest: "policy-sha256",
+        schema_digest: "schema-sha256",
+        adapter: "adapter-1.2.3",
+        provider_account: "provider://account-a",
+        credential_reference: "vault://secrets/payments",
+        node: NODE,
+        replica_ceiling: 2,
+        budget_total: 100,
+    })
     .expect("request");
     let grant_b = gate.approve(other);
     gate.admit(submission_principal(

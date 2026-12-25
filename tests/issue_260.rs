@@ -14,7 +14,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sovereign::grant::{GrantError, GrantRegistry, GrantRequest, SpendOutcome};
+use sovereign::grant::{
+    GrantError, GrantRegistry, GrantRequest, GrantRequestInput, ReservationInput, SpendOutcome,
+};
 
 // ---- the model constants (GrantLifecycleStrong.cfg) ----
 const BUDGET_TOTAL: u64 = 2;
@@ -119,18 +121,18 @@ fn token(value: &str) -> sovereign::grant::OperationToken {
 impl Replay {
     fn new() -> Self {
         let mut registry = GrantRegistry::new();
-        let request = GrantRequest::new(
-            "workload-a",
-            ARTIFACT,
-            POLICY,
-            SCHEMA,
-            ADAPTER,
-            ACCOUNT,
-            CREDENTIAL,
-            NODE,
-            1,
-            BUDGET_TOTAL,
-        )
+        let request = GrantRequest::new(GrantRequestInput {
+            principal: "workload-a",
+            artifact_digest: ARTIFACT,
+            policy_digest: POLICY,
+            schema_digest: SCHEMA,
+            adapter: ADAPTER,
+            provider_account: ACCOUNT,
+            credential_reference: CREDENTIAL,
+            node: NODE,
+            replica_ceiling: 1,
+            budget_total: BUDGET_TOTAL,
+        })
         .expect("valid request");
         let grant = registry.approve(request);
         let grant_id = grant.grant_id();
@@ -232,12 +234,14 @@ impl Replay {
         let epoch = self.model.epoch;
         let attempt = self.registry.reserve(
             self.grant_id,
-            epoch,
-            NODE,
-            &token(tok),
-            1,
-            self.tick,
-            LEASE_TTL,
+            &ReservationInput {
+                epoch,
+                node: NODE,
+                token: &token(tok),
+                amount: 1,
+                now: self.tick,
+                lease_ttl: LEASE_TTL,
+            },
         );
         if let Ok(SpendOutcome::Reserved) = &attempt {
             self.model.reserved += 1;
@@ -285,12 +289,14 @@ fn budget_bounds_hold_over_the_reserved_and_spent_replay() {
     // unchanged: a stutter on both sides.
     let retry = r.registry.reserve(
         r.grant_id,
-        r.model.epoch,
-        NODE,
-        &token(T1),
-        1,
-        r.tick + 1,
-        LEASE_TTL,
+        &ReservationInput {
+            epoch: r.model.epoch,
+            node: NODE,
+            token: &token(T1),
+            amount: 1,
+            now: r.tick + 1,
+            lease_ttl: LEASE_TTL,
+        },
     );
     assert_eq!(
         retry,
