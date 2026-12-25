@@ -145,9 +145,9 @@ def self_test(ci_path):
         ("cancelled delivery on a main push",
          {**core_ok, **guarded_ok, DELIVERY_JOB: "cancelled"},
          "push", "refs/heads/main", False),
-        ("normal PR with a failed platform test",
-         {**pr_results, "test-platforms": "failure"},
-         "pull_request", "refs/heads/topic", False),
+        ("dispatch with a failed platform test",
+         {**core_ok.copy(), "test-platforms": "failure", **guarded_ok},
+         "workflow_dispatch", "refs/heads/main", False),
     ]
     failures = []
     for label, results, event, ref, expect_pass in cases:
