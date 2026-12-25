@@ -25,11 +25,10 @@ import json
 import os
 import sys
 
-# Unconditional on every event.
-CORE_JOBS = ["rust-lint", "repository-lint", "test", "test-platforms",
-             "dependencies"]
-# Jobs the PR trigger does not schedule at all.
-GUARDED_JOBS = ["kvm", "policy-engines", "t-model"]
+# Jobs unconditional on every event.
+CORE_JOBS = ["rust-lint", "repository-lint", "test", "dependencies"]
+# Jobs the PR trigger does not run (observed on real PR runs: skipped).
+GUARDED_JOBS = ["kvm", "policy-engines", "t-model", "test-platforms"]
 # The delivery (cd.yml) check: scheduled only for pushes to main.
 DELIVERY_JOB = "delivery"
 
@@ -49,8 +48,15 @@ def evaluate(results, event, ref):
     """problems for a {job: result} payload (result = the needs JSON
     result value, or absent for a missing dependency). [] = pass."""
     problems = []
-    for name in required_jobs(event, ref):
+    def result_of(name):
         result = results.get(name)
+        # toJSON(needs) yields {result, outputs} objects per job
+        if isinstance(result, dict):
+            result = result.get("result")
+        return result
+
+    for name in required_jobs(event, ref):
+        result = result_of(name)
         if result is None:
             problems.append(f"{name}: missing result")
         elif result == "skipped":
