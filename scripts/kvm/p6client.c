@@ -461,7 +461,9 @@ int main(void)
             wr16(reqbuf + w, 0); w += 2; wr16(reqbuf + w, 0); w += 2;
             memcpy(reqbuf + w + 2, nm, nl);
             expect("W0", send_wc(24, (uint16_t)nl), 0);
-            wfid = rd16(rep + 43);
+            /* the reply FID sits at vwv2+1 (samba's SSVAL(p,0,pnum) with
+             * p = outbuf+smb_vwv2 then p++ - bytes 37-38; nttrans.c) */
+            wfid = rd16(rep + 37);
         }
         while (off < modlen) {
             size_t chunk = modlen - off > 7000 ? 7000 : modlen - off;
