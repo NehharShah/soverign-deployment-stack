@@ -389,13 +389,19 @@ only the vulnerable path produces.
 
 
 ### Ledger row for P6 ( vulnerable-leg EXECUTED: OBTAINED; supersedes the
- patchless-era P6 rows, and the P4-era bundle f61e8806... / run
- 50898409886 is superseded by the b1034c18... / run 51772551353 bundle )
+ patchless-era P6 rows; the shipped bundle f06cdf0105ea... /
+ run 51778523677 supersedes both the P4-era f61e8806... / run 50898409886
+ and the first all-green b1034c18... / run 51772551353 bundle, whose
+ graded note still attributed the control fix to the phantom DSA-3876-1
+ (otrs2) instead of DSA-3860-1 — the string was corrected and the bundle
+ regenerated )
 
-Executed 2026-12-25 on CI run 51772551353 (head
-`43013f78a989645aec351b0cd35d37725d457fd0`), bundle
+Executed 2026-12-25 on CI run 51778523677 (head
+`c3bb909`), bundle
 `docs/breach-atlas/runs/issue213-report.json` verbatim (sha256
-`b1034c188d5a299a782ef12acc66117591a48fafe6a892edb65f1a65f2fcda24`):
+`f06cdf0105ea1886810779ed06c29d9873a6913317aa612b415ba0c8786e0607`;
+the identical-results execution trail is run 51772551353 at head
+`43013f78a989645aec351b0cd35d37725d457fd0`):
 both P6 legs EXECUTED on the hosted KVM path against the re-pinned
 jessie pair (2:4.2.14+dfsg-0+deb8u5 vulnerable / 2:4.2.14+dfsg-0+deb8u6
 DSA-3860-1 fixed; the originally-scoped stretch 4.5.12 pair proved
