@@ -32,8 +32,11 @@ def register(*roots):
 
 
 def harness():
-    """The KVM harness roots: this tests directory and scripts/kvm."""
-    return register(ROOT / "tests" / "kvm", ROOT / "scripts" / "kvm")
+    """The KVM harness roots: this tests directory, scripts/kvm, and the
+    scripts root (benchmark_083 and other top-level script modules are
+    imported by name from it — issue_210's Gate-2 profile legs)."""
+    return register(ROOT / "tests" / "kvm", ROOT / "scripts" / "kvm",
+                    ROOT / "scripts")
 
 
 def research():
