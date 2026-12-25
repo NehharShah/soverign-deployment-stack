@@ -30,8 +30,14 @@
 - Remaining backlog: #213 (M3). 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
-  d321047d…; docs/evidence/213.md; 6 of the 10 M3 bundles remain
-  (P4/P6/P7/P8/P9/P10).
+  d321047d…; docs/evidence/213.md; 2026-12-21: P7 (CVE-2019-10149)
+  EXECUTED (PR #326 → 1574eaa) and P4 (CVE-2014-0160) EXECUTED via the
+  compiled in-guest client (PR #327 → 2417369); the P4 bundle f61e8806…
+  superseded d321047d…; four of the 10 M3 bundles remain (P6/P8/P9/P10).
+  2026-12-22: P6 (CVE-2017-7494) exploit lane shipped on
+  issue-213-m3-p6 (import lanes green runs 50946859250/50959899448;
+  the SMB1 client + payload module landed in acaf3ad, first graded
+  dispatch 50978306068 in flight).
 - Standing conditions carried forward: KVM/TLC/cross-platform legs run
   only on CI dispatch for non-PR branches; ordinary PR CI intentionally
   skips them. The maintainer-owned release blockers remain in

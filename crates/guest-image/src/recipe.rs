@@ -164,7 +164,16 @@ impl RuntimeApp {
         if !interpreter.starts_with(b"\x7fELF") || interpreter.len() > MAX_PHP_BYTES {
             return Err(invalid("invalid scenario interpreter artifact"));
         }
-        if libraries.len() > 32 || scripts.len() > 16 {
+        // The library cap bounds one scenario image's staged set. Every
+        // entry is still digest-pinned and ELF-validated with this same
+        // gate, and the interpreter/size bounds are unchanged; the count
+        // grew from 32 to 512 for the P6 samba lane (issue #213, the
+        // stretch 4.5.12 lane: ~290 unique names), and to 1024 for the
+        // same lane's jessie 4.2.14 re-pin, whose honest closure after
+        // soname-link materialization is ~560 unique names (the samba
+        // private sonames plus the 26-deb jessie closure) — hand-pruning
+        // the distro closure would be the dishonest alternative.
+        if libraries.len() > 1024 || scripts.len() > 16 {
             return Err(invalid("scenario file set exceeds the inventory cap"));
         }
         for name in libraries.keys() {
@@ -615,8 +624,19 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
         None => 16 * 1024 * 1024,
         Some(bytes) => (bytes as u64 + 32 * 1024 * 1024).div_ceil(1024 * 1024) * 1024 * 1024,
     };
+    // The inode table scales with the scenario inventory: every staged file
+    // is one inode, and the historical fixed 256 would leave no room for the
+    // P6 samba closure (~290 unique sonames plus one entry each — run
+    // 51006493322 mke2fs "Could not allocate inode"). Below 256 staged files
+    // the count stays exactly 256, so every pre-existing image is
+    // byte-for-byte unchanged.
+    let inode_count = std::cmp::max(
+        256,
+        (inputs.files().keys().count() + DIRS.len() + 8) as u64 + 64,
+    );
     fs::File::create(&image)?.set_len(image_size)?;
     let options = format!("lazy_itable_init=0,hash_seed={UUID},root_owner=0:0");
+    let inode_arg = inode_count.to_string();
     let args: Vec<&std::ffi::OsStr> = [
         "-q",
         "-F",
@@ -629,7 +649,7 @@ pub fn build(output: &Path, tools: &Tools, inputs: &Inputs) -> io::Result<String
         "-m",
         "0",
         "-N",
-        "256",
+        inode_arg.as_str(),
         "-U",
         UUID,
         "-O",
