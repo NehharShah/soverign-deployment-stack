@@ -464,9 +464,11 @@ int main(void)
                 int w0st = send_wc(24, (uint16_t)nl);
                 if (w0st != 0) { expect("W0", w0st, 0); return 1; }
             }
-            /* the reply FID sits at vwv2+1 (samba's SSVAL(p,0,pnum) with
-             * p = outbuf+smb_vwv2 then p++ - bytes 37-38; nttrans.c) */
-            wfid = rd16(rep + 37);
+            /* the reply FID rides bytes 38-39 (word 3 of the response:
+             * word0 AndXCommand/Reserved, word1 AndXOffset, word2
+             * OplockLevel/Reserved, word3 FID - run 120's word-area hex
+             * shows 69 14 there while 37-38 read 00 69) */
+            wfid = rd16(rep + 38);
         }
         while (off < modlen) {
             size_t chunk = modlen - off > 7000 ? 7000 : modlen - off;
