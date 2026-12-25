@@ -20,3 +20,4 @@ for name in filter(None, paths):
         tomllib.loads(path.read_text())
 print('Tracked JSON, TOML and Cargo.lock parsed successfully.')
 PY
+python3 scripts/ci_checks.py --self-test
