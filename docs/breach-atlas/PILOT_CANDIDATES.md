@@ -388,6 +388,10 @@ the overrun is graded by reply length plus the echo, both of which
 only the vulnerable path produces.
 
 
+### Ledger row for P6 ( vulnerable-leg EXECUTED: OBTAINED; supersedes the
+ patchless-era P6 rows, and the P4-era bundle f61e8806... / run
+ 50898409886 is superseded by the b1034c18... / run 51772551353 bundle )
+
 Executed 2026-12-25 on CI run 51772551353 (head
 `43013f78a989645aec351b0cd35d37725d457fd0`), bundle
 `docs/breach-atlas/runs/issue213-report.json` verbatim (sha256
@@ -403,7 +407,7 @@ Vulnerable leg: on an IPC$ tree each ntcreateX is a pipe open; the
 bare absolute-path name (`/bin/libpwn.so`) rides nt_open_pipe's strip
 into the unguarded is_known_pipename -> smb_probe_module ->
 do_smb_load_module's ABSOLUTE-path dlopen branch -> the module's
-exported samba_init_module -> `P6-loaded-uid=0` written by the module
+exported samba_init_module -> the `P6-loaded-uid=<uid>` record written by the module (observed 65534, the mapped anonymous-session user)
 inside smbd at dlopen time (smbd's own level-5 `Probing module ... ->
 Module loaded` lines are the corroborating oracle; the client's
 X=c0000034 OBJECT_NAME_NOT_FOUND coexists — the probe cannot register).
