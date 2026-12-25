@@ -377,14 +377,16 @@ impl NodeDeployGate {
             .registry
             .admit_instance(
                 submission.grant_id,
-                &submission.principal,
-                &submission.artifact.digest_string(),
-                &submission.policy_digest,
-                &submission.schema_digest,
-                &submission.adapter,
-                &submission.provider_account,
-                &submission.credential_reference,
-                &submission.node,
+                &crate::grant::BindingPresentation {
+                    principal: &submission.principal,
+                    artifact_digest: &submission.artifact.digest_string(),
+                    policy_digest: &submission.policy_digest,
+                    schema_digest: &submission.schema_digest,
+                    adapter: &submission.adapter,
+                    provider_account: &submission.provider_account,
+                    credential_reference: &submission.credential_reference,
+                    node: &submission.node,
+                },
             )
             .map_err(|error| {
                 self.committed.remove(submission.nonce.as_str());
