@@ -25,8 +25,10 @@ ROOT = Path(__file__).resolve().parents[2]
 TLC = ROOT / '.local' / 'research' / 'tla2tools.jar'
 TLA_DIR = ROOT / 'tests' / 'research' / 'tla'
 OUTPUT = ROOT / 'target' / 'research' / 'issue049'
+# scripts/research carries its own root (issue-259 convention: a
+# single insert above the first cross-module import, no noqa)
 sys.path.insert(0, str(ROOT / 'scripts' / 'research'))
-from prepare_tla import verify as verify_tla  # noqa: E402
+from prepare_tla import verify as verify_tla
 
 MODELS = [dict(name='strong', cfg='GrantLifecycleStrong.cfg', expect='invariants_hold'),
           dict(name='weakened', cfg='GrantLifecycleWeakened.cfg',

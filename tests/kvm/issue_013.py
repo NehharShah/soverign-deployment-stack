@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real Rust bridge exchanges and hostile replacement; Python only orchestrates."""
 
+from harness_locator import harness; harness()
 from datetime import datetime, timezone
 import json
 import platform
@@ -13,7 +14,6 @@ import unittest
 import issue_010 as launch
 import issue_011 as transport
 
-sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
 from prepare_bridge import verify
 
 OBSERVATIONS = []

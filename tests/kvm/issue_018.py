@@ -13,6 +13,7 @@ then run as root with SOVEREIGN_KVM_TEST_HOST=1 inside `unshare --net`. Absence
 of hardware is a failure, never a skip. INV-001/002/004/005/008/009/010/014;
 AT-001/002/003/004(canary only)/010.
 """
+from harness_locator import harness; harness()
 from datetime import datetime, timezone
 import base64
 import hashlib
@@ -32,7 +33,6 @@ import issue_015 as ingress
 import issue_016 as outbound
 import issue_017 as rce
 
-sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
 from prepare_gateway import verify as verify_gateway
 from prepare_ingress import verify as verify_ingress
 from prepare_outbound import verify as verify_outbound

@@ -328,6 +328,19 @@ jobs:
       - run: ./scripts/setup.sh
       - run: ./scripts/dependencies.sh
 
+  harness-import:
+    name: Harness imports and offline discovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Activate pinned toolchain
+        run: rustup show active-toolchain
+      - run: python3 scripts/ci_checks.py --self-test
+      - run: python3 scripts/check_imports.py
+
   delivery:
     name: Verify delivery
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -337,7 +350,7 @@ jobs:
   checks:
     name: CI checks
     if: ${{ always() }}
-    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, t-model, test-platforms, delivery]
+    needs: [harness-import, rust-lint, repository-lint, test, dependencies, kvm, policy-engines, t-model, test-platforms, delivery]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

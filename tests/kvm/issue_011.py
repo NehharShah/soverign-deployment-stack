@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real two-guest vsock experiment. Requires root on a disposable KVM host."""
 
+from harness_locator import harness; harness()
 import json
 from datetime import datetime, timezone
 import os
@@ -18,8 +19,7 @@ import issue_010 as launch
 from host_endpoint import Endpoint
 from probe_io import MAX_FRAME, receive_exact, receive_frame
 
-sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
-from prepare_vsock import verify  # noqa: E402
+from prepare_vsock import verify
 
 OBSERVATIONS = []
 

@@ -1,5 +1,6 @@
 """Offline checks of the issue-212 P2/P3 pins and lane structure; no KVM."""
 
+from harness_locator import harness; harness()
 import json
 import struct
 import sys
@@ -8,11 +9,10 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'scripts/kvm'))
 
-from import_p3_redis import require_x86_64_elf, LIBC_MEMBERS  # noqa: E402
-import build_p2_httpd  # noqa: E402
-import import_p3_redis  # noqa: E402
+from import_p3_redis import require_x86_64_elf, LIBC_MEMBERS
+import build_p2_httpd
+import import_p3_redis
 
 ARTIFACTS = ROOT / 'tests/kvm/artifacts.json'
 

@@ -24,6 +24,7 @@ cannot run is recorded UNAVAILABLE, never extrapolated. Absence of a
 tool is never reported as containment (BENCHMARK_METHODOLOGY.md rule 2).
 """
 
+from harness_locator import harness; harness()
 import json
 import os
 from pathlib import Path
@@ -37,12 +38,9 @@ import tempfile
 import threading
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "kvm"))
-import build_php_cgi  # noqa: E402
-import benchmark_083 as k083  # noqa: E402
-import issue_010 as launch  # noqa: E402
+import build_php_cgi
+import benchmark_083 as k083
+import issue_010 as launch
 
 # Pre-declared transaction set — byte-identical to issue #209 / profile C.
 POSITIVE_QUERY = b"seed="

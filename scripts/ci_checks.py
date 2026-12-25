@@ -25,8 +25,9 @@ import json
 import os
 import sys
 
-# Jobs unconditional on every event.
-CORE_JOBS = ["rust-lint", "repository-lint", "test", "dependencies"]
+# Unconditional on every event: the unprivileged import check gates the
+# hardware scheduling behind importable entry points (issue #259).
+CORE_JOBS = ["harness-import", "rust-lint", "repository-lint", "test", "dependencies"]
 # Jobs the PR trigger does not run (observed on real PR runs: skipped).
 GUARDED_JOBS = ["kvm", "policy-engines", "t-model", "test-platforms"]
 # The delivery (cd.yml) check: scheduled only for pushes to main.

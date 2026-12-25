@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real read-only-root and fresh-scratch tests; Rust owns image validation/probes."""
 
+from harness_locator import harness; harness()
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -13,7 +14,6 @@ import unittest
 import issue_010 as launch
 from issue_011 import notice
 
-sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
 from prepare_image import verify
 
 OBSERVATIONS = []

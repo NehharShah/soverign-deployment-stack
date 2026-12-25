@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real guest requests to the Rust gateway; Python sink only observes effects."""
 
+from harness_locator import harness; harness()
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -18,7 +19,6 @@ import issue_011 as transport
 from issue_013 import BridgeTests
 from probe_io import receive_frame
 
-sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
 from prepare_gateway import verify
 
 OBSERVATIONS = []

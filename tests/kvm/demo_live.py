@@ -21,6 +21,8 @@ failure, never a skip. INV-001/002/005/014; AT-001/002/010.
 """
 from __future__ import annotations
 
+from harness_locator import harness; harness()
+
 import argparse
 import json
 import socket
@@ -43,7 +45,6 @@ import issue_016 as outbound
 import issue_017 as rce
 import issue_018 as containment
 
-sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
 from prepare_gateway import verify as verify_gateway
 from prepare_ingress import verify as verify_ingress
 from prepare_outbound import verify as verify_outbound

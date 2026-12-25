@@ -1,5 +1,6 @@
 """Offline checks of the issue-018 containment harness; no KVM required."""
 
+from harness_locator import harness; harness()
 import base64
 from pathlib import Path
 import sys
@@ -7,8 +8,6 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'tests/kvm'))
-sys.path.insert(0, str(ROOT / 'scripts/kvm'))
 
 import issue_018 as containment
 
