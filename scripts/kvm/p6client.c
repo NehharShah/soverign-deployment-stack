@@ -245,7 +245,7 @@ int main(void)
     uint8_t *q;
     char line[160];
     int w, at, st;
-    long f0 = -2;
+    long f0 = -2, alt_sz = -2;
 
     if (dial() != 0) {
         publish("P6C UP=0");
@@ -263,20 +263,27 @@ int main(void)
     {
         FILE *src = fopen("/bin/libpwn.so", "rb");
         FILE *dst = fopen("/scratch/share/libpwn.so", "wb");
+        FILE *alt = fopen("/scratch/share/libpwn2.dat", "wb");
         if (src && dst) {
             static char buf[4096];
             size_t n;
-            while ((n = fread(buf, 1, sizeof(buf), src)) > 0)
+            while ((n = fread(buf, 1, sizeof(buf), src)) > 0) {
                 fwrite(buf, 1, n, dst);
+                if (alt) fwrite(buf, 1, n, alt);
+            }
         }
         if (src) fclose(src);
         if (dst) fclose(dst);
+        if (alt) fclose(alt);
     }
     {
-        struct stat s0;
+        struct stat s0, s1;
         f0 = -2;
         if (stat("/scratch/share/libpwn.so", &s0) == 0)
             f0 = (long)s0.st_size;     /* client-start module size */
+        alt_sz = -2;
+        if (stat("/scratch/share/libpwn2.dat", &s1) == 0)
+            alt_sz = (long)s1.st_size; /* same bytes, non-.so name */
     }
 
     /* ---- S: NEGOTIATE ------------------------------------------------ */
@@ -453,8 +460,8 @@ int main(void)
         if (stat("/scratch/share/libpwn.so", &sb) == 0)
             gsz = (long)sb.st_size;
         snprintf(line, sizeof(line),
-                 "P6C UP=1 S=0 A=0 T=0 K=0 X=%08x F0=%ld F=%ld G=%ld",
-                 (uint32_t)xst, gsz, fsz, gsz);
+                 "P6C UP=1 S=0 A=0 T=0 K=0 X=%08x S=%ld A=%ld G=%ld",
+                 (uint32_t)xst, f0, alt_sz, gsz);
     }
     publish(line);                       /* the sentinel write is complete
                                             before this returns - no settle
