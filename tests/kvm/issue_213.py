@@ -901,6 +901,9 @@ P6_RUN_SH = b"""#!/bin/sh
 # /dev/console with a kept marker so the harness console actually
 # carries it
 echo p6-step0-arm > /dev/console
+# run 124: touch the sentinel EMPTY at arm start so a missing-vs-oversize
+# read failure can only ever mean oversize (the 1!=0 disambiguator)
+: > /scratch/rce-sentinel
 mkdir -p /scratch/share /scratch/p6-tmp /scratch/p6-ipc /scratch/p6-cores /scratch/p6-ncalrpc /scratch/p6-lock /scratch/p6-state /scratch/p6-cache /scratch/p6-pid /scratch/p6-private
 # the guest session is nobody (65534); the file create was denied
 # (C0000022) - open ONLY the three share dirs: the other /scratch dirs

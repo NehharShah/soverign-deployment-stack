@@ -498,17 +498,12 @@ int main(void)
                 {
                     int wst = send_wc(14, (uint16_t)(chunk + 1));
                     if (wst != 0) {
-                        /* the W0 reply's TID/FID/word area verbatim (hex
-                         * of bytes 24..60) so the handle mixread is
-                         * visible without another dispatch cycle */
-                        char h[200];
-                        int at2 = 0;
-                        for (int i = 24; i < 60 && at2 < 190; i++)
-                            at2 += snprintf(h + at2, sizeof(h) - at2,
-                                            "%02x", rep[i]);
+                        /* bounded: the reply-word instrument did its job
+                         * (run 120), and its hex blew the read cap on the
+                         * failing legs */
                         snprintf(line, sizeof(line),
-                                 "P6C W=F st=%08x fid=%04x rep=%s",
-                                 (uint32_t)wst, (unsigned)wfid, h);
+                                 "P6C W=F st=%08x fid=%04x",
+                                 (uint32_t)wst, (unsigned)wfid);
                         publish(line);
                         return 1;
                     }
