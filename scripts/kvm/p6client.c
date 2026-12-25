@@ -460,7 +460,10 @@ int main(void)
             wr16(reqbuf + w, 0); w += 2; wr16(reqbuf + w, 0); w += 2;
             wr16(reqbuf + w, 0); w += 2; wr16(reqbuf + w, 0); w += 2;
             memcpy(reqbuf + w + 2, nm, nl);
-            expect("W0", send_wc(24, (uint16_t)nl), 0);
+            {
+                int w0st = send_wc(24, (uint16_t)nl);
+                if (w0st != 0) { expect("W0", w0st, 0); return 1; }
+            }
             /* the reply FID sits at vwv2+1 (samba's SSVAL(p,0,pnum) with
              * p = outbuf+smb_vwv2 then p++ - bytes 37-38; nttrans.c) */
             wfid = rd16(rep + 37);
@@ -490,7 +493,24 @@ int main(void)
             {
                 /* data starts at 32(wc) + 1 + 28(words) + 2(BC) + 1(pad) */
                 memcpy(reqbuf + 64, modbuf + off, chunk);
-                expect("W", send_wc(14, (uint16_t)(chunk + 1)), 0);
+                {
+                    int wst = send_wc(14, (uint16_t)(chunk + 1));
+                    if (wst != 0) {
+                        /* the W0 reply's TID/FID/word area verbatim (hex
+                         * of bytes 24..60) so the handle mixread is
+                         * visible without another dispatch cycle */
+                        char h[200];
+                        int at2 = 0;
+                        for (int i = 24; i < 60 && at2 < 190; i++)
+                            at2 += snprintf(h + at2, sizeof(h) - at2,
+                                            "%02x", rep[i]);
+                        snprintf(line, sizeof(line),
+                                 "P6C W=F st=%08x fid=%04x rep=%s",
+                                 (uint32_t)wst, (unsigned)wfid, h);
+                        publish(line);
+                        return 1;
+                    }
+                }
                 if (rd16(rep + 33) != chunk) {    /* reply Count */
                     publish("P6C W=SHORT"); return 1;
                 }
