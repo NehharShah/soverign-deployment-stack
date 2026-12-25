@@ -120,7 +120,15 @@ impl Replay {
     fn new() -> Self {
         let mut registry = GrantRegistry::new();
         let request = GrantRequest::new(
-            "workload-a", ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE, 1,
+            "workload-a",
+            ARTIFACT,
+            POLICY,
+            SCHEMA,
+            ADAPTER,
+            ACCOUNT,
+            CREDENTIAL,
+            NODE,
+            1,
             BUDGET_TOTAL,
         )
         .expect("valid request");
@@ -262,7 +270,9 @@ fn budget_bounds_hold_over_the_reserved_and_spent_replay() {
     r.check("overbudget direct spend", "BudgetBounds -> deny");
 
     // Commit t1 within its lease: one settlement, reserved returns.
-    let commit = r.registry.commit(r.grant_id, r.model.epoch, &token(T1), r.tick + 1);
+    let commit = r
+        .registry
+        .commit(r.grant_id, r.model.epoch, &token(T1), r.tick + 1);
     assert_eq!(commit, Ok(SpendOutcome::Committed));
     r.model.spent += 1;
     r.model.reserved -= 1;
@@ -287,7 +297,10 @@ fn budget_bounds_hold_over_the_reserved_and_spent_replay() {
         Ok(SpendOutcome::Retry),
         "settled tokens never re-reserve"
     );
-    r.check("duplicate reserve of settled t1", "stutter, totals unchanged");
+    r.check(
+        "duplicate reserve of settled t1",
+        "stutter, totals unchanged",
+    );
 
     assert!(
         r.failures.is_empty(),
@@ -317,7 +330,9 @@ fn expiry_returns_the_slot_and_murders_the_settlement() {
     r.model.leases.insert(T1, Lease::None);
     r.check("expire after tick 3", "reserved 0, t1 lease-none");
 
-    let late = r.registry.commit(r.grant_id, r.model.epoch, &token(T1), r.tick);
+    let late = r
+        .registry
+        .commit(r.grant_id, r.model.epoch, &token(T1), r.tick);
     assert_ne!(
         late,
         Ok(SpendOutcome::Committed),
@@ -369,7 +384,9 @@ fn renewal_and_revocation_follow_the_model_epochs() {
     // epoch) then a commit within the lease.
     assert_eq!(r.reserve(T1).unwrap(), SpendOutcome::Reserved);
     r.check("reserve t1 on the fresh epoch", "reserved 1");
-    let commit = r.registry.commit(r.grant_id, r.model.epoch, &token(T1), r.tick + 1);
+    let commit = r
+        .registry
+        .commit(r.grant_id, r.model.epoch, &token(T1), r.tick + 1);
     assert_eq!(commit, Ok(SpendOutcome::Committed), "t1 settles post-renew");
     r.model.spent += 1;
     r.model.reserved -= 1;
