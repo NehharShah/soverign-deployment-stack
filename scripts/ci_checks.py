@@ -146,7 +146,7 @@ def self_test(ci_path):
          {**core_ok, **guarded_ok, DELIVERY_JOB: "cancelled"},
          "push", "refs/heads/main", False),
         ("dispatch with a failed platform test",
-         {**core_ok.copy(), "test-platforms": "failure", **guarded_ok},
+         {**core_ok, **guarded_ok, "test-platforms": "failure"},
          "workflow_dispatch", "refs/heads/main", False),
     ]
     failures = []
