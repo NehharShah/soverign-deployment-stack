@@ -42,3 +42,12 @@
   only on CI dispatch for non-PR branches; ordinary PR CI intentionally
   skips them. The maintainer-owned release blockers remain in
   docs/release/oss-readiness.md.
+- Event summary (issue #258, enforced by scripts/ci_checks.py in the
+  CI checks job and re-tested offline): pull_request requires
+  rust-lint, repository-lint, test, test-platforms, dependencies to
+  succeed and EXPECTS kvm/policy-engines/t-model/delivery skipped;
+  workflow_dispatch and push additionally require kvm,
+  policy-engines and t-model; a push to refs/heads/main also requires
+  delivery. Missing, cancelled, failed or unexpectedly skipped
+  required results are rejected; the checks job's needs list is
+  audited for drift (including t-model) by the same evaluator.

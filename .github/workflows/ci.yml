@@ -337,18 +337,13 @@ jobs:
   checks:
     name: CI checks
     if: ${{ always() }}
-    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, test-platforms, delivery]
+    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, t-model, test-platforms, delivery]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require every check to succeed
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PY'
-          import json, os
-          results = json.loads(os.environ['RESULTS'])
-          failed = [name for name, job in results.items() if job['result'] not in ('success', 'skipped')]
-          if failed:
-              raise SystemExit('Failed, skipped or cancelled checks: ' + ', '.join(failed))
-          PY
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: python3 scripts/ci_checks.py
