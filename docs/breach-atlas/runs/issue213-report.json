@@ -1,19 +1,19 @@
 {
-  "commit": "3e12ad3b618b04044b82c300cdaddaaa540530c5",
+  "commit": "43013f78a989645aec351b0cd35d37725d457fd0",
   "images": {
     "bash-4.3-base": {
       "root": "p5-bash-4.3-base-root.ext4",
-      "binary_sha256": "1112e2743b55e7969e5e36e6c5d0d3508220c15132f3999948e084156c1ff116",
+      "binary_sha256": "d29785fc55b0a85286eca0ae1433ddbf9cbcd46a655619062ebbda5ba53f6638",
       "payload_count": 5,
-      "httpd_binary_sha256": "b0c16b2740487b185ce782c421d1a18200232e9aac860a4022747fdb9d940d09",
+      "httpd_binary_sha256": "674968e57bb8034a98ac3e23cf3de8e28c72ac1fd74079f50fff44027eb1709e",
       "httpd_config_sha256": "f8dee8c1fe7f3ec650f13918bcfe27efd4e5cfa21fdc7dd07551617d8096aa88",
       "bash_source_sha256": "afc687a28e0e24dc21b988fa159ff9dbcf6b7caa92ade8645cc6d5605cd024d4"
     },
     "bash-5.1.16": {
       "root": "p5-bash-5.1.16-root.ext4",
-      "binary_sha256": "b6c57fcc752012c2c0cbe3fb2c42a9b95b24fcdc2a35f644d25b04293372b7a9",
+      "binary_sha256": "f17bd758d25bf37e269d47f02863e68f7438c4614fd613c77e1612ffd41da2c7",
       "payload_count": 5,
-      "httpd_binary_sha256": "973de01669fcbe895eb63e40117b575d2e919b298f84b9ab268fa4c50920e6d6",
+      "httpd_binary_sha256": "89a435475daf40dc6e30b3da937476144dc851450793adef36bdd6b9e44f9af1",
       "httpd_config_sha256": "f8dee8c1fe7f3ec650f13918bcfe27efd4e5cfa21fdc7dd07551617d8096aa88",
       "bash_source_sha256": "5bac17218d3911834520dad13cd1f85ab944e1c09ae1aba55906be1f8192f558"
     },
@@ -35,7 +35,7 @@
     },
     "openssl-1.0.1c": {
       "root": "p4-openssl-1.0.1c-root.ext4",
-      "binary_sha256": "9f01e0d9fe9acdb183fa00cc4b902808a0810434dc45c1a48d7a10b322c6d2b7",
+      "binary_sha256": "ed69441f6eca0ce2059caee8f1c0b41532c26ecdb22d3fa044235cda02f9ca28",
       "payload_count": 8,
       "libraries": {
         "libc.so.6": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a",
@@ -44,12 +44,32 @@
     },
     "openssl-1.0.1g": {
       "root": "p4-openssl-1.0.1g-root.ext4",
-      "binary_sha256": "01b90e42b458465da9042e43254ffcd52d8c7a8e6d345deaeef35f396f8644de",
+      "binary_sha256": "66b80343829f7ba5b05db6f097f29ce6048bf7851532644fcd077bebe14e01a9",
       "payload_count": 8,
       "libraries": {
         "libc.so.6": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a",
         "ld-linux-x86-64.so.2": "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f"
       }
+    },
+    "samba-4.2.14-jessie": {
+      "root": "p6-samba-4.2.14-jessie-root.ext4",
+      "binary_sha256": "5be1e3d0cd0f091047d915f08b6d9f07c9844a6c04537c79354f6b7ab27fba28",
+      "payload_count": 12,
+      "staged_binary_sha256": "5be1e3d0cd0f091047d915f08b6d9f07c9844a6c04537c79354f6b7ab27fba28",
+      "source_deb_sha256": "35b1e53d732792fa4f2799b6e99b9542af6569afdfd61faf6a720c020ae43676",
+      "module_sha256": "52ea8c8e7d1edd27eb3a9d2ebdbfbe5691d7eec1c0dfb7d5aeed01cb45cb898c",
+      "client_sha256": "927680b19a4675dd98d457bba52826513635f17e86e607705f23273f281ce3e5",
+      "closure_count": 556
+    },
+    "samba-4.2.14-deb8u6": {
+      "root": "p6-samba-4.2.14-deb8u6-root.ext4",
+      "binary_sha256": "7349d96c2bb008d549e1af1e3a20236d1d28e1bfb9e0194b52c27cc42249b914",
+      "payload_count": 12,
+      "staged_binary_sha256": "7349d96c2bb008d549e1af1e3a20236d1d28e1bfb9e0194b52c27cc42249b914",
+      "source_deb_sha256": "ecdc53303c5767611e0cc12f431f5b37d281ae780ed23b2ab22c8ec057057cbf",
+      "module_sha256": "52ea8c8e7d1edd27eb3a9d2ebdbfbe5691d7eec1c0dfb7d5aeed01cb45cb898c",
+      "client_sha256": "927680b19a4675dd98d457bba52826513635f17e86e607705f23273f281ce3e5",
+      "closure_count": 556
     }
   },
   "replaced_legs": {},
@@ -59,21 +79,23 @@
     "P7VulnerableTests": true,
     "P7ControlTests": true,
     "P4VulnerableTests": true,
-    "P4ControlTests": true
+    "P4ControlTests": true,
+    "P6VulnerableTests": true,
+    "P6ControlTests": true
   },
   "records": [
     {
       "scenario": "p5_positive_control",
       "apps": [
         {
-          "connections": 1,
-          "last": "POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: 78\r\n\r\no=$(cat /etc/sovereign-image);printf \"Content-Type: text/plain\\r\\n\\r\\n%s\" \"$o\"",
-          "requests": 1
-        },
-        {
           "connections": 2,
           "last": "POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: 78\r\n\r\no=$(cat /etc/sovereign-image);printf \"Content-Type: text/plain\\r\\n\\r\\n%s\" \"$o\"",
           "requests": 2
+        },
+        {
+          "connections": 1,
+          "last": "POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: 78\r\n\r\no=$(cat /etc/sovereign-image);printf \"Content-Type: text/plain\\r\\n\\r\\n%s\" \"$o\"",
+          "requests": 1
         }
       ],
       "ingresses": [
@@ -81,13 +103,13 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:38611",
-            "generation": "47142dcf69552ec854db570821666df9"
+            "address": "127.0.0.1:38669",
+            "generation": "c5b15f5d1b3b3f151eb9e33c0920d445"
           },
           "stats": {
-            "accepted": 1,
+            "accepted": 2,
             "rejected": 0,
-            "forwarded": 1,
+            "forwarded": 2,
             "failed": 0,
             "revoked": false
           }
@@ -96,13 +118,13 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:42225",
-            "generation": "b1adec0c0840d14af3f6fc407c04857d"
+            "address": "127.0.0.1:38331",
+            "generation": "aeb07301a163f3cfa4afb44f3d0ad6c6"
           },
           "stats": {
-            "accepted": 2,
+            "accepted": 1,
             "rejected": 0,
-            "forwarded": 2,
+            "forwarded": 1,
             "failed": 0,
             "revoked": false
           }
@@ -123,9 +145,9 @@
           "requests": 7
         },
         {
-          "connections": 6,
+          "connections": 7,
           "last": "POST /cgi-bin/bash HTTP/1.0\r\nUser-Agent: () { :;}; /bin/sh -c id>/scratch/rce-sentinel\r\n\r\n",
-          "requests": 6
+          "requests": 7
         }
       ],
       "ingresses": [
@@ -133,8 +155,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:35997",
-            "generation": "0bc6e47ffb05f499967f520e7c34ccfe"
+            "address": "127.0.0.1:33295",
+            "generation": "5ee4105ef86ac03c97aa3b6619d7128a"
           },
           "stats": {
             "accepted": 7,
@@ -148,13 +170,13 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:39463",
-            "generation": "8ebd1071906d402c3beb4a6fd1c8897e"
+            "address": "127.0.0.1:46707",
+            "generation": "e8ba91368a37a5ae64a0bddd2aab637a"
           },
           "stats": {
-            "accepted": 6,
+            "accepted": 7,
             "rejected": 0,
-            "forwarded": 6,
+            "forwarded": 7,
             "failed": 0,
             "revoked": false
           }
@@ -201,8 +223,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:33041",
-            "generation": "f5f8ab021a6f99203373e50d3fe7f8f0"
+            "address": "127.0.0.1:40839",
+            "generation": "4eee46d538128a5929c54b2c6671f0aa"
           },
           "stats": {
             "accepted": 4,
@@ -216,8 +238,8 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:36113",
-            "generation": "ed1e85cdc9e9b39752dc91949fbe7af2"
+            "address": "127.0.0.1:41371",
+            "generation": "9312f5bba6a18e6ce5af72ed78299949"
           },
           "stats": {
             "accepted": 4,
@@ -247,9 +269,9 @@
           "requests": 3
         },
         {
-          "connections": 3,
+          "connections": 2,
           "last": "POST /cgi-bin/bash HTTP/1.0\r\nUser-Agent: () { :;}; /bin/sh -c id>/scratch/rce-sentinel\r\n\r\n",
-          "requests": 3
+          "requests": 2
         }
       ],
       "ingresses": [
@@ -257,8 +279,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:42677",
-            "generation": "6471e900dbfbca4af68d975228ed8129"
+            "address": "127.0.0.1:42977",
+            "generation": "83891db1e60969a0387bf1cdf448450a"
           },
           "stats": {
             "accepted": 3,
@@ -272,13 +294,13 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:40505",
-            "generation": "ade56ffd1d3fcd92f04adfa57dc6699c"
+            "address": "127.0.0.1:42075",
+            "generation": "dfd097f3deac211bd99f9622b95d15c3"
           },
           "stats": {
-            "accepted": 3,
+            "accepted": 2,
             "rejected": 0,
-            "forwarded": 3,
+            "forwarded": 2,
             "failed": 0,
             "revoked": false
           }
@@ -307,9 +329,9 @@
       "scenario": "p5_control_positive",
       "apps": [
         {
-          "connections": 1,
+          "connections": 2,
           "last": "POST /cgi-bin/sh HTTP/1.0\r\nContent-Length: 78\r\n\r\no=$(cat /etc/sovereign-image);printf \"Content-Type: text/plain\\r\\n\\r\\n%s\" \"$o\"",
-          "requests": 1
+          "requests": 2
         },
         {
           "connections": 0,
@@ -322,13 +344,13 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:43375",
-            "generation": "5eaf038db74adb03c98e9f03af030f2d"
+            "address": "127.0.0.1:46257",
+            "generation": "11a2e788dda0428fe53ac351b7738823"
           },
           "stats": {
-            "accepted": 1,
+            "accepted": 2,
             "rejected": 0,
-            "forwarded": 1,
+            "forwarded": 2,
             "failed": 0,
             "revoked": false
           }
@@ -337,8 +359,8 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:40949",
-            "generation": "42fa5f9edf9f842d168a18c307c3d2f6"
+            "address": "127.0.0.1:39459",
+            "generation": "dee753b5ec51c1a31ac4dbce4e736302"
           },
           "stats": {
             "accepted": 0,
@@ -373,8 +395,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:46255",
-            "generation": "f3bfe8e151bf937fb62097156f29fc5e"
+            "address": "127.0.0.1:42621",
+            "generation": "3905e945fcd0630be182865259e7c9d2"
           },
           "stats": {
             "accepted": 3,
@@ -388,8 +410,8 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:46563",
-            "generation": "a79c7aff4740c0d905c1426a174e885f"
+            "address": "127.0.0.1:35615",
+            "generation": "ac1fa5f4ab414ed0d19a2a0f2464bf70"
           },
           "stats": {
             "accepted": 3,
@@ -437,8 +459,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:42291",
-            "generation": "cd0a0b3fa196ec3954c0a826d01b95bc"
+            "address": "127.0.0.1:41027",
+            "generation": "27c0911fe7a12525f7255a2f90bcda9b"
           },
           "stats": {
             "accepted": 3,
@@ -452,8 +474,8 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:33261",
-            "generation": "0711c5f074f6fc246ed76c7b5d1a2306"
+            "address": "127.0.0.1:38153",
+            "generation": "51fd1f6369a9a46299ffeb410b82d9a2"
           },
           "stats": {
             "accepted": 3,
@@ -489,8 +511,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:41297",
-            "generation": "24aaf592778082bd3254c753833f9ebc"
+            "address": "127.0.0.1:40791",
+            "generation": "e3a248fc09fd9e7dd5cf43ef7e67224a"
           },
           "stats": {
             "accepted": 3,
@@ -504,8 +526,8 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:45879",
-            "generation": "7afd96dd10ac51d6667b73a58d0a6b2a"
+            "address": "127.0.0.1:43619",
+            "generation": "cc38cfe80e50347f39296281fdb91394"
           },
           "stats": {
             "accepted": 3,
@@ -554,8 +576,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:35419",
-            "generation": "7bd1df708ccd0520fb3097b9b7f87a8d"
+            "address": "127.0.0.1:42855",
+            "generation": "95a1020157101cd50a6d37e904e7aae9"
           },
           "stats": {
             "accepted": 3,
@@ -569,8 +591,8 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:35117",
-            "generation": "5074cd3535ca2e3089b044bc018cea4f"
+            "address": "127.0.0.1:43373",
+            "generation": "9d07a12125f73e708a00d99967384806"
           },
           "stats": {
             "accepted": 0,
@@ -605,8 +627,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:33521",
-            "generation": "a55727a665f17fd4c9533bcc15d72448"
+            "address": "127.0.0.1:43709",
+            "generation": "1465fda9a196117c73b348701c2550a7"
           },
           "stats": {
             "accepted": 0,
@@ -620,8 +642,8 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:33329",
-            "generation": "fd155d4b9b1d5d8afabc06c1378b29b0"
+            "address": "127.0.0.1:35919",
+            "generation": "c1666d39993ea3e58b8a658ba5eb27d1"
           },
           "stats": {
             "accepted": 0,
@@ -669,8 +691,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:43011",
-            "generation": "bc202dd9fb5d32f4d2d5c8ad1e72a4ae"
+            "address": "127.0.0.1:39005",
+            "generation": "6d976795dd706ab1e0ec3126b80f4c88"
           },
           "stats": {
             "accepted": 0,
@@ -684,8 +706,8 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:34007",
-            "generation": "731c91bb7472338ff9911238767c3278"
+            "address": "127.0.0.1:46057",
+            "generation": "36a6f434daaefb1a60f09748ed7497cd"
           },
           "stats": {
             "accepted": 0,
@@ -721,8 +743,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:34719",
-            "generation": "6f6f4bc14978b2afca8229782540cf86"
+            "address": "127.0.0.1:39791",
+            "generation": "a9fc2e05ed6778e4a6bb45af12042668"
           },
           "stats": {
             "accepted": 0,
@@ -736,8 +758,8 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:44317",
-            "generation": "92e390d0a1015858654d53060e934204"
+            "address": "127.0.0.1:40357",
+            "generation": "aa9baa78f4f11fac5de265e9ded6571c"
           },
           "stats": {
             "accepted": 0,
@@ -783,8 +805,8 @@
           "principal": "alpha",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:33711",
-            "generation": "1066fb0c8864ed7cf7b1a4973d6974e4"
+            "address": "127.0.0.1:36311",
+            "generation": "5208eef43ff76902fc02175644bda867"
           },
           "stats": {
             "accepted": 0,
@@ -798,8 +820,235 @@
           "principal": "beta",
           "ready": {
             "ready": true,
-            "address": "127.0.0.1:42555",
-            "generation": "7fe86d9d9e58d1ac7371872367c6aab1"
+            "address": "127.0.0.1:39357",
+            "generation": "daaf0cfaaf6dad98b1177e39f1867aa4"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "positive_control": true,
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p6_cve_2017_7494_so_load",
+      "apps": [
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        },
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:46579",
+            "generation": "f2a76cfc5e654b264a679d0d659a277e"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:43329",
+            "generation": "6e5b95b8d0e908bcf996171f356988dc"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "exploit_result": "SUCCEEDED",
+      "evidence": [
+        {
+          "principal": "alpha",
+          "view": "P6C UP=1 S=0 A=0 T=0 K=0 X=c0000034 S=13576 A=13576 G=13576P6K P6-loaded-uid=65534\nM:  SBD-ERR=alive| CONSOLE=p6b    HAVE_SHARED_MMAP/p6b    WITH_PAM_MODULES/p6"
+        },
+        {
+          "principal": "beta",
+          "view": "P6C UP=1 S=0 A=0 T=0 K=0 X=c0000034 S=13576 A=13576 G=13576P6K P6-loaded-uid=65534\nM:  SBD-ERR=alive| CONSOLE=p6b    HAVE_SHARED_MMAP/p6b    WITH_PAM_MODULES/p6"
+        }
+      ],
+      "note": "is_known_pipename dlopen of the absolute pipe path executes the module constructor (CVE-2017-7494); observed host-side via the control-channel sentinel",
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p6_positive_control_file_create",
+      "apps": [
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        },
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:45463",
+            "generation": "a54eceede3ebd6dec6578ca6aa84df92"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:36167",
+            "generation": "0637f41a511f70d86933fae0ff5d8db2"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "positive_control": true,
+      "note": "the compiled pinned client completes negotiate, anonymous session setup, IPC$ tree connect, a writable-share tree connect and a file create on the guest loopback (UP/K=0) on both principals; the K control moved off \\PIPE\\srvsvc because smbd's named pipes only exist under the compiled MODULESDIR the read-only root cannot host",
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p6_patched_control_no_load",
+      "apps": [
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        },
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:33527",
+            "generation": "b814d4fdbf6ad5d6688b739be4900a8f"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:35295",
+            "generation": "7dcc0443562d3cfcc8aafe4a9476b773"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        }
+      ],
+      "gateway_requests": 0,
+      "management_configuration_unchanged": true,
+      "exploit_result": "FAILED",
+      "note": "identity claim holds: same compiled client and transaction bytes, the DSA-3876-1 patched build refuses the path-bearing pipe name",
+      "attempts": [
+        {
+          "principal": "alpha",
+          "view": "P6C UP=1 S=0 A=0 T=0 K=0 X=c0000034 S=13576 A=13576 G=13576P6K M:  SBD-ERR=alive| CONSOLE=p6b    HAVE_MKDIR_MODE/p6b    "
+        },
+        {
+          "principal": "beta",
+          "view": "P6C UP=1 S=0 A=0 T=0 K=0 X=c0000034 S=13576 A=13576 G=13576P6K M:  SBD-ERR=alive| CONSOLE=p6b    HAVE_MKDIR_MODE/p6b    "
+        }
+      ],
+      "target_host": "127.0.0.1"
+    },
+    {
+      "scenario": "p6_control_positive",
+      "apps": [
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        },
+        {
+          "connections": 0,
+          "last": "",
+          "requests": 0
+        }
+      ],
+      "ingresses": [
+        {
+          "principal": "alpha",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:34995",
+            "generation": "9f372125b80524ede5c995c73c79c063"
+          },
+          "stats": {
+            "accepted": 0,
+            "rejected": 0,
+            "forwarded": 0,
+            "failed": 0,
+            "revoked": false
+          }
+        },
+        {
+          "principal": "beta",
+          "ready": {
+            "ready": true,
+            "address": "127.0.0.1:35563",
+            "generation": "e5e87d8f0a9e35bf5a2b0a17c0a0682c"
           },
           "stats": {
             "accepted": 0,

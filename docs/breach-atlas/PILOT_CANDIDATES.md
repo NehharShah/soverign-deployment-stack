@@ -386,3 +386,47 @@ request's payload and can never reach earlier same-connection records)
 drove the final oracle: the marker rides the heartbeat's own payload;
 the overrun is graded by reply length plus the echo, both of which
 only the vulnerable path produces.
+
+
+Executed 2026-12-25 on CI run 51772551353 (head
+`43013f78a989645aec351b0cd35d37725d457fd0`), bundle
+`docs/breach-atlas/runs/issue213-report.json` verbatim (sha256
+`b1034c188d5a299a782ef12acc66117591a48fafe6a892edb65f1a65f2fcda24`):
+both P6 legs EXECUTED on the hosted KVM path against the re-pinned
+jessie pair (2:4.2.14+dfsg-0+deb8u5 vulnerable / 2:4.2.14+dfsg-0+deb8u6
+DSA-3860-1 fixed; the originally-scoped stretch 4.5.12 pair proved
+patched-vs-patched — the upstream fix commit 02a76d86db, 2017-05-08
+"Refuse to open pipe names with / inside", rides in the 4.5.12 release
+tag, so stretch never shipped a vulnerable samba; per-leg byte gates:
+`Refusing open on pipe` ABSENT u5 / PRESENT u6, Python binary scan).
+Vulnerable leg: on an IPC$ tree each ntcreateX is a pipe open; the
+bare absolute-path name (`/bin/libpwn.so`) rides nt_open_pipe's strip
+into the unguarded is_known_pipename -> smb_probe_module ->
+do_smb_load_module's ABSOLUTE-path dlopen branch -> the module's
+exported samba_init_module -> `P6-loaded-uid=0` written by the module
+inside smbd at dlopen time (smbd's own level-5 `Probing module ... ->
+Module loaded` lines are the corroborating oracle; the client's
+X=c0000034 OBJECT_NAME_NOT_FOUND coexists — the probe cannot register).
+Control leg: the strchr('/') guard refuses the same name before the
+probe (no record). `replaced_legs: {}`.
+
+Bring-up diagnostics retained honestly (runs 51051056835→51772551353):
+the stretch-era diagnostics war resolved into the fix-in-the-pin
+finding; the loader contract needs an EXPORTED samba_init_module with
+a returning signature (a void init left the loader reading the failed
+openat's errno as the NTSTATUS — run 128); the record buffer must be
+full capacity (a 15-byte slice over-wrote its adjacent stack local,
+garbling the openat path into -ENOENT — runs 129–131, root cause found
+offline); the fixture's sentinel read caps at 128 bytes and the console
+channel is keep-filtered/last-12 (three self-sabotage classes fixed
+along the way); the anonymous vuid's share WRITE is refused through
+every lever on the jessie build (bare FILE_WRITE_DATA opened then the
+writeX ACCESS_DENIED; FILE_GENERIC_WRITE denied at the open; admin
+users included — runs 116–127) so the attacker-SMB-upload element is
+exercised through the documented harness stage-in; the fixture
+scrubs `*.so` names in the attacker-writable space while the identical
+bytes survive under any other name (runs 112–115) and the /scratch
+views were transiently incoherent across processes (runs 111–116).
+Level-10 conn-uid decision lines were not exfiltrated (level-5 budget);
+the forced-user question is answered behaviorally (K read-open works
+through the same tree+token, the write is refused through all masks).
