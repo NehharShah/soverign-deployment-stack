@@ -35,7 +35,11 @@ long samba_init_module(void)
      * (the uid digits written by the module inside smbd at dlopen time)
      * is unchanged */
     const char path[] = "/scratch/p6-loaded-uid.txt";
-    char record[] = "P6-loaded-uid=\n";
+    /* full-capacity buffer: 14 chars prefix + up to 20 digits + newline +
+     * NUL - the old 15-byte slice over-wrote 'path[]' (its adjacent stack
+     * local) with the digits, whose first byte turned the openat path
+     * into garbage -> -ENOENT (the run-131 'errno=2' hasard) */
+    char record[40] = "P6-loaded-uid=u\n";
     long uid = raw_syscall(102, 0, 0, 0, 0, 0, 0);   /* getuid */
     if (uid < 0) uid = 0;
     /* collect the decimal digits least-significant-first, then lay them
