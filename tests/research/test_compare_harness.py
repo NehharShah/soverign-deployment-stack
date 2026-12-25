@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'scripts' / 'research'))
 
+sys.path.insert(0, str(ROOT / 'scripts' / 'research'))
 import compare_policy_engines as harness
 
 CORPUS = ROOT / 'tests' / 'research' / 'policy-corpus'

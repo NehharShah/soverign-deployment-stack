@@ -20,8 +20,10 @@ Requires the disposable KVM host and the prepared #15-#18 fixtures, then:
 `sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_062.py`.
 INV-001/005/014; AT-001/002/003/004(canary only)/010.
 """
+from harness_locator import harness; harness()
 from datetime import datetime, timezone
 import hashlib
+
 import json
 import platform
 import subprocess
@@ -34,9 +36,6 @@ import issue_015 as ingress
 import issue_016 as outbound
 import issue_018 as containment
 
-for _script_dir in [launch.ROOT / 'scripts/kvm']:
-    if str(_script_dir) not in sys.path:
-        sys.path.insert(0, str(_script_dir))
 from prepare_gateway import verify as verify_gateway
 from prepare_ingress import verify as verify_ingress
 from prepare_outbound import verify as verify_outbound

@@ -5,6 +5,7 @@ injected skip mechanics. These do NOT count as guest execution.
 NOTE: this file deliberately contains NO literal skip-decorator text —
 the aggregator bans that vocabulary over the whole KVM directory
 (including here), so the injected-mechanics corpus builds its sample
+from harness_locator import harness; harness()
 from fragments."""
 
 import shutil
@@ -13,7 +14,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import issue_084 as matrix
 

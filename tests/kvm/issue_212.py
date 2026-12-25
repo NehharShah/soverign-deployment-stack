@@ -24,6 +24,7 @@ Requires scripts/kvm/prepare*.py preparation and a disposable KVM host (root
 A non-reproducing exploit records FAILED plus the recorded limitation.
 """
 
+from harness_locator import harness; harness()
 import hashlib
 import json
 from pathlib import Path
@@ -34,7 +35,6 @@ import tempfile
 import time
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import issue_010 as launch
 import issue_017

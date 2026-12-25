@@ -19,6 +19,7 @@ a skip. If the exploit does not reproduce the honest result is FAILED plus
 the recorded limitation — never silent.
 """
 
+from harness_locator import harness; harness()
 import json
 import os
 from pathlib import Path
@@ -29,7 +30,6 @@ import subprocess
 import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import issue_010 as launch
 import issue_017

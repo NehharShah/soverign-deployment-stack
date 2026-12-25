@@ -1,5 +1,6 @@
 """Offline checks of the issue-017 PHP interpreter pin and structural validation; no KVM."""
 
+from harness_locator import harness; harness()
 import json
 from pathlib import Path
 import re
@@ -9,7 +10,6 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'scripts/kvm'))
 
 from prepare_rce import PT_DYNAMIC, PT_INTERP, require_static_x86_64_elf
 
