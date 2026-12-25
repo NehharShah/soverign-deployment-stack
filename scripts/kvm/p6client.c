@@ -21,7 +21,7 @@
  *   X  NT_CREATE_ANDX on \PIPE\/scratch/share/libpwn.so — the published CVE
  *      path: the vulnerable is_known_pipename stats the absolute pipe path
  *      and dlopens it (the module constructor writes the sentinel); the
- *      DSA-3876-1 patched build refuses path-bearing pipe names.
+ *      DSA-3860-1 patched build refuses path-bearing pipe names.
  *
  * Publication is one bounded line, "P6C UP=1 S=0 A=0 T=0 K=0 X=0" on the
  * full-success path, or "P6C <stage>=F st=<ntstatus> tail=<hex>" at the

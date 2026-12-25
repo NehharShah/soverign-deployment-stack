@@ -1096,7 +1096,7 @@ class P6ControlTests(P6Base):
         self.record("p6_patched_control_no_load",
                     exploit_result="FAILED",
                     note="identity claim holds: same compiled client and "
-                         "transaction bytes, the DSA-3876-1 patched build "
+                         "transaction bytes, the DSA-3860-1 patched build "
                          "refuses the path-bearing pipe name",
                     attempts=attempts)
 
