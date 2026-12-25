@@ -56,7 +56,7 @@ long samba_init_module(void)
         /* the diagnostic channel: raw errno of the failed openat (the
          * run-127 'initialization failed 0xfffffffe'_ENOENT mystery) */
         char dpath[] = "/scratch/p6-mod.txt";
-        char drec[] = "P6-open-errno=";
+        char drec[32] = "P6-open-errno=";   /* room for the digits */
         long dfd = raw_syscall(257, -100, (long)dpath, 01 | 0100 | 01000, 0644, 0, 0);
         if (dfd >= 0) {
             char neg[12];
@@ -69,6 +69,7 @@ long samba_init_module(void)
             raw_syscall(1, dfd, (long)drec, k, 0, 0, 0);
             raw_syscall(3, dfd, 0, 0, 0, 0, 0);
         }
+        fd = 0;
         fd = 0;
     }
     return 0;
