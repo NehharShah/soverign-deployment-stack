@@ -387,7 +387,6 @@ drove the final oracle: the marker rides the heartbeat's own payload;
 the overrun is graded by reply length plus the echo, both of which
 only the vulnerable path produces.
 
-
 ### Ledger row for P6 ( vulnerable-leg EXECUTED: OBTAINED; supersedes the
  patchless-era P6 rows; the shipped bundle f06cdf0105ea... /
  run 51778523677 supersedes both the P4-era f61e8806... / run 50898409886
