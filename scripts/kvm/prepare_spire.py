@@ -237,6 +237,8 @@ def main():
         "}\n"
     )
     agent_log = (STATE / "spire-agent.log").open("wb")
+    # The disk KeyManager writes into its directory but never creates it.
+    (STATE / "spire-agent-keys").mkdir(exist_ok=True)
     agent = subprocess.Popen(
         [str(agent_bin), "run", "-config", str(agent_config), "-joinToken", join_token],
         stdout=agent_log, stderr=subprocess.STDOUT, start_new_session=True,
