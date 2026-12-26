@@ -124,7 +124,7 @@ def main():
         archive.unlink()
     for binary in (server_bin, agent_bin):
         binary.chmod(0o544)
-        version = subprocess.run([str(binary), "version"], capture_output=True, text=True)
+        version = subprocess.run([str(binary), "--version"], capture_output=True, text=True)
         version_out = (version.stdout + version.stderr).strip()
         require(
             f"SPIRE {SPIRE_VERSION}" in version_out or SPIRE_VERSION in version_out,
