@@ -247,8 +247,8 @@ def main():
                 "spire-agent exited early; log tail:\n"
                 + open(STATE / "spire-agent.log").read()[-3000:]
             )
-        agents = run_safe(server_bin, ["agent", "list", "-socketPath", str(STATE / "spire-server.sock")])
-        if agents and "join_token" in agents:
+        agents, code = run_text(server_bin, ["agent", "list", "-socketPath", str(STATE / "spire-server.sock")])
+        if code == 0 and "join_token" in agents:
             break
         time.sleep(0.5)
     else:
@@ -320,13 +320,19 @@ def main():
 def run_effective_exit(binary, arguments):
     """A readiness probe: True ONLY on a zero exit (stderr clinging to
     a failing CLI call never counts as health)."""
+    text, code = run_text(binary, arguments)
+    return code == 0
+
+
+def run_text(binary, arguments):
+    """The probe's full output and exit status, crash-tolerant."""
     try:
         completed = subprocess.run(
             [str(binary)] + arguments, capture_output=True, text=True, timeout=30
         )
-        return completed.returncode == 0
+        return completed.stdout + completed.stderr, completed.returncode
     except (OSError, subprocess.TimeoutExpired):
-        return False
+        return "", 1
 
 
 if __name__ == "__main__":
