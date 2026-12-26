@@ -325,6 +325,25 @@ impl NodeDeployGate {
         self.registry.revoke(grant_id).map_err(map_registry_error)
     }
 
+    /// The replacement path: re-bind the SAME principals to a new
+    /// instance generation of the grant. Delegated whole to the
+    /// registry, whose contract is already the issue's requirement:
+    /// the durable reservation, budget totals and epoch carry over
+    /// UNCHANGED (replacement never resets accounting), and every
+    /// presented tuple field is re-checked. A control plane could have
+    /// sent a fresh admission to fake a replacement; the fresh nonce
+    /// would still consume the same ceiling slot and re-serve the same
+    /// tuple — this path is the explicit, non-inflating composition.
+    pub fn replace(
+        &mut self,
+        grant_id: u64,
+        presented: &crate::grant::BindingPresentation<'_>,
+    ) -> Result<DeploymentGrant, DeployError> {
+        self.registry
+            .replace_binding(grant_id, presented)
+            .map_err(map_registry_error)
+    }
+
     /// The approved grant snapshot, read-only.
     pub fn grant(&self, grant_id: u64) -> Result<DeploymentGrant, DeployError> {
         self.registry.grant(grant_id).map_err(map_registry_error)
