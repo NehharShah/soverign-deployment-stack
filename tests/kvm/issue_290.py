@@ -47,7 +47,8 @@ from prepare_bridge import verify as verify_bridge
 from prepare_ingress import verify as verify_ingress
 from prepare_gateway import verify as verify_gateway
 
-OBSERVATIONS = []
+# The observations land in issue_015's module list through the inherited
+# record(); this lane reads that list back for the report.
 
 
 def http(host, body=b'hello'):
@@ -158,7 +159,7 @@ def main():
                   failures=len(result.failures), errors=len(result.errors),
                   skipped=len(result.skipped), assets=assets, bridge_build=build,
                   ingress_build=ingress_build, gateway_build=gateway_build,
-                  observations=OBSERVATIONS, machines=launch.RECORDS,
+                  observations=issue_015.OBSERVATIONS, machines=launch.RECORDS,
                   scenarios=transport.OBSERVATIONS,
                   diagnostics=[text for _, text in result.failures + result.errors],
                   scope='single-node composed deployment of a benign HTTP example on '
@@ -180,7 +181,8 @@ def main():
     isolated = all(record['guest_inventory']['net'] == ['lo']
                    for record in launch.RECORDS)
     return (0 if result.wasSuccessful() and result.testsRun == 3 and not result.skipped
-            and complete and isolated and len(OBSERVATIONS) == 4 else 1)
+            and complete and isolated
+            and len(issue_015.OBSERVATIONS) == 4 else 1)
 
 
 if __name__ == '__main__':
