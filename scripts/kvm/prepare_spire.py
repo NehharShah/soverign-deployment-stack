@@ -218,6 +218,10 @@ def main():
         f"    data_dir = \"{STATE / 'spire-agent-data'}\"\n"
         f"    socket_path = \"{STATE / 'spire-agent.sock'}\"\n"
         "    log_level = \"INFO\"\n"
+        "    # Fixture-only: the join token attests the NODE; the bootstrap
+    # skip is safe precisely because the fixture is loopback-bound and
+    # dies with the job (documented trust assumption).
+    "    insecure_bootstrap = true\n"
         "}\n"
         "plugins {\n"
         "    NodeAttestor \"join_token\" {\n"
