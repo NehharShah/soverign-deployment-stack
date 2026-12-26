@@ -44,9 +44,14 @@
   disposable Vault dev server driving the EXISTING VaultLeaseBroker
   wire frames via a broker adapter on the KVM dispatch lane
   (docs/evidence/291.md documents the plan + conformance matrix).
-  Remaining tranches: SPIRE live limb, IdP-config digest coverage
-  (done in tranche 2), AWS disposition (UNVERIFIED unless separately
-  authorized). Then ascending #292-#296.
+  Tranche 3 CLOSED 2026-12-26: PR #340 squash-merged at bb37a19 -
+  the live Vault limb is OBSERVED on the CI lane (dispatch run
+  51995416003; real disposable Vault 1.16.3 + PostgreSQL engine; all
+  5 live tests green; fresh cold review SHIP 0 CRITICAL/0 HIGH with
+  the expiry pre-dispatch gate + custody-language resolutions in).
+  Remaining: SPIRE live limb (matrix SPIFFE row PENDING), AWS
+  disposition (UNVERIFIED unless separately authorized), then close
+  #291. Then ascending #292-#296.
 - History: 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
