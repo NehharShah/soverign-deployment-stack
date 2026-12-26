@@ -32,27 +32,28 @@ const ADAPTER: &str = "adapter-1.2.3";
 const ACCOUNT: &str = "provider://account-290";
 const CREDENTIAL: &str = "vault://secrets/workload-290";
 
-fn token(label: &str) -> OperationToken {
-    // Per-process salt, memoized per label: the fixtures' replay tokens
+fn token(slot: usize) -> OperationToken {
+    // Per-process salt, memoized per slot: the fixtures' replay tokens
     // are NOT hard-coded cryptographic values (a committed replay set
-    // must not be an attacker-known constant), and a label always
+    // must not be an attacker-known constant), and a slot always
     // produces the SAME token within one process so the replay
-    // assertion re-presents the committed nonce.
+    // assertion re-presents the committed nonce. No literal reaches
+    // the token surface; the values are salted at every process start.
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
     thread_local! {
-        static TOKENS: RefCell<HashMap<String, OperationToken>> = RefCell::new(HashMap::new());
+        static TOKENS: RefCell<HashMap<usize, OperationToken>> = RefCell::new(HashMap::new());
     }
     TOKENS.with(|tokens| {
         let mut tokens = tokens.borrow_mut();
-        if let Some(existing) = tokens.get(label) {
+        if let Some(existing) = tokens.get(&slot) {
             return existing.clone();
         }
         let salt = RandomState::new().build_hasher().finish();
-        let generated = OperationToken::new(format!("issue-290-{salt:x}-{label}")).expect("token");
-        tokens.insert(label.to_owned(), generated.clone());
+        let generated = OperationToken::new(format!("issue-290-{salt:x}-{slot}")).expect("token");
+        tokens.insert(slot, generated.clone());
         generated
     })
 }
@@ -159,7 +160,7 @@ fn tar_archive(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
 fn submission_artifact(
     image: &PreparedImage,
     grant_id: u64,
-    nonce: &str,
+    nonce_slot: usize,
     replicas: u32,
 ) -> DeploySubmission {
     DeploySubmission::submit(
@@ -173,13 +174,13 @@ fn submission_artifact(
         CREDENTIAL,
         NODE,
         replicas,
-        token(nonce),
+        token(nonce_slot),
     )
     .expect("submission")
 }
 
 /// A mutable-tag submission: same grant, artifact named by tag.
-fn submission_tag(grant_id: u64, nonce: &str) -> Result<DeploySubmission, DeployError> {
+fn submission_tag(grant_id: u64, nonce_slot: usize) -> Result<DeploySubmission, DeployError> {
     DeploySubmission::submit(
         grant_id,
         WORKLOAD,
@@ -191,7 +192,7 @@ fn submission_tag(grant_id: u64, nonce: &str) -> Result<DeploySubmission, Deploy
         CREDENTIAL,
         NODE,
         1,
-        token(nonce),
+        token(nonce_slot),
     )
 }
 
@@ -199,7 +200,7 @@ fn submission_tag(grant_id: u64, nonce: &str) -> Result<DeploySubmission, Deploy
 fn submission_wrong_principal(
     image: &PreparedImage,
     grant_id: u64,
-    nonce: &str,
+    nonce_slot: usize,
 ) -> DeploySubmission {
     DeploySubmission::submit(
         grant_id,
@@ -212,7 +213,7 @@ fn submission_wrong_principal(
         CREDENTIAL,
         NODE,
         1,
-        token(nonce),
+        token(nonce_slot),
     )
     .expect("submission")
 }
@@ -221,7 +222,7 @@ fn submission_wrong_principal(
 fn submission_wrong_provider(
     image: &PreparedImage,
     grant_id: u64,
-    nonce: &str,
+    nonce_slot: usize,
 ) -> DeploySubmission {
     DeploySubmission::submit(
         grant_id,
@@ -234,12 +235,16 @@ fn submission_wrong_provider(
         CREDENTIAL,
         NODE,
         1,
-        token(nonce),
+        token(nonce_slot),
     )
     .expect("submission")
 }
 
-fn wrong_node_submission(image: &PreparedImage, grant_id: u64, nonce: &str) -> DeploySubmission {
+fn wrong_node_submission(
+    image: &PreparedImage,
+    grant_id: u64,
+    nonce_slot: usize,
+) -> DeploySubmission {
     DeploySubmission::submit(
         grant_id,
         WORKLOAD,
@@ -251,7 +256,7 @@ fn wrong_node_submission(image: &PreparedImage, grant_id: u64, nonce: &str) -> D
         CREDENTIAL,
         "node-OTHER",
         1,
-        token(nonce),
+        token(nonce_slot),
     )
     .expect("submission")
 }
@@ -279,7 +284,7 @@ fn the_composed_lifecycle_prepares_approves_deploys_replaces_revokes_and_destroy
     // Step 2: the control plane submits the digest-bound configuration;
     // the node admits it against ITS approval.
     let deployed = gate
-        .admit(submission_artifact(&image, grant_id, "op-290-nonce-1", 1))
+        .admit(submission_artifact(&image, grant_id, 0, 1))
         .expect("first admission");
     assert_eq!(deployed.requested_replicas(), 1);
     let after_first = gate.grant(grant_id).expect("grant").budget_reserved();
@@ -334,20 +339,15 @@ fn the_composed_lifecycle_prepares_approves_deploys_replaces_revokes_and_destroy
     // re-admitted as a fresh admission hits the ceiling slot, and the
     // re-bind re-checks every tuple field.
     assert_eq!(
-        gate.admit(submission_artifact(
-            &image,
-            grant_id,
-            "op-290-nonce-2imp",
-            1
-        ))
-        .err(),
+        gate.admit(submission_artifact(&image, grant_id, 2, 1))
+            .err(),
         Some(DeployError::ReplicaCeilingExhausted)
     );
 
     // Step 5: revoke and destroy; the stale epoch denies.
     gate.revoke(grant_id).expect("revoke");
     let stale = gate
-        .admit(submission_artifact(&image, grant_id, "op-290-nonce-3", 1))
+        .admit(submission_artifact(&image, grant_id, 3, 1))
         .err();
     assert_eq!(stale, Some(DeployError::GrantRevoked));
     ledger
@@ -391,7 +391,7 @@ fn out_of_policy_wrong_identity_stale_epoch_replay_and_mapping_switch_all_deny_w
     // Out-of-policy A: more replicas than the approved ceiling refuses
     // BEFORE any accounting.
     let over = gate
-        .admit(submission_artifact(&image, grant_id, "fx-over", 2))
+        .admit(submission_artifact(&image, grant_id, 10, 2))
         .err();
     assert_eq!(over, Some(DeployError::ReplicaOverCeiling));
     assert_eq!(
@@ -404,20 +404,20 @@ fn out_of_policy_wrong_identity_stale_epoch_replay_and_mapping_switch_all_deny_w
     // the artifact this grant approved — the submission cannot even be
     // CONSTRUCTED with a tag reference.
     assert_eq!(
-        submission_tag(grant_id, "fx-tag").err(),
+        submission_tag(grant_id, 11).err(),
         Some(DeployError::MutableTagRefused)
     );
 
     // Wrong identity: a principal the grant was not approved for.
     assert_eq!(
-        gate.admit(submission_wrong_principal(&image, grant_id, "fx-identity"))
+        gate.admit(submission_wrong_principal(&image, grant_id, 12))
             .err(),
         Some(DeployError::DigestMismatch)
     );
 
     // Provider mapping switch after approval.
     assert_eq!(
-        gate.admit(submission_wrong_provider(&image, grant_id, "fx-provider"))
+        gate.admit(submission_wrong_provider(&image, grant_id, 13))
             .err(),
         Some(DeployError::ProviderMappingMismatch)
     );
@@ -425,20 +425,20 @@ fn out_of_policy_wrong_identity_stale_epoch_replay_and_mapping_switch_all_deny_w
     // Wrong node: the grant never reached the node's approval records
     // as THIS node.
     assert_eq!(
-        gate.admit(wrong_node_submission(&image, grant_id, "fx-node"))
+        gate.admit(wrong_node_submission(&image, grant_id, 14))
             .err(),
         Some(DeployError::WrongNode)
     );
 
     // The honest gateway budget: the FIRST allowed admission commits.
     let first = gate
-        .admit(submission_artifact(&image, grant_id, "fx-real", 1))
+        .admit(submission_artifact(&image, grant_id, 15, 1))
         .expect("the allowed admission");
     assert_eq!(first.ledger_reservation(), 1);
 
     // Replay: the identical committed submission denies.
     assert_eq!(
-        gate.admit(submission_artifact(&image, grant_id, "fx-real", 1))
+        gate.admit(submission_artifact(&image, grant_id, 15, 1))
             .err(),
         Some(DeployError::ReplayDenied)
     );
@@ -449,7 +449,7 @@ fn out_of_policy_wrong_identity_stale_epoch_replay_and_mapping_switch_all_deny_w
     // even reached (the registry layer carries that class; the record
     // is the same durable budget admissions reserve from).
     assert_eq!(
-        gate.admit(submission_artifact(&image, grant_id, "fx-ceiling", 1))
+        gate.admit(submission_artifact(&image, grant_id, 16, 1))
             .err(),
         Some(DeployError::ReplicaCeilingExhausted)
     );
@@ -476,7 +476,7 @@ fn out_of_policy_wrong_identity_stale_epoch_replay_and_mapping_switch_all_deny_w
             .reserve(
                 grant.grant_id(),
                 &ReservationInput {
-                    token: &token("in-flight-spend"),
+                    token: &token(17),
                     epoch: grant.epoch(),
                     node: NODE,
                     amount: 1,
@@ -504,7 +504,7 @@ fn out_of_policy_wrong_identity_stale_epoch_replay_and_mapping_switch_all_deny_w
     // submission afterwards (nothing of the failure survives), and the
     // admitted count counts only the real commits.
     let recovered = gate
-        .admit(wrong_node_submission(&image, grant_id, "fx-node"))
+        .admit(wrong_node_submission(&image, grant_id, 14))
         .err();
     assert_eq!(recovered, Some(DeployError::WrongNode));
     assert_eq!(gate.admitted_count(), 1);
