@@ -145,6 +145,11 @@ jobs:
           sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_062.py
       - name: Exercise the composed single-node deployment lifecycle (issue 290)
         run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_290.py
+      - name: Prepare the disposable live-Vault fixtures (issue 291 tranche 3)
+        run: python3 scripts/kvm/prepare_vault.py
+      - name: Drive the live VaultLeaseBroker exchanges against the real disposable Vault (issue 291 tranche 3)
+        run: |
+          sudo env SOVEREIGN_291_LIVE=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" cargo test --locked --test issue_291b -- --ignored --nocapture
       - name: Retain experiment evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -32,13 +32,21 @@
   residual M3 tail (P8 ImageTragick decision, P9 ImageMagick
   CVE-2022-44268, P10 libssh CVE-2018-10933, ten-bundle index) is
   enumerated in docs/evidence/213.md and the plan. Live backlog 2026-12-26:
-  #290-#296 (the P0/P1 customer cluster). ACTIVE: #290
-  (single-node deployment lifecycle reference) - branch
-  issue-290-deploy-path, offline limb merged candidate at b4f8d56
-  (tests/issue_290.rs 3/3 + MapDeployGate replace passthrough; KVM
-  limb tests/kvm/issue_290.py wired to the dispatch job; dispatch run
-  51901446203 in flight; evidence docs/evidence/290.md, ExecPlan
-  docs/evidence/290-plan.md). Then ascending #291-#296.
+  #290-#296 (the P0/P1 customer cluster). #290 CLOSED (PR #336 -> 9a97f25, post-merge main green incl KVM+delivery).
+  ACTIVE: #291 (live enterprise identity + brokered credential
+  integrations) - multi-tranche: tranche 1 merged (PR #337 ->
+  f36c071, real RS256/JWKS oidc_verify layer feeding the unchanged
+  #070 gate), tranche 2 merged (PR #339 -> 6e55f1e, identity-config
+  digests bound into the grant/deploy path, named
+  IdentityDigestMismatch/IdentityTrustMismatch classes, evidence
+  record_lines carry identity-config). Tranche 3 (branch
+  issue-291-tranche3-live-broker): the live Vault limb - pinned
+  disposable Vault dev server driving the EXISTING VaultLeaseBroker
+  wire frames via a broker adapter on the KVM dispatch lane
+  (docs/evidence/291.md documents the plan + conformance matrix).
+  Remaining tranches: SPIRE live limb, IdP-config digest coverage
+  (done in tranche 2), AWS disposition (UNVERIFIED unless separately
+  authorized). Then ascending #292-#296.
 - History: 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
