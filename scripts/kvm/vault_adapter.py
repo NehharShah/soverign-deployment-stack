@@ -49,6 +49,29 @@ def vault(method, path, payload):
         return 0, {}
 
 
+def emit_vault_error(state, frame, status, body):
+    """A Vault-side failure becomes the WIRE's enumerated error class.
+
+    The broker's ErrorResponseFrame accepts exactly unavailable / denied
+    / not_found - anything else is refused as malformed, so free-form
+    codes never reach it. The raw status and a body snippet go to
+    stderr (visible in the CI log, never onto the wire)."""
+    if status in (0, 500, 502, 503):
+        wire_kind = "unavailable"
+    elif status == 404:
+        wire_kind = "not_found"
+    elif status == 403:
+        wire_kind = "denied"
+    else:
+        wire_kind = "unavailable"
+    sys.stderr.write(
+        json.dumps({"adapter_vault_failure": status, "body": str(body)[:400]}) + "\n"
+    )
+    sys.stderr.flush()
+    sys.stdout.write(json.dumps(error_frame(state, frame, wire_kind)) + "\n")
+    sys.stdout.flush()
+
+
 def error_frame(state, frame, text):
     return {
         "kind": "vault_lease_error",
@@ -85,7 +108,7 @@ def main():
     if kind == "vault_lease_request":
         status, body = vault("POST", state["mount"], {"ttl": f"{state['ttl_seconds']}s"})
         if status != 200:
-            sys.stdout.write(json.dumps(error_frame(state, frame, "VAULT_ERROR")) + "\n")
+            emit_vault_error(state, frame, status, body)
             return
         lease_id = body.get("lease_id", "")
         credential = body.get("data", {})
@@ -93,7 +116,7 @@ def main():
         # lease handle. Both are verified present, then the credential
         # is dropped - only the handle crosses the frame.
         if not lease_id or not credential:
-            sys.stdout.write(json.dumps(error_frame(state, frame, "VAULT_SHAPE")) + "\n")
+            sys.stdout.write(json.dumps(error_frame(state, frame, "unavailable")) + "\n")
             return
         response = {
             "kind": "vault_lease_response",
@@ -120,7 +143,7 @@ def main():
             "increment": requested_ttl_ms // 1000,
         })
         if status != 200:
-            sys.stdout.write(json.dumps(error_frame(state, frame, "VAULT_LEASE_GONE")) + "\n")
+            emit_vault_error(state, frame, status, body)
             return
         response = {
             "kind": "vault_lease_renew_response",
@@ -138,7 +161,7 @@ def main():
             return
         status, body = vault("PUT", "sys/leases/revoke", {"lease_id": lease_id})
         if status != 204:
-            sys.stdout.write(json.dumps(error_frame(state, frame, "VAULT_LEASE_GONE")) + "\n")
+            emit_vault_error(state, frame, status, body)
             return
         response = {
             "kind": "vault_lease_revoke_response",
