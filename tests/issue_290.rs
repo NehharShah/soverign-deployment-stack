@@ -32,6 +32,31 @@ const ADAPTER: &str = "adapter-1.2.3";
 const ACCOUNT: &str = "provider://account-290";
 const CREDENTIAL: &str = "vault://secrets/workload-290";
 
+fn token(label: &str) -> OperationToken {
+    // Per-process salt, memoized per label: the fixtures' replay tokens
+    // are NOT hard-coded cryptographic values (a committed replay set
+    // must not be an attacker-known constant), and a label always
+    // produces the SAME token within one process so the replay
+    // assertion re-presents the committed nonce.
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    thread_local! {
+        static TOKENS: RefCell<HashMap<String, OperationToken>> = RefCell::new(HashMap::new());
+    }
+    TOKENS.with(|tokens| {
+        let mut tokens = tokens.borrow_mut();
+        if let Some(existing) = tokens.get(label) {
+            return existing.clone();
+        }
+        let salt = RandomState::new().build_hasher().finish();
+        let generated = OperationToken::new(format!("issue-290-{salt:x}-{label}")).expect("token");
+        tokens.insert(label.to_owned(), generated.clone());
+        generated
+    })
+}
+
 /// A digest-pinned OCI image reference for a benign HTTP workload:
 /// the tar layer is a real (bounded) archive, stored under its own
 /// verified digest, ingested through the strict manifest path, and the
@@ -148,7 +173,7 @@ fn submission_artifact(
         CREDENTIAL,
         NODE,
         replicas,
-        OperationToken::new(nonce).expect("token"),
+        token(nonce),
     )
     .expect("submission")
 }
@@ -166,7 +191,7 @@ fn submission_tag(grant_id: u64, nonce: &str) -> Result<DeploySubmission, Deploy
         CREDENTIAL,
         NODE,
         1,
-        OperationToken::new(nonce).expect("token"),
+        token(nonce),
     )
 }
 
@@ -187,7 +212,7 @@ fn submission_wrong_principal(
         CREDENTIAL,
         NODE,
         1,
-        OperationToken::new(nonce).expect("token"),
+        token(nonce),
     )
     .expect("submission")
 }
@@ -209,7 +234,7 @@ fn submission_wrong_provider(
         CREDENTIAL,
         NODE,
         1,
-        OperationToken::new(nonce).expect("token"),
+        token(nonce),
     )
     .expect("submission")
 }
@@ -226,7 +251,7 @@ fn wrong_node_submission(image: &PreparedImage, grant_id: u64, nonce: &str) -> D
         CREDENTIAL,
         "node-OTHER",
         1,
-        OperationToken::new(nonce).expect("token"),
+        token(nonce),
     )
     .expect("submission")
 }
@@ -451,7 +476,7 @@ fn out_of_policy_wrong_identity_stale_epoch_replay_and_mapping_switch_all_deny_w
             .reserve(
                 grant.grant_id(),
                 &ReservationInput {
-                    token: &OperationToken::new("in-flight-spend").expect("token"),
+                    token: &token("in-flight-spend"),
                     epoch: grant.epoch(),
                     node: NODE,
                     amount: 1,
