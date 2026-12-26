@@ -1261,6 +1261,19 @@ impl VaultLeaseBroker {
         transport: &mut dyn VaultTransport,
         now: Instant,
     ) -> RenewOutcome {
+        // The expiry gate is PRE-DISPATCH: a dead handle sends nothing
+        // to the broker's transport, exactly like the revoked-door
+        // check in renew_dispatch (live review LOW-1).
+        if now >= lease.expires_at() {
+            return RenewOutcome::Denied {
+                audit: self.audit(
+                    Decision::Deny,
+                    DenyClass::LeaseExpired,
+                    Outcome::NoSideEffect,
+                ),
+                error: VaultError::LeaseExpired,
+            };
+        }
         let frame = match self.renew_dispatch(lease) {
             Ok(frame) => frame,
             Err(error) => {

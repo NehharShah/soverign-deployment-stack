@@ -205,7 +205,7 @@ def main():
         "max_ttl": f"{MAX_TTL_SECONDS}s",
     })
 
-    # 5. The state record the adaptFES r and the live limb consume.
+    # 5. The state record the adapter and the live limb consume.
     record = {
         "commit_currency": datetime.now(timezone.utc).isoformat(),
         "vault_binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),

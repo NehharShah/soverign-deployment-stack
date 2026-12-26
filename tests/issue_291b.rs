@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 use sovereign::connector::{CredentialRef, Endpoint};
 use sovereign::secrets::SecretAllocation;
 use sovereign::vault::{
-    AcquireOutcome, Decision, MountPath, Outcome, RenewOutcome, RevokeOutcome, VaultError,
-    VaultLeaseBroker, VaultLeaseRequest, VaultRoleConfig, VaultTransport,
+    AcquireOutcome, AcquireResult, Decision, MountPath, Outcome, RenewOutcome, RevokeOutcome,
+    VaultError, VaultLeaseBroker, VaultLeaseRequest, VaultRoleConfig, VaultTransport,
 };
 
 const MOUNT: &str = "sovereign-291/creds/payments-readonly";
@@ -146,8 +146,12 @@ impl Drop for AdapterTransport {
     }
 }
 
-/// Adversarial: EVERY byte that crossed the wire in both directions
-/// must be free of credential material; frames carry handles only.
+/// Custody check over EVERY byte that crossed the wire in both
+/// directions: no credential-adjacent marker may appear anywhere. This
+/// is a heuristic SCREEN on top of the real guarantee - the broker's
+/// strict deny_unknown_fields frames refuse any response field beyond
+/// the approved handle-only shape - not a proof that arbitrary leaked
+/// VALUES are detectable.
 fn assert_wire_carries_no_credentials(transport: &AdapterTransport) {
     let text = String::from_utf8_lossy(&transport.captured_wire).to_lowercase();
     for marker in ["username", "password", "credential", "secret"] {
@@ -365,5 +369,72 @@ fn the_transport_seam_is_part_of_the_approved_surface() {
             assert_eq!(audit.outcome(), Outcome::ResponseRejected);
         }
         _ => panic!("a lying answer must refuse"),
+    }
+}
+
+/// A transport that must NEVER be called: any exchange is a test
+/// failure, so `no dispatch` is provable, not assumed.
+struct NoDispatchTransport;
+impl VaultTransport for NoDispatchTransport {
+    fn exchange(&mut self, _frame: &[u8]) -> Result<Vec<u8>, VaultError> {
+        panic!("an expired lease must not touch the wire");
+    }
+}
+
+/// A NON-live (offline) gate for the expiry pre-check: a one-second
+/// approved TTL, a real two-phase grant accepted by the broker, and a
+/// renewal AFTER expiry denied with `LeaseExpired` before any byte
+/// would have crossed the transport (live review LOW-1).
+#[test]
+fn an_expired_lease_renews_with_no_wire_dispatch() {
+    let config = VaultRoleConfig::new(
+        allocation(),
+        MountPath::new(MOUNT).expect("mount"),
+        "app-role",
+        Duration::from_secs(1),
+        Duration::from_secs(600),
+    )
+    .expect("config");
+    let mut broker = VaultLeaseBroker::new(config);
+    let frame = match broker.begin_acquire(&request()) {
+        AcquireResult::Requested { frame, .. } => frame,
+        _ => panic!("the query frame must build"),
+    };
+    assert!(
+        std::str::from_utf8(&frame).is_ok_and(|text| text.contains(MOUNT)),
+        "the query frame carries the approved tuple"
+    );
+    // A broker-shaped grant answer with the one-second TTL and a
+    // handle-only lease id (hex, as the wire requires).
+    let answer = serde_json::json!({
+        "kind": "vault_lease_response", "v": 1,
+        "mount": MOUNT, "role": "app-role",
+        "purpose": "payments-api",
+        "reference": "cred:payments:read:token",
+        "lease_id_hex": "6c697665",
+        "ttl_ms": 1000, "renewable": true
+    });
+    let issued_at = Instant::now();
+    let mut lease = match broker.complete_acquire(answer.to_string().as_bytes(), issued_at) {
+        AcquireOutcome::Granted { lease, .. } => lease,
+        AcquireOutcome::Denied { error, .. } => panic!("the offline grant failed: {error:?}"),
+    };
+    let _ = issued_at;
+    // After expiry: the wire is UNTOUCHED (the transport panics on any
+    // byte, so reaching it fails the test) and the class is
+    // LeaseExpired - the denial happened purely at the broker.
+    std::thread::sleep(Duration::from_millis(1150));
+    let after = Instant::now();
+    assert!(after >= lease.expires_at(), "the lease must be expired");
+    match broker.live_renew(&mut lease, &mut NoDispatchTransport, after) {
+        RenewOutcome::Denied { audit, error } => {
+            assert_eq!(error, VaultError::LeaseExpired);
+            assert_eq!(audit.decision(), Decision::Deny);
+            assert_eq!(audit.reason(), sovereign::vault::DenyClass::LeaseExpired);
+            assert_eq!(audit.outcome(), Outcome::NoSideEffect);
+            // The audit must stay handle-only (no lease material).
+            assert!(!format!("{audit:?}").contains("6c697665"));
+        }
+        _ => panic!("an expired lease must deny"),
     }
 }
