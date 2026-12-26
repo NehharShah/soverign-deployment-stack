@@ -185,14 +185,14 @@ def main():
         "type": "database",
         "config": {"default_lease_ttl": f"{TTL_SECONDS}s", "max_lease_ttl": f"{MAX_TTL_SECONDS}s"},
     })
-    vault_api_call("POST", f"database/config/postgres-291", {
+    vault_api_call("POST", f"{MOUNT_NAME}/config/postgres-291", {
         "plugin_name": "postgresql-database-plugin",
         "allowed_roles": CREDS_PATH,
         "connection_url": f"postgresql://vault:disposable-291@127.0.0.1:{PG_PORT}/postgres?sslmode=disable",
         "username": "vault",
         "password": "disposable-291",
     })
-    vault_api_call("POST", f"database/roles/{CREDS_PATH}", {
+    vault_api_call("POST", f"{MOUNT_NAME}/roles/{CREDS_PATH}", {
         "db_name": "postgres-291",
         "creation_statements": [
             "CREATE ROLE \"{{name}}\" WITH LOGIN PASSWORD '{{password}}' "
