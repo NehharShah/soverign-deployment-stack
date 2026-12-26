@@ -27,17 +27,27 @@
   are PRs #314–#322; the two former "blockers" were the fixture's own
   MAX_BODY truncation and shell field-splitting of an unquoted payload
   argv tail (never httpd). Gate 2 conditions remain untouched.
-- Remaining backlog: #213 (M3). 2026-12-20: P5 (CVE-2014-6271)
+- Remaining backlog: #213 (M3) CLOSED 2026-12-25 at P6 merge (PR #329 →
+  7e07b2f): P4/P5/P6/P7 bundles EXECUTED with patched controls; the
+  residual M3 tail (P8 ImageTragick decision, P9 ImageMagick
+  CVE-2022-44268, P10 libssh CVE-2018-10933, ten-bundle index) is
+  enumerated in docs/evidence/213.md and the plan. Live backlog 2026-12-26:
+  #290-#296 (the P0/P1 customer cluster). ACTIVE: #290
+  (single-node deployment lifecycle reference) - branch
+  issue-290-deploy-path, offline limb merged candidate at b4f8d56
+  (tests/issue_290.rs 3/3 + MapDeployGate replace passthrough; KVM
+  limb tests/kvm/issue_290.py wired to the dispatch job; dispatch run
+  51901446203 in flight; evidence docs/evidence/290.md, ExecPlan
+  docs/evidence/290-plan.md). Then ascending #291-#296.
+- History: 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
   d321047d…; docs/evidence/213.md; 2026-12-21: P7 (CVE-2019-10149)
   EXECUTED (PR #326 → 1574eaa) and P4 (CVE-2014-0160) EXECUTED via the
   compiled in-guest client (PR #327 → 2417369); the P4 bundle f61e8806…
-  superseded d321047d…; four of the 10 M3 bundles remain (P6/P8/P9/P10).
-  2026-12-22: P6 (CVE-2017-7494) exploit lane shipped on
-  issue-213-m3-p6 (import lanes green runs 50946859250/50959899448;
-  the SMB1 client + payload module landed in acaf3ad, first graded
-  dispatch 50978306068 in flight).
+  superseded d321047d…. P6 (CVE-2017-7494) EXECUTED after the jessie
+  re-pin (2:4.2.14+dfsg vs +deb8u6 DSA-3860-1, byte-gated pair) and the
+  ~130-run bring-up; merged 2026-12-25.
 - Standing conditions carried forward: KVM/TLC/cross-platform legs run
   only on CI dispatch for non-PR branches; ordinary PR CI intentionally
   skips them. The maintainer-owned release blockers remain in
