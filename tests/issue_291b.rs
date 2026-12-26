@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 use sovereign::connector::{CredentialRef, Endpoint};
 use sovereign::secrets::SecretAllocation;
 use sovereign::vault::{
-    AcquireOutcome, Decision, MountPath, Outcome, RenewOutcome, RevokeOutcome,
-    VaultError, VaultLeaseBroker, VaultLeaseRequest, VaultRoleConfig, VaultTransport,
+    AcquireOutcome, Decision, MountPath, Outcome, RenewOutcome, RevokeOutcome, VaultError,
+    VaultLeaseBroker, VaultLeaseRequest, VaultRoleConfig, VaultTransport,
 };
 
 const MOUNT: &str = "sovereign-291/creds/payments-readonly";
