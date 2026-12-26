@@ -34,7 +34,7 @@ use sovereign::vault::{
 };
 
 const MOUNT: &str = "sovereign-291/creds/payments-readonly";
-const STATE_PATH: &str = "target/kvm/sovereign-291-live.json";
+const STATE_PATH: &str = "/tmp/sovereign-291/sovereign-291-live.json";
 
 fn live_enabled() -> bool {
     std::env::var("SOVEREIGN_291_LIVE").as_deref() == Ok("1")

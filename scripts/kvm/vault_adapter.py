@@ -24,7 +24,7 @@ import sys
 import urllib.error
 import urllib.request
 
-STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "target/kvm/sovereign-291-live.json")
+STATE_PATH = os.environ.get("SOVEREIGN_291_STATE", "/tmp/sovereign-291/sovereign-291-live.json")
 
 KINDS_OK = {"vault_lease_request", "vault_lease_renew_request", "vault_lease_revoke_request"}
 

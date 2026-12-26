@@ -30,7 +30,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / ".local/kvm"
-STATE = ROOT / "target/kvm"
+STATE = Path("/tmp/sovereign-291")
 
 VAULT_VERSION = "1.16.3"
 VAULT_SHA256 = "ca33d4adc55cc3ac37249198254f2a85fee5fb878b37bcf5e1f5535de82161d8"
@@ -42,7 +42,7 @@ VAULT_ADDR = "http://127.0.0.1:8291"
 VAULT_TOKEN = "sovereign-291-disposable-root"
 PG_PORT = 5491
 PG_DIR = Path("/tmp/sovereign-291-pgdata")
-PG_GATE = Path("/tmp/sovereign-291-pg-comm.txt")
+PG_GATE = Path("/tmp/sovereign-291/pg-comm.txt")
 
 # The approved broker tuple (mirrors the wire contract the #029 suite
 # exercises, now against the LIVE engine).
@@ -133,6 +133,8 @@ def main():
             "the live Vault limb runs on the Linux x86_64 CI lane")
     STATE.mkdir(parents=True, exist_ok=True)
     ASSETS.mkdir(parents=True, exist_ok=True)
+    # The vault binary cache lives under the runner-owned .local tree;
+    # the volatile state under the shared /tmp fixture directory.
 
     # 1. The pinned binary (digest-verified, cached per job).
     binary = ASSETS / "vault-291"
