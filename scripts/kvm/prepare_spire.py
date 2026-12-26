@@ -141,6 +141,7 @@ def main():
         "server {\n"
         f"    bind_address = \"127.0.0.1\"\n"
         f"    bind_port = \"{SERVER_PORT}\"\n"
+        f"    socket_path = \"{STATE / 'spire-server.sock'}\"\n"
         f"    trust_domain = \"{TRUST_DOMAIN}\"\n"
         f"    data_dir = \"{STATE / 'spire-server-data'}\"\n"
         "    ca_ttl = \"24h\"\n"
@@ -170,18 +171,17 @@ def main():
         stdout=server_log, stderr=subprocess.STDOUT, start_new_session=True,
     )
     deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
+    server_sock = STATE / "spire-server.sock"
+    while True:
         if server.poll() is not None:
             raise RuntimeError(
                 "spire-server exited early; log tail:\n"
                 + open(STATE / "spire-server.log").read()[-3000:]
             )
-        health = run_safe(server_bin, ["healthcheck", "-socketPath", str(STATE / "spire-server.sock")])
-        if health:
+        if server_sock.exists() and run_effective_exit(server_bin, ["healthcheck", "-socketPath", str(server_sock)]):
             break
+        require(time.monotonic() < deadline, "spire-server readiness timeout; log tail:\n" + open(STATE / "spire-server.log").read()[-3000:])
         time.sleep(0.3)
-        if time.monotonic() > deadline:
-            raise RuntimeError("spire-server readiness timeout; log tail:\n" + open(STATE / "spire-server.log").read()[-3000:])
 
     # 3. The single-use join token attests the agent.
     token = run_checked(
@@ -317,14 +317,16 @@ def main():
     print(json.dumps(record))
 
 
-def run_safe(binary, arguments):
+def run_effective_exit(binary, arguments):
+    """A readiness probe: True ONLY on a zero exit (stderr clinging to
+    a failing CLI call never counts as health)."""
     try:
         completed = subprocess.run(
             [str(binary)] + arguments, capture_output=True, text=True, timeout=30
         )
-        return completed.stdout + completed.stderr
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return ""
+        return completed.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 if __name__ == "__main__":
