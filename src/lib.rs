@@ -35,6 +35,7 @@ pub mod lock;
 pub mod manifest;
 pub mod oci;
 pub mod oidc;
+pub mod oidc_verify;
 pub mod operator;
 pub mod pgbridge;
 pub mod pgreport;
