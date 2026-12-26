@@ -26,10 +26,12 @@ import urllib.request
 
 STATE_PATH = os.environ.get("SOVEREIGN_291_STATE", "/tmp/sovereign-291/sovereign-291-live.json")
 
-KINDS_OK = {"vault_lease_request", "vault_lease_renew_request", "vault_lease_revoke_request"}
+# Exactly the broker's wire kinds (src/vault.rs KIND_ constants): the
+# request kinds are vault_lease_{renew,revoke} - no _request suffix.
+KINDS_OK = {"vault_lease_request", "vault_lease_renew", "vault_lease_revoke"}
 
 
-def vault(method, path, payload):
+def vault(method, path, payload=None):
     with open(STATE_PATH) as state_file:
         state = json.load(state_file)
     request = urllib.request.Request(
@@ -85,14 +87,31 @@ def error_frame(state, frame, text):
 def main():
     with open(STATE_PATH) as state_file:
         state = json.load(state_file)
-    # One frame per line: json.load(sys.stdin) would block until EOF,
-    # and the transport keeps stdin open awaiting the response - a
-    # guaranteed deadlock. Line framing on both sides.
-    line = sys.stdin.readline()
-    if not line:
-        sys.exit(1)
-    frame = json.loads(line)
+    # One frame per line, per exchange, for the LIFETIME of the
+    # transport: acquire/renew/revoke ride ONE adapter process (the
+    # Rust side reuses it), so the loop must not exit after the first
+    # answer. LOOPBACK ONLY: the transport halts on a dead pipe, never
+    # falls back. json.load(sys.stdin) would block until EOF - the
+    # transport keeps stdin open awaiting the response - a guaranteed
+    # deadlock; line framing on both sides.
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            return
+        try:
+            frame = json.loads(line)
+        except ValueError:
+            sys.stdout.write(
+                json.dumps({"kind": "vault_lease_error", "v": 1, "mount": state["mount"],
+                            "role": state["role"], "error": "BAD_FRAME"}) + "\n"
+            )
+            sys.stdout.flush()
+            continue
+        handle(state, frame)
+        sys.stdout.flush()
 
+
+def handle(state, frame):
     if frame.get("v") != 1 or frame.get("kind") not in KINDS_OK:
         sys.stdout.write(
             json.dumps(error_frame(state, frame, "BAD_FRAME")) + "\n"
@@ -106,7 +125,11 @@ def main():
 
     kind = frame["kind"]
     if kind == "vault_lease_request":
-        status, body = vault("POST", state["mount"], {"ttl": f"{state['ttl_seconds']}s"})
+        # Vault's database engine dispatches creds generation on GET;
+        # a POST returns 405 "unsupported operation" (verified against
+        # the pinned 1.16.3). The TTL is the role's own default - the
+        # engine takes no request parameters here.
+        status, body = vault("GET", state["mount"])
         if status != 200:
             emit_vault_error(state, frame, status, body)
             return
@@ -125,12 +148,18 @@ def main():
             "role": state["role"],
             "purpose": frame["purpose"],
             "reference": frame["reference"],
-            "lease_id_hex": lease_id,
+            # The wire carries the lease handle HEX-ENCODED (the Rust
+            # side hex_decode/hex_encode both directions - see the #029
+            # frame discipline).
+            "lease_id_hex": lease_id.encode("utf-8").hex(),
             "ttl_ms": int(body.get("lease_duration", 0)) * 1000,
             "renewable": bool(body.get("renewable")),
         }
-    elif kind == "vault_lease_renew_request":
-        lease_id = frame.get("lease_id_hex", "")
+    elif kind == "vault_lease_renew":
+        try:
+            lease_id = bytes.fromhex(frame.get("lease_id_hex", "")).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            lease_id = ""
         try:
             requested_ttl_ms = int(frame.get("ttl_ms", 0))
         except (TypeError, ValueError):
@@ -150,12 +179,16 @@ def main():
             "v": 1,
             "mount": state["mount"],
             "role": state["role"],
-            "lease_id_hex": lease_id,
+            # The same hex discipline as the acquire response.
+            "lease_id_hex": lease_id.encode("utf-8").hex(),
             "ttl_ms": int(body.get("lease_duration", 0)) * 1000,
             "renewable": bool(body.get("renewable")),
         }
     else:
-        lease_id = frame.get("lease_id_hex", "")
+        try:
+            lease_id = bytes.fromhex(frame.get("lease_id_hex", "")).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            lease_id = ""
         if not lease_id:
             sys.stdout.write(json.dumps(error_frame(state, frame, "BAD_FRAME")) + "\n")
             return
@@ -168,7 +201,8 @@ def main():
             "v": 1,
             "mount": state["mount"],
             "role": state["role"],
-            "lease_id_hex": lease_id,
+            # Same hex discipline for the revoke echo.
+            "lease_id_hex": lease_id.encode("utf-8").hex(),
         }
     sys.stdout.write(json.dumps(response) + "\n")
     sys.stdout.flush()

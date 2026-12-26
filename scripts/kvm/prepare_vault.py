@@ -155,7 +155,10 @@ def main():
     postgres = prepare_postgres(pg_bindir)
     wait_port(PG_PORT)
     # The brokered role restrictions: a dedicated Vault client user.
-    create_role = f"CREATE ROLE vault WITH LOGIN PASSWORD 'disposable-291' CREATEDB;"
+    # CREATEROLE (not CREATEDB): the Vault client user must mint dynamic
+    # roles per the creation statement - a CREATE-ROLE grant, verified
+    # locally against PostgreSQL 17 (SQLSTATE 42501 without it).
+    create_role = f"CREATE ROLE vault WITH LOGIN PASSWORD 'disposable-291' CREATEROLE;"
     subprocess.run(
         [pg_bindir + "psql", "-h", "127.0.0.1", "-p", str(PG_PORT), "-U", "postgres",
          "-d", "postgres", "-c", create_role, "-c", "GRANT SELECT ON ALL TABLES IN SCHEMA public TO vault;"],
