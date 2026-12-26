@@ -66,6 +66,7 @@ guest by fallback.
   coverage label never claims runtime isolation (INV-014).
 
 ## KVM bring-up log (dispatch cycles, this lane)
+
 1. run 51901446203: fixture-shape mismatches (URI-form request line vs
    the ingress origin form; launch.RECORDS only appends at close) -> 32e4d2b.
 2. run 51906009038: all three tests OK; the exit gate read the empty
