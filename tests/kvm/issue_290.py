@@ -159,7 +159,7 @@ def main():
                   failures=len(result.failures), errors=len(result.errors),
                   skipped=len(result.skipped), assets=assets, bridge_build=build,
                   ingress_build=ingress_build, gateway_build=gateway_build,
-                  observations=issue_015.OBSERVATIONS, machines=launch.RECORDS,
+                  observations=ingress.OBSERVATIONS, machines=launch.RECORDS,
                   scenarios=transport.OBSERVATIONS,
                   diagnostics=[text for _, text in result.failures + result.errors],
                   scope='single-node composed deployment of a benign HTTP example on '
@@ -182,7 +182,7 @@ def main():
                    for record in launch.RECORDS)
     return (0 if result.wasSuccessful() and result.testsRun == 3 and not result.skipped
             and complete and isolated
-            and len(issue_015.OBSERVATIONS) == 4 else 1)
+            and len(ingress.OBSERVATIONS) == 4 else 1)
 
 
 if __name__ == '__main__':

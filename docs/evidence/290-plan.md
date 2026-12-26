@@ -64,3 +64,13 @@ guest by fallback.
 - Dev/process honesty: devprofile asserts activate-after-failure
   refuses and status is the DEGRADED constant; the admission record
   coverage label never claims runtime isolation (INV-014).
+
+## KVM bring-up log (dispatch cycles, this lane)
+1. run 51901446203: fixture-shape mismatches (URI-form request line vs
+   the ingress origin form; launch.RECORDS only appends at close) -> 32e4d2b.
+2. run 51906009038: all three tests OK; the exit gate read the empty
+   local observations list instead of the inherited record()'s
+   module-global list -> 6e3fbcb.
+3. run 51910518866: NameError, the module is imported as `ingress` ->
+   final fix; the report artifact of run 2 had already verified every
+   machine record clean.
