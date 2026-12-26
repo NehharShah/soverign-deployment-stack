@@ -51,8 +51,8 @@ OBSERVATIONS = []
 
 
 def http(host, body=b'hello'):
-    return (f'POST http://{host}/echo HTTP/1.1\r\n'
-            f'Host: {host}\r\nContent-Length: {len(body)}\r\n\r\n').encode() + body
+    # The exact request shape the #15 ingress parses (origin-form path).
+    return f'POST /echo HTTP/1.1\r\nHost: {host}\r\nContent-Length: {len(body)}\r\n\r\n'.encode() + body
 
 
 class DeployLifecycleTests(ingress.IngressTests):
@@ -65,10 +65,12 @@ class DeployLifecycleTests(ingress.IngressTests):
         return hashlib.sha256(machine.root_disk.read_bytes()).hexdigest()
 
     def observed_inventory(self, instance):
-        for machine_record in launch.RECORDS:
-            if machine_record['id'] == instance[0].identifier:
-                return machine_record['guest_inventory']
-        raise RuntimeError('machine record missing from the launch observations')
+        # The live record, not launch.RECORDS: those append only when a
+        # machine closes.
+        machine_record = instance[0].record
+        if 'guest_inventory' not in machine_record:
+            raise RuntimeError('the launch inspection has no device inventory')
+        return machine_record['guest_inventory']
 
     def test_digest_pinned_deployment_permits_the_approved_request(self):
         digests = []
