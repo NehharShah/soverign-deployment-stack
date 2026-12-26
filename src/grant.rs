@@ -29,6 +29,7 @@ const MAX_FIELD_BYTES: usize = 128;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GrantRequest {
     principal: String,
+    identity_digest: String,
     artifact_digest: String,
     policy_digest: String,
     schema_digest: String,
@@ -46,6 +47,7 @@ pub struct GrantRequest {
 /// too_many_arguments suppression instead).
 pub struct GrantRequestInput<'a> {
     pub principal: &'a str,
+    pub identity_digest: &'a str,
     pub artifact_digest: &'a str,
     pub policy_digest: &'a str,
     pub schema_digest: &'a str,
@@ -62,6 +64,7 @@ impl GrantRequest {
     pub fn new(input: GrantRequestInput<'_>) -> Result<Self, GrantError> {
         let request = Self {
             principal: input.principal.into(),
+            identity_digest: input.identity_digest.into(),
             artifact_digest: input.artifact_digest.into(),
             policy_digest: input.policy_digest.into(),
             schema_digest: input.schema_digest.into(),
@@ -74,6 +77,11 @@ impl GrantRequest {
         };
         let valid = request.principal.len() <= MAX_FIELD_BYTES
             && !request.principal.is_empty()
+            && request.identity_digest.len() == 64
+            && request
+                .identity_digest
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
             && request.artifact_digest.len() <= MAX_FIELD_BYTES
             && !request.artifact_digest.is_empty()
             && request.policy_digest.len() <= MAX_FIELD_BYTES
@@ -105,6 +113,7 @@ impl GrantRequest {
 /// argument).
 pub struct BindingPresentation<'a> {
     pub principal: &'a str,
+    pub identity_digest: &'a str,
     pub artifact_digest: &'a str,
     pub policy_digest: &'a str,
     pub schema_digest: &'a str,
@@ -224,6 +233,12 @@ impl DeploymentGrant {
     }
 
     /// The workload principal this grant was approved for.
+    /// The approved identity-trust digest (the fingerprint of the
+    /// identity configuration this grant was approved under).
+    pub fn identity_digest(&self) -> &str {
+        &self.request.identity_digest
+    }
+
     pub fn principal(&self) -> &str {
         &self.request.principal
     }
@@ -233,6 +248,9 @@ impl DeploymentGrant {
 /// failure class without echoing request strings (INV-005/013).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GrantError {
+    /// The presented identity-trust digest differs from the approved
+    /// one (the identity configuration changed after approval).
+    IdentityDigestMismatch,
     /// The request was structurally invalid.
     InvalidRequest,
     /// No grant with the presented id exists.
@@ -277,6 +295,10 @@ impl fmt::Display for GrantError {
             Self::PrincipalMismatch => write!(
                 f,
                 "the presented principal does not match the grant's approved workload"
+            ),
+            Self::IdentityDigestMismatch => write!(
+                f,
+                "the presented identity-trust digest differs from the approved grant's identity configuration"
             ),
             Self::WrongNode => write!(
                 f,
@@ -771,6 +793,13 @@ impl GrantRegistry {
         }
         if grant.request.principal != presented.principal {
             return Err(GrantError::PrincipalMismatch);
+        }
+        // The identity-trust digest is part of the approved tuple: a
+        // presentation bound to a DIFFERENT identity configuration
+        // (issuer/audience/role map/JWKS change) denies with its own
+        // class - it is not a masquerading tuple mismatch (issue #291).
+        if grant.request.identity_digest != presented.identity_digest {
+            return Err(GrantError::IdentityDigestMismatch);
         }
         if grant.request.artifact_digest != presented.artifact_digest
             || grant.request.policy_digest != presented.policy_digest

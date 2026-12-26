@@ -26,6 +26,7 @@ use sovereign::oidc_verify::{JwksTrust, OidcVerifyError, verify_id_token};
 
 const ISSUER: &str = "https://idp.lan.example";
 const AUDIENCE: &str = "sovereign-operations";
+const ARTIFACTISH: &str = "sha256:eeddf1ceff6e6d41bba27de88f777ea49f37b2585cf67d95e5fd80f8b0888d94";
 const ROLE: &str = "operator";
 const SUBJECT: &str = "operator-lan";
 const NONCE: &str = "nonce-291";
@@ -35,6 +36,31 @@ const NOW: u64 = 1_000;
 const KEY_A: &str = include_str!("issue_291_keys/test-key-a.pem");
 // Disposable test-only keypair B (the "other" / rotation / forgery key).
 const KEY_B: &str = include_str!("issue_291_keys/test-key-b.pem");
+
+fn token(slot: usize) -> sovereign::grant::OperationToken {
+    // Per-process salt, memoized per slot (no hard-coded replay token
+    // reaches the token surface; a label always re-presents the SAME
+    // committed nonce within one process).
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    thread_local! {
+        static TOKENS: RefCell<HashMap<usize, sovereign::grant::OperationToken>> =
+            RefCell::new(HashMap::new());
+    }
+    TOKENS.with(|tokens| {
+        let mut tokens = tokens.borrow_mut();
+        if let Some(existing) = tokens.get(&slot) {
+            return existing.clone();
+        }
+        let salt = RandomState::new().build_hasher().finish();
+        let generated = sovereign::grant::OperationToken::new(format!("issue-291-{salt:x}-{slot}"))
+            .expect("token");
+        tokens.insert(slot, generated.clone());
+        generated
+    })
+}
 
 fn b64url(data: &[u8]) -> String {
     general_purpose::URL_SAFE_NO_PAD.encode(data)
@@ -283,4 +309,158 @@ fn policy_gate_boundaries_still_hold_after_verification() {
         )])
         .is_err()
     );
+}
+
+#[test]
+fn the_identity_config_digest_moves_with_every_identity_configuration_change() {
+    let trust_policy = policy();
+    let trust_before = jwks_from(&[(KEY_A, "kid-A")]);
+    let composed_before =
+        sovereign::oidc_verify::identity_config_digest(&trust_policy, &trust_before);
+
+    // An issuer change, an audience change, a role/scope change and a
+    // JWKS change EACH move the composed fingerprint (they move the
+    // policy digest or the trust digest they bind).
+    let other_issuer = IdpPolicy::new(
+        "https://other.acme.example",
+        AUDIENCE,
+        RoleMap::new(vec![(
+            ROLE.to_owned(),
+            vec!["deploy-digest".to_owned(), "status".to_owned()],
+        )])
+        .expect("role map"),
+    )
+    .expect("policy");
+    assert_ne!(
+        composed_before,
+        sovereign::oidc_verify::identity_config_digest(&other_issuer, &trust_before)
+    );
+
+    let other_audience = IdpPolicy::new(
+        ISSUER,
+        "another-app",
+        RoleMap::new(vec![(
+            ROLE.to_owned(),
+            vec!["deploy-digest".to_owned(), "status".to_owned()],
+        )])
+        .expect("role map"),
+    )
+    .expect("policy");
+    assert_ne!(
+        composed_before,
+        sovereign::oidc_verify::identity_config_digest(&other_audience, &trust_before)
+    );
+
+    let role_change = IdpPolicy::new(
+        ISSUER,
+        AUDIENCE,
+        RoleMap::new(vec![(ROLE.to_owned(), vec!["status".to_owned()])]).expect("role map"),
+    )
+    .expect("policy");
+    assert_ne!(
+        composed_before,
+        sovereign::oidc_verify::identity_config_digest(&role_change, &trust_before)
+    );
+
+    let rotated = jwks_from(&[(KEY_B, "kid-B")]);
+    assert_ne!(
+        composed_before,
+        sovereign::oidc_verify::identity_config_digest(&trust_policy, &rotated)
+    );
+    // The same configuration is deterministic.
+    assert_eq!(
+        composed_before,
+        sovereign::oidc_verify::identity_config_digest(&trust_policy, &trust_before)
+    );
+}
+
+#[test]
+fn a_submission_bound_to_a_changed_identity_configuration_denies_with_its_own_class_and_cleans_up()
+{
+    use sovereign::deploy::{DeployError, DeploySubmission, NodeDeployGate};
+    use sovereign::grant::{GrantRequest, GrantRequestInput};
+
+    const NODE_291: &str = "node-291";
+    // The fingerprint computed over the EXISTING policy + trust: the
+    // approval binds the real configuration, not a flat constant.
+    let approved_identity = {
+        let trust = jwks_from(&[(KEY_A, "kid-A")]);
+        sovereign::oidc_verify::identity_config_digest(&policy(), &trust)
+    };
+    // The SAME configuration METABOLIZED by an IdP/JWKS change.
+    let changed_identity = {
+        let rotated = jwks_from(&[(KEY_B, "kid-B")]);
+        sovereign::oidc_verify::identity_config_digest(&policy(), &rotated)
+    };
+
+    let request = GrantRequest::new(GrantRequestInput {
+        principal: SUBJECT,
+        identity_digest: &approved_identity,
+        artifact_digest: ARTIFACTISH,
+        policy_digest: "policy-291",
+        schema_digest: "schema-291",
+        adapter: "adapter-1.2.3",
+        provider_account: "provider://account-291",
+        credential_reference: "vault://secrets/291",
+        node: NODE_291,
+        replica_ceiling: 2,
+        budget_total: 2,
+    })
+    .expect("request");
+    let mut gate = NodeDeployGate::new(NODE_291).expect("gate");
+    let grant = gate.approve(request);
+    let grant_id = grant.grant_id();
+
+    let submission = |identity: &str, slot: usize| -> DeploySubmission {
+        let token_value = token(slot);
+        DeploySubmission::submit(
+            grant_id,
+            SUBJECT,
+            identity,
+            ARTIFACTISH,
+            "policy-291",
+            "schema-291",
+            "adapter-1.2.3",
+            "provider://account-291",
+            "vault://secrets/291",
+            NODE_291,
+            1,
+            token_value,
+        )
+        .expect("submission")
+    };
+
+    // A submission under the UNCHANGED configuration admits; its
+    // evidence record carries the identity config (grant/evidence
+    // digest binding, issue #291).
+    let admitted = gate
+        .admit(submission(&approved_identity, 21))
+        .expect("admits");
+    let rendered = admitted.record_lines().join("\n");
+    assert!(rendered.contains(&format!("identity-config: {approved_identity}")));
+
+    // A submission bound to the CHANGED configuration denies with its
+    // OWN class (not a masquerading tuple mismatch), before accounting.
+    assert_eq!(
+        gate.admit(submission(&changed_identity, 22)).err(),
+        Some(DeployError::IdentityTrustMismatch)
+    );
+    assert_eq!(
+        gate.grant(grant_id).expect("grant").budget_reserved(),
+        1,
+        "the refused submission reserves nothing"
+    );
+
+    // Failed-launch cleanup: the REFUSED submission released its
+    // replay-set entry - the retry with the SAME nonce reaches the
+    // replica-ceiling wall (its one principal slot is held by the
+    // live admission) instead of a replay refusal, so nothing of the
+    // failure survived in the replay set.
+    let retry_error = gate.admit(submission(&approved_identity, 22)).err();
+    assert_eq!(
+        retry_error,
+        Some(DeployError::ReplicaCeilingExhausted),
+        "the failed submission's nonce was released; the ceiling slot answers"
+    );
+    let _ = token(23); // slot hygiene: distinct nonces stay distinct.
 }

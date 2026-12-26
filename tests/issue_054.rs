@@ -10,6 +10,7 @@ use sovereign::binding::{BindingError, BindingLedger, VerificationScope};
 use sovereign::grant::{GrantRegistry, GrantRequest, GrantRequestInput};
 use sovereign::oci::Digest;
 
+const IDENTITY: &str = "eeddf1ceff6e6d41bba27de88f777ea49f37b2585cf67d95e5fd80f8b0888d94";
 const ARTIFACT: &str = "sha256:3a1f00c2a5b32249abd43ad2bb2b77a1c9054b1d5d0e2a41b7f8ee7cbbdb0e11";
 const OTHER: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 const NODE: &str = "node-1";
@@ -37,6 +38,7 @@ fn harness() -> (GrantRegistry, u64) {
         node: NODE,
         replica_ceiling: 2,
         budget_total: 100,
+        identity_digest: IDENTITY,
     })
     .expect("request");
     let grant = registry.approve(request);
@@ -124,6 +126,7 @@ fn digest_mismatches_refuse_at_bind_and_never_bind() {
         node: NODE,
         replica_ceiling: 1,
         budget_total: 100,
+        identity_digest: IDENTITY,
     })
     .expect("request");
     let other_grant = registry.approve(request);

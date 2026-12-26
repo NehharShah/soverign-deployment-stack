@@ -9,6 +9,7 @@ use sovereign::grant::{
     GrantRequestInput,
 };
 
+const IDENTITY: &str = "eeddf1ceff6e6d41bba27de88f777ea49f37b2585cf67d95e5fd80f8b0888d94";
 const ARTIFACT: &str = "artifact-sha256";
 const POLICY: &str = "policy-sha256";
 const SCHEMA: &str = "schema-sha256";
@@ -20,6 +21,7 @@ const NODE: &str = "node-1";
 fn request(principal: &str) -> GrantRequest {
     GrantRequest::new(GrantRequestInput {
         principal,
+        identity_digest: IDENTITY,
         artifact_digest: ARTIFACT,
         policy_digest: POLICY,
         schema_digest: SCHEMA,
@@ -41,6 +43,7 @@ fn admit(
     registry.admit_instance(
         grant_id,
         &BindingPresentation {
+            identity_digest: IDENTITY,
             principal,
             artifact_digest: ARTIFACT,
             policy_digest: POLICY,
@@ -61,6 +64,7 @@ fn replace(
     registry.replace_binding(
         grant_id,
         &BindingPresentation {
+            identity_digest: IDENTITY,
             principal,
             artifact_digest: ARTIFACT,
             policy_digest: POLICY,
@@ -101,6 +105,7 @@ fn admission_binds_only_the_exact_tuple_and_node() {
             grant.grant_id(),
             &BindingPresentation {
                 principal: "payments",
+                identity_digest: IDENTITY,
                 artifact_digest: ARTIFACT,
                 policy_digest: "policy-drift",
                 schema_digest: SCHEMA,
@@ -117,6 +122,7 @@ fn admission_binds_only_the_exact_tuple_and_node() {
             grant.grant_id(),
             &BindingPresentation {
                 principal: "payments",
+                identity_digest: IDENTITY,
                 artifact_digest: "artifact-drift",
                 policy_digest: POLICY,
                 schema_digest: SCHEMA,
@@ -133,6 +139,7 @@ fn admission_binds_only_the_exact_tuple_and_node() {
             grant.grant_id(),
             &BindingPresentation {
                 principal: "payments",
+                identity_digest: IDENTITY,
                 artifact_digest: ARTIFACT,
                 policy_digest: POLICY,
                 schema_digest: "schema-drift",
@@ -149,6 +156,7 @@ fn admission_binds_only_the_exact_tuple_and_node() {
             grant.grant_id(),
             &BindingPresentation {
                 principal: "payments",
+                identity_digest: IDENTITY,
                 artifact_digest: ARTIFACT,
                 policy_digest: POLICY,
                 schema_digest: SCHEMA,
@@ -165,6 +173,7 @@ fn admission_binds_only_the_exact_tuple_and_node() {
             grant.grant_id(),
             &BindingPresentation {
                 principal: "attacker",
+                identity_digest: IDENTITY,
                 artifact_digest: ARTIFACT,
                 policy_digest: POLICY,
                 schema_digest: SCHEMA,
@@ -181,6 +190,7 @@ fn admission_binds_only_the_exact_tuple_and_node() {
             grant.grant_id(),
             &BindingPresentation {
                 principal: "payments",
+                identity_digest: IDENTITY,
                 artifact_digest: ARTIFACT,
                 policy_digest: POLICY,
                 schema_digest: SCHEMA,
@@ -197,6 +207,7 @@ fn admission_binds_only_the_exact_tuple_and_node() {
             999,
             &BindingPresentation {
                 principal: "payments",
+                identity_digest: IDENTITY,
                 artifact_digest: ARTIFACT,
                 policy_digest: POLICY,
                 schema_digest: SCHEMA,
@@ -302,6 +313,7 @@ fn retargeting_the_account_or_credential_denies() {
         node: NODE,
         replica_ceiling: 2,
         budget_total: 100,
+        identity_digest: IDENTITY,
     })
     .expect("valid request");
     assert_eq!(
@@ -320,6 +332,7 @@ fn retargeting_the_account_or_credential_denies() {
         node: NODE,
         replica_ceiling: 2,
         budget_total: 100,
+        identity_digest: IDENTITY,
     })
     .expect("valid request");
     assert_eq!(
@@ -463,7 +476,8 @@ fn requests_are_validated_not_repaired() {
                 credential_reference: credential,
                 node,
                 replica_ceiling: replicas,
-                budget_total: budget
+                budget_total: budget,
+                identity_digest: IDENTITY,
             })
             .is_err(),
             "accepted invalid request"
@@ -488,7 +502,8 @@ fn requests_are_validated_not_repaired() {
             credential_reference: &cred,
             node: &node,
             replica_ceiling: 1,
-            budget_total: 1
+            budget_total: 1,
+            identity_digest: IDENTITY,
         })
         .is_ok()
     );
@@ -580,6 +595,7 @@ fn grants_are_never_confusable_across_ids() {
             node: "node-2",
             replica_ceiling: 1,
             budget_total: 50,
+            identity_digest: IDENTITY,
         })
         .expect("valid request"),
     );
@@ -593,6 +609,7 @@ fn grants_are_never_confusable_across_ids() {
             first.grant_id(),
             &BindingPresentation {
                 principal: "payments",
+                identity_digest: IDENTITY,
                 artifact_digest: ARTIFACT,
                 policy_digest: POLICY,
                 schema_digest: SCHEMA,

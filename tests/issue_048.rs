@@ -10,6 +10,7 @@ use sovereign::grant::{
     GrantRequestInput, OperationToken, ReservationInput, SpendOutcome,
 };
 
+const IDENTITY: &str = "eeddf1ceff6e6d41bba27de88f777ea49f37b2585cf67d95e5fd80f8b0888d94";
 const ARTIFACT: &str = "artifact-sha256";
 const POLICY: &str = "policy-sha256";
 const SCHEMA: &str = "schema-sha256";
@@ -21,6 +22,7 @@ const NODE: &str = "node-1";
 fn request(principal: &str, budget: u64) -> GrantRequest {
     GrantRequest::new(GrantRequestInput {
         principal,
+        identity_digest: IDENTITY,
         artifact_digest: ARTIFACT,
         policy_digest: POLICY,
         schema_digest: SCHEMA,
@@ -367,6 +369,7 @@ fn replacement_and_restart_never_reset_the_durable_ledger() {
         .admit_instance(
             grant_id,
             &BindingPresentation {
+                identity_digest: IDENTITY,
                 principal: "workload-a",
                 artifact_digest: ARTIFACT,
                 policy_digest: POLICY,
@@ -400,6 +403,7 @@ fn replacement_and_restart_never_reset_the_durable_ledger() {
         .replace_binding(
             grant_id,
             &BindingPresentation {
+                identity_digest: IDENTITY,
                 principal: "workload-a",
                 artifact_digest: ARTIFACT,
                 policy_digest: POLICY,

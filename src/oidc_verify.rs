@@ -368,3 +368,21 @@ pub fn verify_id_token(
         trust_digest: trust.trust_digest(),
     })
 }
+
+/// The composed identity-configuration fingerprint: the canonical
+/// policy digest (issuer/audience/role map) bound with the approved
+/// JWKS trust-base digest. ANY change on either side MOVES the
+/// fingerprint; approving authorities record THIS value in grants and
+/// evidence records so an identity-configuration change can never
+/// silently outlive an approval (issue #291).
+pub fn identity_config_digest(policy: &crate::oidc::IdpPolicy, trust: &JwksTrust) -> String {
+    use sha2::{Digest as _, Sha256};
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(policy.digest().as_bytes());
+    bytes.push(0x1f);
+    bytes.extend_from_slice(trust.trust_digest().as_bytes());
+    Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
