@@ -23,6 +23,7 @@ const BUDGET_TOTAL: u64 = 2;
 const LEASE_TTL: u64 = 2;
 const MAX_TICK: u64 = 4;
 
+const IDENTITY: &str = "eeddf1ceff6e6d41bba27de88f777ea49f37b2585cf67d95e5fd80f8b0888d94";
 const ARTIFACT: &str = "artifact-sha256";
 const POLICY: &str = "policy-sha256";
 const SCHEMA: &str = "schema-sha256";
@@ -132,6 +133,7 @@ impl Replay {
             node: NODE,
             replica_ceiling: 1,
             budget_total: BUDGET_TOTAL,
+            identity_digest: IDENTITY,
         })
         .expect("valid request");
         let grant = registry.approve(request);

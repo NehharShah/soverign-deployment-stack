@@ -25,6 +25,7 @@ use sovereign::lifecycle::{InstanceState, Lifecycle};
 use sovereign::oci::{Digest, LayerStore, ingest};
 
 const NODE: &str = "node-290";
+const IDENTITY: &str = "eeddf1ceff6e6d41bba27de88f777ea49f37b2585cf67d95e5fd80f8b0888d94";
 const WORKLOAD: &str = "workload-290";
 const POLICY: &str = "policy-290-sha256";
 const SCHEMA: &str = "schema-290-sha256";
@@ -120,6 +121,7 @@ fn prepare_image() -> PreparedImage {
 fn request(artifact: &str, node: &str, replicas_ceiling: u32, budget_total: u64) -> GrantRequest {
     GrantRequest::new(GrantRequestInput {
         principal: WORKLOAD,
+        identity_digest: IDENTITY,
         artifact_digest: artifact,
         policy_digest: POLICY,
         schema_digest: SCHEMA,
@@ -166,6 +168,7 @@ fn submission_artifact(
     DeploySubmission::submit(
         grant_id,
         WORKLOAD,
+        IDENTITY,
         &image.manifest_digest.digest_string(),
         POLICY,
         SCHEMA,
@@ -184,6 +187,7 @@ fn submission_tag(grant_id: u64, nonce_slot: usize) -> Result<DeploySubmission, 
     DeploySubmission::submit(
         grant_id,
         WORKLOAD,
+        IDENTITY,
         "registry.example/sovereign-http:latest",
         POLICY,
         SCHEMA,
@@ -205,6 +209,7 @@ fn submission_wrong_principal(
     DeploySubmission::submit(
         grant_id,
         "workload-imposter",
+        IDENTITY,
         &image.manifest_digest.digest_string(),
         POLICY,
         SCHEMA,
@@ -227,6 +232,7 @@ fn submission_wrong_provider(
     DeploySubmission::submit(
         grant_id,
         WORKLOAD,
+        IDENTITY,
         &image.manifest_digest.digest_string(),
         POLICY,
         SCHEMA,
@@ -248,6 +254,7 @@ fn wrong_node_submission(
     DeploySubmission::submit(
         grant_id,
         WORKLOAD,
+        IDENTITY,
         &image.manifest_digest.digest_string(),
         POLICY,
         SCHEMA,
@@ -319,6 +326,7 @@ fn the_composed_lifecycle_prepares_approves_deploys_replaces_revokes_and_destroy
             grant_id,
             &sovereign::grant::BindingPresentation {
                 principal: WORKLOAD,
+                identity_digest: IDENTITY,
                 artifact_digest: &image.manifest_digest.digest_string(),
                 policy_digest: POLICY,
                 schema_digest: SCHEMA,
@@ -464,6 +472,7 @@ fn out_of_policy_wrong_identity_stale_epoch_replay_and_mapping_switch_all_deny_w
         ));
         let presentation = sovereign::grant::BindingPresentation {
             principal: WORKLOAD,
+            identity_digest: IDENTITY,
             artifact_digest: &image.manifest_digest.digest_string(),
             policy_digest: POLICY,
             schema_digest: SCHEMA,

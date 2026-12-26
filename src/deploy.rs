@@ -57,6 +57,9 @@ pub enum DeployError {
     DigestMismatch,
     /// The submission switched the provider mapping after approval.
     ProviderMappingMismatch,
+    /// The submitted identity-trust digest differs from the approved
+    /// grant's identity configuration.
+    IdentityTrustMismatch,
     /// The requested replica count exceeds the approved ceiling.
     ReplicaOverCeiling,
     /// Live admissions already exhausted the approved ceiling.
@@ -94,6 +97,10 @@ impl fmt::Display for DeployError {
             Self::ProviderMappingMismatch => {
                 write!(f, "the provider mapping was changed after approval")
             }
+            Self::IdentityTrustMismatch => write!(
+                f,
+                "the identity configuration differs from the approved grant's"
+            ),
             Self::ReplicaOverCeiling => write!(
                 f,
                 "the requested replica count exceeds the approved ceiling"
@@ -140,6 +147,7 @@ pub type AdmissionNonce = crate::grant::OperationToken;
 pub struct DeploySubmission {
     grant_id: u64,
     principal: String,
+    identity_digest: String,
     artifact: Digest,
     policy_digest: String,
     schema_digest: String,
@@ -162,6 +170,7 @@ impl DeploySubmission {
     pub fn submit(
         grant_id: u64,
         principal: &str,
+        identity_digest: &str,
         artifact: &str,
         policy_digest: &str,
         schema_digest: &str,
@@ -174,6 +183,7 @@ impl DeploySubmission {
     ) -> Result<Self, DeployError> {
         let fields = [
             principal,
+            identity_digest,
             policy_digest,
             schema_digest,
             adapter,
@@ -217,6 +227,7 @@ impl DeploySubmission {
         Ok(Self {
             grant_id,
             principal: principal.to_owned(),
+            identity_digest: identity_digest.to_owned(),
             artifact,
             policy_digest: policy_digest.to_owned(),
             schema_digest: schema_digest.to_owned(),
@@ -258,6 +269,11 @@ impl DeploySubmission {
     /// The grant this submission claims authority from.
     pub fn grant_id(&self) -> u64 {
         self.grant_id
+    }
+
+    /// The submitted identity-trust digest.
+    pub fn identity_digest(&self) -> &str {
+        &self.identity_digest
     }
 }
 
@@ -390,6 +406,14 @@ impl NodeDeployGate {
             self.committed.remove(submission.nonce.as_str());
             return Err(DeployError::ProviderMappingMismatch);
         }
+        // The identity configuration is part of the tuple: a submission
+        // bound to a changed IdP/JWKS configuration denies with its own
+        // class (issue #291) - the approved grant's identity digest is
+        // the node's record, the submission only presents it.
+        if submission.identity_digest != grant.identity_digest() {
+            self.committed.remove(submission.nonce.as_str());
+            return Err(DeployError::IdentityTrustMismatch);
+        }
         // Full re-check through the registry: every tuple field, live
         // ceiling and the durable budget (reservation accounting).
         let admitted = self
@@ -398,6 +422,7 @@ impl NodeDeployGate {
                 submission.grant_id,
                 &crate::grant::BindingPresentation {
                     principal: &submission.principal,
+                    identity_digest: &submission.identity_digest,
                     artifact_digest: &submission.artifact.digest_string(),
                     policy_digest: &submission.policy_digest,
                     schema_digest: &submission.schema_digest,
@@ -428,6 +453,7 @@ impl NodeDeployGate {
             ledger_reservation: reserved.budget_reserved(),
             nonce_value: submission.nonce.as_str().to_owned(),
             submission_digest: submission.submission_digest.clone(),
+            identity_digest_value: submission.identity_digest.clone(),
         })
     }
 }
@@ -441,6 +467,7 @@ fn map_registry_error(error: GrantError) -> DeployError {
         GrantError::NoSuchGrant => DeployError::UnapprovedGrant,
         GrantError::WrongNode => DeployError::WrongNode,
         GrantError::DigestMismatch | GrantError::PrincipalMismatch => DeployError::DigestMismatch,
+        GrantError::IdentityDigestMismatch => DeployError::IdentityTrustMismatch,
         GrantError::ReplicaCeilingExhausted => DeployError::ReplicaCeilingExhausted,
         GrantError::BudgetExhausted => DeployError::BudgetExhausted,
         GrantError::GrantRevoked => DeployError::GrantRevoked,
@@ -470,6 +497,7 @@ pub struct AdmittedDeploy {
     ledger_reservation: u64,
     nonce_value: String,
     submission_digest: String,
+    identity_digest_value: String,
 }
 
 impl AdmittedDeploy {
@@ -523,6 +551,7 @@ impl AdmittedDeploy {
     pub fn record_lines(&self) -> Vec<String> {
         vec![
             format!("artifact: {}", self.artifact.digest_string()),
+            format!("identity-config: {}", self.identity_digest_value),
             format!("grant: {}/epoch {}", self.grant_id, self.epoch),
             format!(
                 "replicas-requested: {} (ceiling-predicate verified; ledger reserves one instance binding)",
