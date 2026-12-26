@@ -43,6 +43,10 @@ def vault(method, path, payload):
             return response.status, json.loads(response.read() or b"{}")
     except urllib.error.HTTPError as error:
         return error.code, json.loads(error.read() or b"{}")
+    except urllib.error.URLError:
+        # Unreachable / refused / timed out: a named wire class, never a
+        # crash - a dead adapter leaves the broker with no frame at all.
+        return 0, {}
 
 
 def error_frame(state, frame, text):
@@ -58,7 +62,13 @@ def error_frame(state, frame, text):
 def main():
     with open(STATE_PATH) as state_file:
         state = json.load(state_file)
-    frame = json.load(sys.stdin)
+    # One frame per line: json.load(sys.stdin) would block until EOF,
+    # and the transport keeps stdin open awaiting the response - a
+    # guaranteed deadlock. Line framing on both sides.
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(1)
+    frame = json.loads(line)
 
     if frame.get("v") != 1 or frame.get("kind") not in KINDS_OK:
         sys.stdout.write(
@@ -138,6 +148,7 @@ def main():
             "lease_id_hex": lease_id,
         }
     sys.stdout.write(json.dumps(response) + "\n")
+    sys.stdout.flush()
 
 
 if __name__ == "__main__":
