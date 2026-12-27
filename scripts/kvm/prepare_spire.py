@@ -304,11 +304,16 @@ def main():
     marker = b"spiffe://"
     start = der.find(marker)
     require(start >= 0, "the live certificate carries no SPIFFE URI")
-    end = start
-    while end < len(der) and 0x20 < der[end] < 0x7F:
-        end += 1
-    svid_spiffe_id = der[start:end].decode("ascii")
-    (STATE / "svid.0.key").chmod(0o600) if (STATE / "svid.0.key").exists() else None
+    # The SAN URI is a DER context-[6] primitive: tag byte at start-2,
+    # length byte at start-1, exactly <len> payload bytes. Reading the
+    # exact length is required - printable DER length/tag bytes would
+    # otherwise be swallowed into the text scan (observed live: a
+    # trailing '0' came from a 0x30 SEQUENCE tag).
+    require(der[start - 2] == 0x86, "the SAN URI is not a context-[6] primitive")
+    uri_len = der[start - 1]
+    svid_spiffe_id = der[start : start + uri_len].decode("ascii")
+    key_file = STATE / "svid.0.key"
+    key_file.chmod(0o600) if key_file.exists() else None
     require(
         svid_spiffe_id == WORKLOAD_SPIFFE_ID,
         f"the live SVID names {svid_spiffe_id!r}, expected {WORKLOAD_SPIFFE_ID!r}",
