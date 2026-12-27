@@ -269,9 +269,11 @@ def main():
         )
 
     # 7. Fetch the LIVE X.509-SVID through the Workload API using the
-    #    agent CLI (no gRPC dependency anywhere in the lane). The
-    #    fetch runs as root in the test step, which matches the
-    #    unix:uid:0 workload selector registered above.
+    #    agent CLI (no gRPC dependency anywhere in the lane). The fetch
+    #    runs as THIS process, which is exactly the host fact the
+    #    workload selector above binds - SPIRE's unix WorkloadAttestor
+    #    enforces it, which is the limb's genuine host-bound
+    #    evidence.
     svid_dir = STATE / "svids"
     svid_dir.mkdir(exist_ok=True)
     fetch_args = ["api", "fetch", "x509", "-write", str(svid_dir), "-socketPath", str(STATE / "spire-agent.sock")]
@@ -313,7 +315,8 @@ def main():
     uri_len = der[start - 1]
     svid_spiffe_id = der[start : start + uri_len].decode("ascii")
     key_file = STATE / "svid.0.key"
-    key_file.chmod(0o600) if key_file.exists() else None
+    if key_file.exists():
+        key_file.chmod(0o600)
     require(
         svid_spiffe_id == WORKLOAD_SPIFFE_ID,
         f"the live SVID names {svid_spiffe_id!r}, expected {WORKLOAD_SPIFFE_ID!r}",

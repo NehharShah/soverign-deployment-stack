@@ -28,6 +28,28 @@ fn require_live() {
         live_enabled() && std::path::Path::new(STATE_PATH).exists(),
         "the live SPIRE fixture is not prepared (run scripts/kvm/prepare_spire.py first)"
     );
+    // Freshness: the state must come from THIS job's prepare step. The
+    // fixture is /tmp-persistent between CI jobs on some runners, and a
+    // stale state would let every test below pass green with NO live
+    // SPIRE running at all - the mtime is the binding (the prepare
+    // step hard-fails immediately before this test job in CI, and the
+    // freshness window is seconds-scale for it).
+    let meta = std::fs::metadata(STATE_PATH).expect("the fixture state is readable");
+    let age = meta
+        .modified()
+        .expect("mtime")
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|age| age.as_secs())
+        .unwrap_or(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    assert!(
+        now.saturating_sub(age) < 1800,
+        "the fixture state is stale ({:?} old) - run the prepare step again",
+        now.saturating_sub(age)
+    );
 }
 
 #[derive(serde::Deserialize)]
@@ -46,13 +68,16 @@ fn spire() -> SpireState {
 }
 
 fn facts() -> HostFacts {
-    // The fixture registers the workload for root (unix:uid:0) and the
-    // KVM test step runs as root; the mapper takes these host facts
-    // from the attestor side, never from the guest.
+    // The mapper consumes the host-attestor side of the identity
+    // (INV-010): these synthetic facts stand in for the launch
+    // registry's view. The LIVE host-fact binding happens across the
+    // boundary in the fixture - SPIRE's unix WorkloadAttestor enforced
+    // the unix:uid selector of the PROCESS THAT FETCHED the SVID, a
+    // binding this in-process mapper never consults.
     HostFacts {
         cid: 3,
         pid: 700,
-        uid: 0,
+        uid: 65534,
     }
 }
 
@@ -121,9 +146,12 @@ fn live_spire_identity_maps_through_the_existing_mapper() {
         state.svid_spiffe_id,
         format!("spiffe://{}/payments", state.trust_domain)
     );
-    // The LIVE bundle verifies the identity.
+    // The LIVE bundle root's digest is accepted by the federation
+    // verification (digest equality, not signature verification - the
+    // discriminating test against LIVE bytes is the tampered-root
+    // refusal below).
     svid.verify_federation(&mapper.domain().clone(), &federation, &live_bundle())
-        .expect("the LIVE bundle verifies");
+        .expect("the LIVE bundle digest is accepted");
     // Custody: no private key material anywhere in the mapper output.
     let key = std::fs::read_to_string(&state.svid_key_path).unwrap_or_default();
     assert_no_key_material(&format!("{svid:?}"), &key);
