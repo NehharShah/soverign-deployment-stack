@@ -53,3 +53,26 @@ Signed-off lane: `issue-292-reference-deployment` from main@1c76d45 (after the #
   rather than faked.
 - D3: telemetry bounded export is the existing runtime surface; the loss leg
   proves degradation, not authority.
+
+## Work item B progress (this commit): the offline composition limb
+
+- tests/issue_292.rs, four tests over the EXISTING
+  src/terraform.rs discipline:
+  1. the reference composition deploys (unapproved apply denies
+     pre-state), updates (a different change digest that needs its
+     OWN approval - the v1 approval grants nothing), and rolls back
+     (re-approving the PREVIOUS pinned digest lands on exactly that
+     artifact) - no approval authority is ever minted by the
+     composition itself;
+  2. unapproved drift is NAMED (FAILED-DRIFT, re-comparison proves
+     no silent convergence) and still gates new changes;
+  3. loss of dependencies (canonical API gone -> FAILED-DRIFT
+     without self-healing; teardown authority is separate and an
+     approved-but-unrecorded destroy denies);
+  4. the self-hosted chart defaults stay pinned (fails-closed zero
+     digest, no mutable tags), private (ClusterIP management) and
+     least-privilege (namespaced Role, clusterWide false).
+- Remaining: the local-lane lifecycle leg (work item C, composing
+  the #290 runtime deploy path), the failure-injection legs
+  (work item D), the self-hosted path runtime evidence (E) and the
+  disclosures (F). The cloud legs remain authorization-only.
