@@ -316,7 +316,7 @@ fn unapproved_widening_stale_approval_adapter_downgrade_and_unordered_mapping_de
         Some(PolicyRevisionError::ApprovalDigestMismatch)
     );
 
-    let (_d, counts_v2) = preview(V1, V2_TIGHTER);
+    let (_diff, _counts_v2) = preview(V1, V2_TIGHTER);
     let activated = gate
         .activate(
             sovereign::policy_revision::ActivationRequest::present(
