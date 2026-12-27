@@ -82,6 +82,17 @@
   local branch left in the 2026-12-26 worktree. Live backlog:
   #293-#296. NEXT: #293 (multi-node grant ownership and effect-budget
   accounting).
+- ACTIVE: #293 on branch issue-293-multi-node-grant-ownership: the
+  ADR-0007 (fenced single-writer transfer, no consensus service), the
+  bounded TLA+ GrantOwnership module (strong: all invariants; weak:
+  the 3-step double-spend counterexample) with the TLC runner
+  extended to four models, the offline exhaustive mirror
+  (tests/research/test_grant_ownership_model.py, 5/5 - the mirror
+  caught two real model defects at bring-up: heal/transfer
+  resurrection of revoked grants), evidence 293.md. The Rust prototype
+  is deliberately withheld and cross-node reuse stays DENIED. Cloud /
+  model-run legs: TLC OBSERVED in CI t-model; local mirror OBSERVED.
+  Remaining: review + merge.
 - History: 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
