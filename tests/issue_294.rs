@@ -142,15 +142,19 @@ fn the_revision_lifecycle_previews_activates_switches_and_rolls_back_without_bro
 
     // ACTIVATE the tight revision with an approval bound to its exact
     // tuple; the activation runs behind the fence.
-    gate.approve(digests_for(V2_TIGHTER, "adapter-1.2"), token(1), false)
-        .expect("approval");
+    gate.approve(
+        digests_for(V2_TIGHTER, "adapter-1.2"),
+        token(1),
+        counts_v2,
+        false,
+    )
+    .expect("approval");
     let activated: Activated = gate
         .activate(
             sovereign::policy_revision::ActivationRequest::present(
                 digests_for(V2_TIGHTER, "adapter-1.2"),
                 token(1),
             ),
-            counts_v2,
             10,
             3,
         )
@@ -170,15 +174,19 @@ fn the_revision_lifecycle_previews_activates_switches_and_rolls_back_without_bro
     // The rollback to looser limits is ITSELF a widening over the live
     // revision - the gate refuses an unreviewed one; the operator
     // reviews it exactly like any other widening.
-    gate.approve(digests_for(V1, "adapter-1.2"), token(2), true)
-        .expect("approval reviewed for the rollback widening");
+    gate.approve(
+        digests_for(V1, "adapter-1.2"),
+        token(2),
+        preview(V2_TIGHTER, V1).1,
+        true,
+    )
+    .expect("approval reviewed for the rollback widening");
     let rolled = gate
         .activate(
             sovereign::policy_revision::ActivationRequest::present(
                 digests_for(V1, "adapter-1.2"),
                 token(2),
             ),
-            preview(V2_TIGHTER, V1).1,
             11,
             3,
         )
@@ -190,7 +198,13 @@ fn the_revision_lifecycle_previews_activates_switches_and_rolls_back_without_bro
         Ok(InFlightOutcome::Settled { epoch: 1 }),
         "the in-flight request settles against ITS OWN epoch"
     );
-    // ...and DIES beyond the switched epoch's fence horizon.
+    // ...and DIES at the switched epoch's fence horizon even with its
+    // lease still nominally valid (the stricter horizon binds): fence
+    // 13, lease 15 - tick 14 discriminates lease-only from min().
+    assert_eq!(
+        gate.settle_in_flight(&in_flight, 14),
+        Ok(InFlightOutcome::Expired)
+    );
     assert_eq!(
         gate.settle_in_flight(&in_flight, 99),
         Ok(InFlightOutcome::Expired)
@@ -218,7 +232,6 @@ fn the_revision_lifecycle_previews_activates_switches_and_rolls_back_without_bro
             digests_for(V1, "adapter-1.2"),
             token(3),
         ),
-        preview(V2_TIGHTER, V1).1,
         20,
         3,
     );
@@ -227,6 +240,10 @@ fn the_revision_lifecycle_previews_activates_switches_and_rolls_back_without_bro
         gate.settle_in_flight(&in_flight, 21),
         Ok(InFlightOutcome::DeniedRevoked)
     );
+    // The grant's durable accounting is unchanged by the ENTIRE policy
+    // sequence (preview, two activations, a rollback, revocation);
+    // only the registry's own renewal moves it.
+    assert_eq!(grant.budget_reserved(), 0);
     // No rollback resurrects a revoked authority: re-presenting the
     // exact previous tuple through the rollback mirror still needs an
     // activation, which is revoked.
@@ -240,7 +257,6 @@ fn the_revision_lifecycle_previews_activates_switches_and_rolls_back_without_bro
                 gate.rollback_epoch(1).expect("tuple"),
                 token(4),
             ),
-            preview(V2_TIGHTER, V2_TIGHTER).1,
             22,
             3,
         )
@@ -254,14 +270,13 @@ fn unapproved_widening_stale_approval_adapter_downgrade_and_unordered_mapping_de
     let mut gate = PolicyRevisionGate::new(WORKLOAD).expect("gate");
 
     // Unapproved: no approval exists for this tuple.
-    let _diff_v2_unused = preview(V1, V2_TIGHTER).1;
+    let counts_v2 = preview(V1, V2_TIGHTER).1;
     assert_eq!(
         gate.activate(
             sovereign::policy_revision::ActivationRequest::present(
                 digests_for(V2_TIGHTER, "adapter-1.2"),
                 token(10),
             ),
-            sovereign::revisions::RevisionCounts::default(),
             1,
             3,
         )
@@ -270,10 +285,20 @@ fn unapproved_widening_stale_approval_adapter_downgrade_and_unordered_mapping_de
     );
 
     // Replay: the same approval nonce cannot be recorded twice.
-    gate.approve(digests_for(V2_TIGHTER, "adapter-1.2"), token(11), false)
-        .expect("first approval");
+    gate.approve(
+        digests_for(V2_TIGHTER, "adapter-1.2"),
+        token(11),
+        counts_v2,
+        false,
+    )
+    .expect("first approval");
     assert_eq!(
-        gate.approve(digests_for(V2_TIGHTER, "adapter-1.2"), token(11), false),
+        gate.approve(
+            digests_for(V2_TIGHTER, "adapter-1.2"),
+            token(11),
+            counts_v2,
+            false
+        ),
         Err(PolicyRevisionError::ApprovalReplay)
     );
     // Stale/matching-approval: the approval binds ONE tuple; presenting
@@ -284,7 +309,6 @@ fn unapproved_widening_stale_approval_adapter_downgrade_and_unordered_mapping_de
                 digests_for(V1, "adapter-1.2"),
                 token(11),
             ),
-            sovereign::revisions::RevisionCounts::default(),
             1,
             3,
         )
@@ -299,7 +323,6 @@ fn unapproved_widening_stale_approval_adapter_downgrade_and_unordered_mapping_de
                 digests_for(V2_TIGHTER, "adapter-1.2"),
                 token(11),
             ),
-            counts_v2,
             1,
             3,
         )
@@ -309,15 +332,19 @@ fn unapproved_widening_stale_approval_adapter_downgrade_and_unordered_mapping_de
     // widening; an approval not carrying the widening review refuses.
     let (_, counts_wider) = preview(V2_TIGHTER, V3_WIDER);
     assert_eq!(counts_wider.widenings, 1);
-    gate.approve(digests_for(V3_WIDER, "adapter-1.2"), token(12), false)
-        .expect("approval without the widening flag");
+    gate.approve(
+        digests_for(V3_WIDER, "adapter-1.2"),
+        token(12),
+        counts_wider,
+        false,
+    )
+    .expect("approval without the widening flag");
     assert_eq!(
         gate.activate(
             sovereign::policy_revision::ActivationRequest::present(
                 digests_for(V3_WIDER, "adapter-1.2"),
                 token(12),
             ),
-            counts_wider,
             2,
             3,
         )
@@ -325,15 +352,19 @@ fn unapproved_widening_stale_approval_adapter_downgrade_and_unordered_mapping_de
         Some(PolicyRevisionError::WideningNotReviewed)
     );
     // The SAME activation with a widening-reviewed approval commits...
-    gate.approve(digests_for(V3_WIDER, "adapter-1.5"), token(13), true)
-        .expect("approval with the widening flag and a forward adapter");
+    gate.approve(
+        digests_for(V3_WIDER, "adapter-1.5"),
+        token(13),
+        counts_wider,
+        true,
+    )
+    .expect("approval with the widening flag and a forward adapter");
     let widened = gate
         .activate(
             sovereign::policy_revision::ActivationRequest::present(
                 digests_for(V3_WIDER, "adapter-1.5"),
                 token(13),
             ),
-            counts_wider,
             3,
             3,
         )
@@ -343,15 +374,19 @@ fn unapproved_widening_stale_approval_adapter_downgrade_and_unordered_mapping_de
 
     // Adapter DOWNGRADE: a lower version refuses; an exact or forward
     // one activates (1.2 < 1.5).
-    gate.approve(digests_for(V3_WIDER, "adapter-1.2"), token(14), true)
-        .expect("approval for the downgrade attempt (same widening tuple)");
+    gate.approve(
+        digests_for(V3_WIDER, "adapter-1.2"),
+        token(14),
+        counts_wider,
+        true,
+    )
+    .expect("approval for the downgrade attempt (same widening tuple)");
     assert_eq!(
         gate.activate(
             sovereign::policy_revision::ActivationRequest::present(
                 digests_for(V3_WIDER, "adapter-1.2"),
                 token(14),
             ),
-            counts_wider,
             4,
             3,
         )
@@ -361,14 +396,18 @@ fn unapproved_widening_stale_approval_adapter_downgrade_and_unordered_mapping_de
     // The forward adapter moves ONLY the adapter identifier; the
     // manifest is byte-identical, so the preview counts carry no
     // widening - the activation needs no widening review.
-    gate.approve(digests_for(V3_WIDER, "adapter-1.6"), token(15), false)
-        .expect("approval for the forward adapter");
+    gate.approve(
+        digests_for(V3_WIDER, "adapter-1.6"),
+        token(15),
+        preview(V3_WIDER, V3_WIDER).1,
+        false,
+    )
+    .expect("approval for the forward adapter");
     gate.activate(
         sovereign::policy_revision::ActivationRequest::present(
             digests_for(V3_WIDER, "adapter-1.6"),
             token(15),
         ),
-        preview(V3_WIDER, V3_WIDER).1,
         5,
         3,
     )
@@ -379,15 +418,19 @@ fn unapproved_widening_stale_approval_adapter_downgrade_and_unordered_mapping_de
     // silently.
     let (_, counts_retarget) = preview(V3_WIDER, V4_RETARGETED);
     assert_eq!(counts_retarget.unordered, 1);
-    gate.approve(digests_for(V4_RETARGETED, "adapter-1.6"), token(16), true)
-        .expect("even a widening-reviewed approval cannot unorder");
+    gate.approve(
+        digests_for(V4_RETARGETED, "adapter-1.6"),
+        token(16),
+        counts_retarget,
+        true,
+    )
+    .expect("even a widening-reviewed approval cannot unorder");
     assert_eq!(
         gate.activate(
             sovereign::policy_revision::ActivationRequest::present(
                 digests_for(V4_RETARGETED, "adapter-1.6"),
                 token(16),
             ),
-            counts_retarget,
             6,
             3,
         )
@@ -404,17 +447,26 @@ fn concurrent_updates_fence_to_exactly_one_commit_and_drift_is_named_never_conve
     // Two operators separately approve THE SAME semantic tuple - only
     // one activation may consume a given approval (single-use), and a
     // racing duplicate activation denies once the nonce is consumed.
-    gate.approve(digests_for(V2_TIGHTER, "adapter-1.2"), token(20), false)
-        .expect("approval A");
-    gate.approve(digests_for(V2_TIGHTER, "adapter-1.2"), token(21), false)
-        .expect("approval B");
+    gate.approve(
+        digests_for(V2_TIGHTER, "adapter-1.2"),
+        token(20),
+        counts,
+        false,
+    )
+    .expect("approval A");
+    gate.approve(
+        digests_for(V2_TIGHTER, "adapter-1.2"),
+        token(21),
+        counts,
+        false,
+    )
+    .expect("approval B");
     let first = gate
         .activate(
             sovereign::policy_revision::ActivationRequest::present(
                 digests_for(V2_TIGHTER, "adapter-1.2"),
                 token(20),
             ),
-            counts,
             7,
             3,
         )
@@ -429,7 +481,6 @@ fn concurrent_updates_fence_to_exactly_one_commit_and_drift_is_named_never_conve
                 digests_for(V2_TIGHTER, "adapter-1.2"),
                 token(21),
             ),
-            counts,
             8,
             3,
         )
@@ -438,15 +489,19 @@ fn concurrent_updates_fence_to_exactly_one_commit_and_drift_is_named_never_conve
     assert_ne!(first, second, "distinct committed decisions");
     // Re-presenting the CONSUMED nonce is a replay: approved-exactly-
     // once, never a doubly-spent approval.
-    gate.approve(digests_for(V2_TIGHTER, "adapter-1.2"), token(22), false)
-        .expect("a third, fresh approval");
+    gate.approve(
+        digests_for(V2_TIGHTER, "adapter-1.2"),
+        token(22),
+        counts,
+        false,
+    )
+    .expect("a third, fresh approval");
     assert_eq!(
         gate.activate(
             sovereign::policy_revision::ActivationRequest::present(
                 digests_for(V2_TIGHTER, "adapter-1.4"),
                 token(22),
             ),
-            counts,
             9,
             3,
         )

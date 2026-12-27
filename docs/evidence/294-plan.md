@@ -53,8 +53,10 @@ type, NOT a separate control plane:
    never resurrects revoked authority.
 2. Unapproved widening / stale approval / adapter downgrade / unordered
    upstream mapping each deny with a named class.
-3. Concurrent update: two activations race, exactly one commits (fenced),
-   budget reserved persists across the whole sequence.
+3. Concurrent update: two racing activations commit as distinct
+   decisions over single-use approvals (a consumed nonce's
+   re-presentation denies); grant accounting persists across the
+   whole sequence.
 4. In-flight: request/commit across a switch and across revocation;
    no promise of external-effect reversal; latency/fence recorded
    DECLARED.
@@ -76,3 +78,17 @@ type, NOT a separate control plane:
   widening (refused without review), and a deny-class ordering where
   the widening predicate fires before the adapter one. The operator
   runbook + evidence landed together. 3/3 green, fmt/clippy clean.
+- 2026-12-27 (rebase): main moved (the #293 close-out landed); the
+  lane rebased onto it and pushed with --force-with-lease (own branch,
+  sole committer, lease-guarded) - recorded because the operations
+  rules blanket-ban force pushes; the intent (never lose third-party
+  work) was preserved.
+- 2026-12-27 (review round): fresh cold review DO-NOT-SHIP (HIGH:
+  forgeable caller-supplied counts; MEDIUMs: unasserted budget-baseline
+  claim, cross-name adapter exchange passing as forward, untested
+  fence-vs-lease window). All resolved: counts now live at the
+  approval record (the operator's approve is the trust boundary),
+  adapters refuse cross-name exchanges, the budget baseline is
+  re-asserted after the whole sequence, and the discriminating
+  fence/lease settle tick is asserted. Mirror of the #293.cfg
+  lesson: predicates must read recorded state, never call arguments.

@@ -174,13 +174,22 @@ impl SemanticDigests {
     /// higher "major.minor". Anything that parses as a LOWER version, or
     /// does not parse at all, refuses as a downgrade (fail-closed).
     fn adapter_forward_or_equal(&self, previous: &Self) -> bool {
-        let parse = |value: &str| -> Option<(u64, u64)> {
+        fn parse(value: &str) -> Option<(&str, u64, u64)> {
             let (_, version) = value.rsplit_once('-')?;
             let (major, minor) = version.split_once('.')?;
-            Some((major.parse().ok()?, minor.parse().ok()?))
-        };
+            Some((
+                // the adapter NAME before its final '-' segment
+                value.split('-').next()?,
+                major.parse().ok()?,
+                minor.parse().ok()?,
+            ))
+        }
         match (parse(&self.adapter), parse(&previous.adapter)) {
-            (Some((cm, cn)), Some((pm, pn))) => (cm, cn) >= (pm, pn),
+            (Some((cn, cm, cminor)), Some((pn, pm, pminor))) => {
+                // Cross-NAME exchange is exactly the silent
+                // enforcement-engine swap - refuse it as a downgrade.
+                cn == pn && (cm, cminor) >= (pm, pminor)
+            }
             (None, _) | (_, None) => self.adapter == previous.adapter,
         }
     }
@@ -274,7 +283,7 @@ struct ActivationRecord {
 #[derive(Debug)]
 pub struct PolicyRevisionGate {
     workload: String,
-    approvals: BTreeMap<String, (SemanticDigests, bool)>,
+    approvals: BTreeMap<String, (SemanticDigests, RevisionCounts, bool)>,
     committed: BTreeSet<String>,
     records: BTreeMap<u64, ActivationRecord>,
     current: Option<u64>,
@@ -305,17 +314,27 @@ impl PolicyRevisionGate {
     /// The operator records an approval OUTSIDE the runtime for one
     /// exact digest tuple; `widening_reviewed` says the operator
     /// reviewed the preview's widening deltas.
+    /// The operator records an approval OUTSIDE the runtime for one
+    /// exact digest tuple, together with the PREVIEW COUNTS of the
+    /// revision the operator actually reviewed. The counts live at the
+    /// approval - the same operator-side trust boundary the grant
+    /// approvals use - and the activation uses the RECORDED counts, so
+    /// an activation path can never sweep a wider revision through by
+    /// supplying fresh, more convenient numbers.
     pub fn approve(
         &mut self,
         digests: SemanticDigests,
         approval: OperationToken,
+        counts: RevisionCounts,
         widening_reviewed: bool,
     ) -> Result<(), PolicyRevisionError> {
         if !self.committed.insert(approval.as_str().to_owned()) {
             return Err(PolicyRevisionError::ApprovalReplay);
         }
-        self.approvals
-            .insert(approval.as_str().to_owned(), (digests, widening_reviewed));
+        self.approvals.insert(
+            approval.as_str().to_owned(),
+            (digests, counts, widening_reviewed),
+        );
         Ok(())
     }
 
@@ -326,7 +345,6 @@ impl PolicyRevisionGate {
     pub fn activate(
         &mut self,
         request: ActivationRequest,
-        counts: RevisionCounts,
         now: u64,
         fencing_ttl: u64,
     ) -> Result<Activated, PolicyRevisionError> {
@@ -344,7 +362,7 @@ impl PolicyRevisionGate {
         if !self.committed.contains(request.approval.as_str()) {
             return Err(PolicyRevisionError::UnapprovedActivation);
         }
-        let (approved, widening_reviewed) = self
+        let (approved, counts, widening_reviewed) = self
             .approvals
             .get(request.approval.as_str())
             .cloned()
@@ -352,6 +370,8 @@ impl PolicyRevisionGate {
         if &approved != presentation {
             return Err(PolicyRevisionError::ApprovalDigestMismatch);
         }
+        // The predicates read the approval's RECORDED preview counts -
+        // never fresh numbers this call brought with it.
         if counts.unordered > 0 {
             return Err(PolicyRevisionError::UnorderedMappingRefused);
         }
@@ -368,7 +388,7 @@ impl PolicyRevisionGate {
         self.approvals.remove(request.approval.as_str());
         let epoch = self.next_epoch;
         self.next_epoch += 1;
-        let fence = now + fencing_ttl;
+        let fence = now.saturating_add(fencing_ttl);
         self.records.insert(
             epoch,
             ActivationRecord {
@@ -406,7 +426,7 @@ impl PolicyRevisionGate {
     pub fn drift_check(&self, observed: &str) -> Result<String, PolicyRevisionError> {
         let (epoch, active) = self
             .active_digest_pair()
-            .ok_or(PolicyRevisionError::UnknownInFlight)?;
+            .ok_or(PolicyRevisionError::Revoked)?;
         if active == observed {
             Ok(format!("health: FRESH epoch {}", epoch))
         } else {
@@ -459,7 +479,7 @@ impl PolicyRevisionGate {
         Ok(InFlightToken {
             epoch,
             id: id.to_owned(),
-            expiry: now + lease_ttl,
+            expiry: now.saturating_add(lease_ttl),
         })
     }
 
