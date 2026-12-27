@@ -104,6 +104,40 @@
   (macOS test-platforms abandoned -> delivery cascade-skip) is
   recorded as infrastructure; superseded by the green 0ea4841 run.
   Branch deleted. Live backlog: #294-#296. NEXT: #294.
+- #294 (policy revisions, revocation and safe rollback) PROCESSED
+  2026-12-27: branch issue-294-policy-revision-lifecycle, evidence
+  docs/evidence/294.md + plan, src/policy_revision.rs (approve
+  records counts AT the approval, activation uses recorded counts,
+  widening review boundary, adapter forward-or-equal by name, rollback
+  is a normal activation; InFlightToken fence horizon measured in
+  docs/enterprise/policy-revision-runbook.md). Cold review returned
+  DO-NOT-SHIP (forgeable caller-supplied counts widened the gate) -
+  counts moved into approve(); plus cross-NAME adapter exchange and
+  fence-vs-lease tick-14 assertion - ALL resolved at verified head
+  97e8cb5. PR #348 squash-merged at 61f4dbc with --match-head-commit.
+  1 CI repair (stale counts_v2 binding after the API change).
+  Post-merge main run 52079448234 failed attempt 1 on infrastructure
+  (macos-15 test-platforms CANCELLED cascading CI checks/delivery
+  skip) and was rerun: attempt 2 completed SUCCESS for the same head
+  - the run is green and the transient is recorded as infrastructure.
+  Branch deleted after merged + verification.
+- #295 (verifiable telemetry evidence plane) PROCESSED 2026-12-27:
+  branch issue-295-telemetry-evidence, evidence docs/evidence/295.md,
+  docs/enterprise/telemetry-evidence.md, src/evidence_envelope.rs
+  (versioned closed-field envelope, run-scope correlation, integrity
+  anchor over ALL 15 fields including destination, tamper-evidence-
+  not-authenticity honesty, FailClosed/DropAccounted export policy,
+  standalone offline verifier). Cold review HIGH (destination outside
+  the integrity anchor) + MEDIUMs/LOWs resolved at verified head
+  01a4faf; PR #349 squash-merged at 4bcf4fb with --match-head-commit.
+  Post-merge main run 52085850167 attempt 1 failed on infrastructure
+  (same macos-15 cancellation cascade the evaluator correctly refuses);
+  a rerun was requested and branch deletion was deferred until the
+  rerun converts green (the recorded lesson from the #293 close-out
+  flow: never delete a branch before merged state and verification are
+  confirmed).
+- Live backlog: #296 (last open issue of the cluster) - in flight on
+  PR #350. NEXT: #296.
 - History: 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
