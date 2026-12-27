@@ -809,7 +809,11 @@ fn a_replayed_token_never_dispatches_and_an_expired_lease_fails_closed_at_settle
     assert_eq!(registry.grant(grant_id).expect("grant").budget_spent(), 2);
     assert_eq!(model_service.hits(), 1);
 
-    // --- Replay: the SAME token re-invoked denies before admitting anything.
+    // --- Replay: the SAME token re-invoked denies after admission but
+    // before any dispatch/charge. Cost disclosed in the evidence ladder:
+    // the admitted lease is dropped without `complete` (one pinned
+    // in-flight slot, one never-dispatched effect); with max_concurrency=2
+    // that is bounded and fails closed (`ConcurrencyExceeded`).
     let replay = broker
         .invoke(
             &mut registry,

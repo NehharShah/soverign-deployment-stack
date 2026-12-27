@@ -330,7 +330,10 @@ impl AgentBroker {
             // stands for the FIRST invocation, and this invocation never
             // happened — any dispatch on `Retry` would be an uncharged
             // external effect. (`Reserve` cannot return `Committed`; a
-            // hypothetical regression there is refused the same way.)
+            // defensive regression there is refused the same way even
+            // though, for `Committed`, the deny name is approximate — the
+            // invariant that matters is: no fresh dispatch without a fresh
+            // reservation.)
             Ok(SpendOutcome::Reserved) => {}
             Ok(SpendOutcome::Retry) | Ok(SpendOutcome::Committed) => {
                 return Err(InvocationDeny::DuplicateOperationToken);
