@@ -92,7 +92,18 @@
   resurrection of revoked grants), evidence 293.md. The Rust prototype
   is deliberately withheld and cross-node reuse stays DENIED. Cloud /
   model-run legs: TLC OBSERVED in CI t-model; local mirror OBSERVED.
-  Remaining: review + merge.
+  Reviewed: fresh cold review returned DO-NOT-SHIP (1 CRITICAL cfg/
+  module mismatch that PR CI cannot see since t-model skips PRs, 1
+  HIGH wrong constant in the weakened cfg, 1 MEDIUM depth truncation,
+  2 LOWs) - ALL resolved in 40b5091 which is the verified head. #293
+  CLOSED 2026-12-27: PR #345 squash-merged at 0ea4841. Post-merge
+  main CI run 52070614699 ALL GREEN incl. the TLC leg running both
+  GrantOwnership variants (strong invariants hold;
+  BudgetBounds counterexample regenerated) + delivery + KVM +
+  Cedar/OPA + cross-platform. The 58a43f3 transient main failure
+  (macOS test-platforms abandoned -> delivery cascade-skip) is
+  recorded as infrastructure; superseded by the green 0ea4841 run.
+  Branch deleted. Live backlog: #294-#296. NEXT: #294.
 - History: 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
