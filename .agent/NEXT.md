@@ -57,6 +57,18 @@
   UNKNOWN/UNVERIFIED LIVE per the issue's own authorization
   boundary. ISSUE #291 CLOSED - acceptance statement in
   docs/evidence/291.md. NEXT ascending: #292-#296 (P0/P1 cluster).
+- ACTIVE: #292 (runnable customer-owned cloud and self-hosted reference
+  deployment) on branch issue-292-reference-deployment (pushed at
+  83e0f2c; local lane branch issue-292-lane). Closed 2026-12-27: the
+  offline IaC limb (4 tests) AND the local-lane runtime limb (3 more
+  tests: deploy/update/rollback over the #290 NodeDeployGate with the
+  #291 identity fields, loss-of-registry/IdP/control-path/telemetry
+  injections, the self-hosted no-proprietary-control-plane leg) -
+  7/7 green, clippy clean, docs/evidence/292.md with the cost/teardown/
+  trust-boundary disclosures and the honest live-integration manifest.
+  Cloud reconciliation legs remain UNKNOWN/UNVERIFIED LIVE per the
+  issue's own authorization boundary. Remaining: PR review + merge;
+  then ascending #293-#296.
 - History: 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256

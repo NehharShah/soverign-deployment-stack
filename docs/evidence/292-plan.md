@@ -72,7 +72,38 @@ Signed-off lane: `issue-292-reference-deployment` from main@1c76d45 (after the #
   4. the self-hosted chart defaults stay pinned (fails-closed zero
      digest, no mutable tags), private (ClusterIP management) and
      least-privilege (namespaced Role, clusterWide false).
-- Remaining: the local-lane lifecycle leg (work item C, composing
-  the #290 runtime deploy path), the failure-injection legs
-  (work item D), the self-hosted path runtime evidence (E) and the
-  disclosures (F). The cloud legs remain authorization-only.
+
+## Work items C/D/E/F progress (this commit): the local-lane runtime limb + disclosures
+
+- tests/issue_292.rs grows three tests over the RUNTIME lane
+  (`NodeDeployGate`, `Lifecycle`, pinned OCI artifacts through the
+  strict ingest path, `TelemetryBuffer`), composing the #290 deploy
+  semantics with the #291 identity fields:
+  1. deploy (a forged grant id denies `UnapprovedGrant` - nothing
+     mints authority), update (a v2 submission under the v1 grant
+     denies `DigestMismatch`; the v2 grant draws its OWN budget) and
+     rollback (a fresh approval of the previous pinned digest lands on
+     exactly that artifact; revoked authorities stay terminal; parallel
+     grants over the same digest keep separate accounting);
+  2. loss-of-dependency injections: registry loss fails the ingest at
+     PREPARE (no tag fallback), IdP loss denies `IdentityTrustMismatch`,
+     control-path loss denies `WrongNode`/`UnapprovedGrant` (the
+     node's floor is its own registry), telemetry-sink loss refuses
+     export with no collector (no per-call destination exists) or
+     backpressures at the FIFO bound with named drop accounting - and
+     admission continues independently (sink loss degrades
+     observability, never authority);
+  3. the self-hosted runtime path runs the same semantics with only
+     customer-local types (no proprietary control plane object), the
+     dev profile stays honestly DEGRADED and claims nothing, and the
+     telemetry record is DECLARED with the no-fallback coverage line.
+- docs/evidence/292.md records the whole ladder's classifications and
+  the work-item-F disclosures: declared setup-cost assumptions, the
+  teardown steps (with the separate destroy-approval step), the trust
+  boundaries, and the live-integration manifest (exercised live vs.
+  UNKNOWN/UNVERIFIED LIVE-by-authorization).
+- The cloud legs (live Kubernetes reconciliation, customer-cloud
+  registry/IdP/sink) remain outstanding prerequisites per the issue's
+  own authorization boundary. ACCEPTANCE STATEMENT for the non-cloud
+  criteria: OBSERVED offline (7/7 tests, clippy clean); the criteria
+  that bind a live cluster are recorded UNKNOWN, not passed by analogy.
