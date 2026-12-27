@@ -136,8 +136,37 @@
   rerun converts green (the recorded lesson from the #293 close-out
   flow: never delete a branch before merged state and verification are
   confirmed).
-- Live backlog: #296 (last open issue of the cluster) - in flight on
-  PR #350. NEXT: #296.
+- #295 verification (final): rerun attempt 2 of main run 52085850167
+  again hit the same macos-15 infrastructure cancellation; attempt 3
+  completed SUCCESS. The identical #295 tree was additionally covered
+  by the green full-matrix run 52100049446 at the close-out head
+  4eadd9f3 (which contains #295's code plus a journal-only commit).
+  Branch issue-295-telemetry-evidence deleted after verification.
+- #296 (capability-scoped model inference and MCP access for an
+  isolated agent) CLOSED 2026-12-27: PR #350 squash-merged at
+  9512942c. Rule: no new adapter (per the issue's own allowance) —
+  src/agent_broker.rs composes the existing exact-match connector specs
+  with the grant budget; host-only tool catalog, fixed gate order
+  (catalog -> reflection -> admission -> reserve), replayed tokens
+  REFUSED (DuplicateOperationToken) after a cold-review HIGH showed
+  Retry-as-reserve meant free dispatches, settle-on-commit-only
+  SettleFailed for occurred-but-uncharged exchanges, structurally
+  opaque OutputPayload authority fence, real loopback fixture lane.
+  Evidence docs/evidence/296.md + plan; no external model/provider
+  call made or required (declared costs PROVEN, upstream retention
+  and actual billing UNKNOWN/UNVERIFIED LIVE, separately authorized
+  lane documented). Cold review round 1: DO-NOT-SHIP (missing lib.rs
+  module registration - CI caught it - plus replay HIGH and test
+  HIGH); round 2 after two fix commits: READY with one MEDIUM (lost
+  UNKNOWN/UNVERIFIED-LIVE ladder row) and 2 LOWs - all three
+  addressed in the verified head 1ec4622. Two infra transients on the
+  PR (macos-15 cancellations) superseded by green runs. Post-merge
+  main CI 52110612575 at 9512942c ALL GREEN including delivery.
+- Live backlog: EMPTY as of 2026-12-27 - all enumerated issues
+  #290-#296 processed and closed; branch hygiene done (no 294/295/296
+  debris). No open GitHub issues remain; NEXT has no ascending issue
+  pointer.
+- History: 2026-12-20: P5 (CVE-2014-6271)
 - History: 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
