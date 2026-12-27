@@ -41,6 +41,7 @@ pub mod operator;
 pub mod pgbridge;
 pub mod pgreport;
 pub mod pgrole;
+pub mod agent_broker;
 pub mod policy_revision;
 pub mod provenance;
 pub mod provereport;
