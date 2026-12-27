@@ -30,15 +30,22 @@ OUTPUT = ROOT / 'target' / 'research' / 'issue049'
 sys.path.insert(0, str(ROOT / 'scripts' / 'research'))
 from prepare_tla import verify as verify_tla
 
-MODELS = [dict(name='strong', cfg='GrantLifecycleStrong.cfg', expect='invariants_hold'),
-          dict(name='weakened', cfg='GrantLifecycleWeakened.cfg',
-               expect='counterexample', invariant='CountMatchesSettled')]
+MODELS = [dict(name='strong', module='GrantLifecycle.tla', out='issue049',
+               cfg='GrantLifecycleStrong.cfg', expect='invariants_hold'),
+          dict(name='weakened', module='GrantLifecycle.tla', out='issue049',
+               cfg='GrantLifecycleWeakened.cfg',
+               expect='counterexample', invariant='CountMatchesSettled'),
+          dict(name='ownership-strong', module='GrantOwnership.tla', out='issue293',
+               cfg='GrantOwnershipStrong.cfg', expect='invariants_hold'),
+          dict(name='ownership-weakened', module='GrantOwnership.tla', out='issue293',
+               cfg='GrantOwnershipWeakened.cfg',
+               expect='counterexample', invariant='BudgetBounds')]
 
 
-def run_tlc(cfg: str) -> tuple[int, str, str]:
+def run_tlc(cfg: str, module: str) -> tuple[int, str, str]:
     completed = subprocess.run(
         ['java', '-cp', str(TLC), 'tlc2.TLC', '-deadlock',
-         '-config', cfg, 'GrantLifecycle.tla'],
+         '-config', cfg, module],
         capture_output=True, text=True, timeout=900, cwd=str(TLA_DIR))
     return completed.returncode, completed.stdout, completed.stderr
 
@@ -61,11 +68,13 @@ def main() -> int:
     results = []
     ok = True
     for model in MODELS:
-        rc, out, err = run_tlc(model['cfg'])
+        rc, out, err = run_tlc(model['cfg'], model['module'])
         summary = tlc_summary(out + err)
         # Persist both streams: a crash's message must survive into the
         # artifacts, not just the parsed summary.
-        (OUTPUT / (model['name'] + '-tlc.txt')).write_text(out + '\n===== stderr =====\n' + err)
+        out_dir = OUTPUT.parent / model['out']
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / (model['name'] + '-tlc.txt')).write_text(out + '\n===== stderr =====\n' + err)
         if model['expect'] == 'invariants_hold':
             good = rc == 0 and summary['finished_cleanly'] and not summary['violated_invariants']
         else:
@@ -74,13 +83,15 @@ def main() -> int:
             good = model['invariant'] in summary['violated_invariants']
             markers = '\n'.join(line for line in (out + err).splitlines()
                                  if re.match(r"^\s*\d+:", line) or 'Back to state' in line)
-            (OUTPUT / 'counterexample-trace.txt').write_text(markers + '\n')
-        results.append(dict(model=model['name'], cfg=model['cfg'], returncode=rc, **summary))
+            (out_dir / 'counterexample-trace.txt').write_text(markers + '\n')
+        results.append(dict(model=model['name'], module=model['module'],
+                            cfg=model['cfg'], returncode=rc, **summary))
         if not good:
             ok = False
-    report = dict(issue='049', toolchain=pinned, models=results,
-                  scope='bounded GrantLifecycle model; no model-wide claim '
-                        'beyond the recorded constants and bounds')
+    report = dict(issue='049 #293', toolchain=pinned, models=results,
+                  scope='bounded GrantLifecycle and GrantOwnership models; '
+                        'no model-wide claim beyond the recorded constants '
+                        'and bounds')
     (OUTPUT / 'tla-report.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
     print(json.dumps(results, indent=2))
     return 0 if ok else 1
