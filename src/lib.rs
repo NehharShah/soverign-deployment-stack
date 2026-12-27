@@ -24,6 +24,7 @@ pub mod devprofile;
 pub mod enforce;
 pub mod enforcement;
 pub mod evidence;
+pub mod evidence_envelope;
 pub mod grant;
 pub mod graph;
 pub mod identity;
