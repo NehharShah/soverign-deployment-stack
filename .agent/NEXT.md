@@ -49,9 +49,14 @@
   51995416003; real disposable Vault 1.16.3 + PostgreSQL engine; all
   5 live tests green; fresh cold review SHIP 0 CRITICAL/0 HIGH with
   the expiry pre-dispatch gate + custody-language resolutions in).
-  Remaining: SPIRE live limb (matrix SPIFFE row PENDING), AWS
-  disposition (UNVERIFIED unless separately authorized), then close
-  #291. Then ascending #292-#296.
+  Tranche 4 CLOSED 2026-12-27: PR #341 squash-merged at cad2b11 -
+  the SPIRE limb is OBSERVED on the CI lane (real digest-pinned
+  SPIRE 1.9.6; both live limbs 5/5 on run 52040755431 at 2e6d0f5;
+  fresh cold review SHIP with the digest-equality precision and test
+  freshness HIGHs resolved). The AWS disposition is recorded
+  UNKNOWN/UNVERIFIED LIVE per the issue's own authorization
+  boundary. ISSUE #291 CLOSED - acceptance statement in
+  docs/evidence/291.md. NEXT ascending: #292-#296 (P0/P1 cluster).
 - History: 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
