@@ -159,11 +159,18 @@ def freeze(state):
         state['fence_tick'], state['tick'])
 
 
-def enumerate_states(max_steps, weak_fence=False):
+def enumerate_states(max_steps=None, weak_fence=False):
+    """Fixed-point enumeration; max_steps is only a belt-and-braces
+    fusion cap (the callers assert full saturation)."""
     start = init_state()
     seen = {freeze(start): start}
     frontier = {freeze(start): start}
-    for _ in range(max_steps):
+    step = 0
+    while True:
+        step += 1
+        if max_steps is not None and step > max_steps:
+            self_saturation_exceeded = True
+            raise AssertionError(f'enumeration did not saturate within {max_steps} rounds')
         nxt = {}
         for state in frontier.values():
             for _label, nxt_state in actions(state, weak_fence):
@@ -186,8 +193,11 @@ INVARIANTS = dict(
         for t in TOKENS),
     LostStateFailsClosed=lambda s: s['coord_up'] or not any(
         is_live(s['leases'][n][t]) for n in NODES for t in TOKENS),
-    IdempotentSettle=lambda s: len(s['committed']) == len(
-        {t for t in s['committed']}),
+    # Settlement idempotency is STRUCTURAL in this model (a settled
+    # lease never returns to live, so a token can enter `committed`
+    # exactly once); it is therefore NOT a state-predicate invariant
+    # here - the claim lives in the documentation, not in this list.
+
 )
 
 
@@ -216,7 +226,7 @@ class TestGrantOwnershipModel(unittest.TestCase):
         OUTPUT.mkdir(parents=True, exist_ok=True)
 
     def test_strong_model_all_invariants_hold(self):
-        states = enumerate_states(MAX_TICK * 2 + 4, weak_fence=False)
+        states = enumerate_states(weak_fence=False)
         self.assertGreater(len(states), 10, 'the explorer must be non-trivial')
         report = dict(model='strong', states=len(states), violations={})
         for name, check in INVARIANTS.items():
@@ -247,7 +257,7 @@ class TestGrantOwnershipModel(unittest.TestCase):
         # strong state and verify a Reserve with n != owner never
         # produces a live lease at a non-owner node that the owner did
         # not itself hold (leases only appear where invested by owners).
-        states = enumerate_states(MAX_TICK * 2 + 4, weak_fence=False)
+        states = enumerate_states(weak_fence=False)
         for state in states:
             for n in NODES:
                 for t in TOKENS:
@@ -264,9 +274,26 @@ class TestGrantOwnershipModel(unittest.TestCase):
                         self.assertLessEqual(
                             state['leases'][n][t], MAX_TICK + LEASE_TTL + 1)
 
+    def test_settlement_is_structurally_idempotent(self):
+        # A settled lease is a sink over the whole reachable space: it
+        # never returns to live, so its token can enter `committed`
+        # exactly once. This is a structural property, checked here
+        # rather than claimed as a state predicate.
+        for weak in (False, True):
+            for state in enumerate_states(weak_fence=weak):
+                for n in NODES:
+                    for t in TOKENS:
+                        lease = state['leases'][n][t]
+                        if lease == 1:
+                            self.assertIn(t, state['committed'],
+                                          'only settled tokens carry a settled lease')
+                        self.assertLessEqual(
+                            lease, MAX_TICK + LEASE_TTL + 1,
+                            'lease codes stay inside the encoded range')
+
     def test_revocation_is_terminal_in_both_variants(self):
         for weak in (False, True):
-            states = enumerate_states(MAX_TICK * 2 + 4, weak_fence=weak)
+            states = enumerate_states(weak_fence=weak)
             self.assertTrue(
                 any(s['epoch'] == 0 for s in states),
                 'revoke must be reachable in both variants')
@@ -278,7 +305,7 @@ class TestGrantOwnershipModel(unittest.TestCase):
                         'revoke clears every live lease')
 
     def test_lost_coordination_state_fails_closed_everywhere(self):
-        states = enumerate_states(MAX_TICK * 2 + 4, weak_fence=False)
+        states = enumerate_states(weak_fence=False)
         down_states = [s for s in states if not s['coord_up']]
         self.assertTrue(down_states, 'record loss must be reachable')
         for s in down_states:

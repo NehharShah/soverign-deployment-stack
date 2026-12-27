@@ -58,3 +58,14 @@ removing the single-node path. The #49/#260 lifecycle model
   `Reserve/Transfer/Reserve` double-spend counterexample preserved
   under target/research/issue293/.
 - Remaining: fresh cold review, CI on the PR, merge, main CI.
+- 2026-12-27 (review round): the fresh cold review returned
+  DO-NOT-SHIP with 1 CRITICAL + 1 HIGH on the cfg files (the cfgs
+  referenced an invariant the module does not define as a state
+  predicate - idempotency is structural - and the weakened cfg's
+  BUDGET_TOTAL=2 was wrong: at 2 the STRONG model violates the
+  identity, so the fence-attribution claim disintegrated; both cfgs
+  now carry the mirror's exact constants and the four real state
+  invariants). Its MEDIUM (enumeration depth truncation on the weak
+  variant) is fixed by fixed-point enumeration with an explicit
+  saturation cap; its LOW moved settle-once to a structural check
+  with its own test. Mirror now 6/6.
