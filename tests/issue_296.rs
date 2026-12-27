@@ -21,7 +21,8 @@ use sovereign::agent_broker::{
 };
 use sovereign::authority::Resource;
 use sovereign::connector::{
-    ConnectorSpec, CredentialRef, Endpoint, HttpAttempt, HttpMethod, RestrictedConnector, Scheme,
+    ConnectorSpec, CredentialRef, DenyClass as ConnectorDenyClass, Endpoint, HttpAttempt,
+    HttpMethod, RestrictedConnector, Scheme,
 };
 use sovereign::grant::{GrantRegistry, GrantRequest, GrantRequestInput, OperationToken};
 use std::io::{Read, Write};
@@ -413,7 +414,9 @@ fn the_disallowed_unknown_wrong_broke_and_reflection_controls_deny_without_effec
         )
         .expect_err("request method must be refused");
     match &deny {
-        InvocationDeny::AtConnector(_) => {} // exactly-what-spec refusal
+        InvocationDeny::AtConnector(e) => {
+            assert_eq!(e.denial_class(), ConnectorDenyClass::MethodMismatch)
+        }
         _ => panic!("expected an exact-match connector refusal, got {:?}", deny),
     }
     assert_eq!(mcp_service.hits(), 0);
@@ -449,14 +452,30 @@ fn the_disallowed_unknown_wrong_broke_and_reflection_controls_deny_without_effec
             1,
             &OperationToken::new("ctl-wronghost-296").expect("token"),
             "mcp:list",
-            &attempt_for(&model_spec, 8, vec![]),
+            &HttpAttempt::new(
+                "GET",
+                mcp_spec.path(),
+                Scheme::Tls,
+                model_spec.endpoint().host(), // the WRONG destination
+                model_spec.endpoint().host(),
+                mcp_spec.resource().clone(),
+                Some(0),
+                vec![("accept".to_owned(), "application/json".to_owned())],
+            )
+            .expect("well-formed but wrong-host attempt"),
             10,
             5,
             CREDENTIAL_REF,
         )
         .expect_err("wrong destination must be refused");
+    // The class is load-bearing: the attempt used the MCP tool's exact
+    // method and path but the model service's host, so the ONLY failing
+    // comparison is the host. A path or method mismatch would mean the
+    // control is not actually testing the wrong destination.
     match &deny {
-        InvocationDeny::AtConnector(_) => {}
+        InvocationDeny::AtConnector(e) => {
+            assert_eq!(e.denial_class(), ConnectorDenyClass::HostMismatch);
+        }
         _ => panic!("expected host mismatch denial, got {:?}", deny),
     }
     assert_eq!(mcp_service.hits(), 0);
@@ -717,4 +736,127 @@ fn model_and_tool_output_cannot_extend_runtime_authority() {
         )
         .expect("completion");
     assert_eq!(audit.settlement, Settlement::Completed);
+}
+
+/// A re-presented operation token is refused outright: the first decision
+/// stands for the FIRST invocation only, and a replayed invocation dispatches
+/// nothing and charges nothing — replay can never become a free dispatch.
+/// A lease the sweeper expired before completion fails closed at settle
+/// even though the exchange occurred: the reserved effects stay reserved
+/// (nothing re-borrows, nothing settles unaccounted), named SettleFailed.
+#[test]
+fn a_replayed_token_never_dispatches_and_an_expired_lease_fails_closed_at_settle() {
+    let model_service = ServiceFixture::serve("HTTP/1.1 200 OK", r#"{"ok":true}"#);
+    let mcp_service = ServiceFixture::serve("HTTP/1.1 200 OK", r#"{"ok":true}"#);
+
+    let mut registry = GrantRegistry::new();
+    let grant_id = grant(&mut registry, 8);
+    let mut broker = AgentBroker::new(NODE);
+    let mcp_spec = spec_for(
+        "tools-svc",
+        "tools.example.com",
+        HttpMethod::Get,
+        "/v1/tools",
+        "catalog",
+    );
+    let model_spec = spec_for(
+        "inference-svc",
+        "models.example.com",
+        HttpMethod::Post,
+        "/v1/chat",
+        "chat",
+    );
+    broker
+        .register(
+            "model:complete",
+            RestrictedConnector::new(model_spec.clone()),
+            2,
+            false,
+            "model-inference",
+        )
+        .expect("register");
+    broker
+        .register(
+            "mcp:list",
+            RestrictedConnector::new(mcp_spec.clone()),
+            1,
+            true,
+            "mcp-readonly",
+        )
+        .expect("register");
+
+    // --- First invocation completes and settles Committed.
+    let token = OperationToken::new("replay-296-token").expect("token");
+    let live = broker
+        .invoke(
+            &mut registry,
+            grant_id,
+            1,
+            &token,
+            "model:complete",
+            &attempt_for(&model_spec, 8, vec![]),
+            10,
+            5,
+            CREDENTIAL_REF,
+        )
+        .expect("first invocation");
+    let attempt = attempt_for(&model_spec, 8, vec![]);
+    let upstream = real_dispatch(model_service.addr, &attempt, "{\"prompt\":\"hi\"}");
+    let (audit, _) = broker
+        .complete(&mut registry, live, &upstream, 12)
+        .expect("first completion");
+    assert_eq!(audit.settlement, Settlement::Completed);
+    assert_eq!(registry.grant(grant_id).expect("grant").budget_spent(), 2);
+    assert_eq!(model_service.hits(), 1);
+
+    // --- Replay: the SAME token re-invoked denies before admitting anything.
+    let replay = broker
+        .invoke(
+            &mut registry,
+            grant_id,
+            1,
+            &token,
+            "model:complete",
+            &attempt_for(&model_spec, 8, vec![]),
+            13,
+            5,
+            CREDENTIAL_REF,
+        )
+        .err();
+    assert_eq!(replay, Some(InvocationDeny::DuplicateOperationToken));
+    // No second dispatch, no second charge: the first decision stands.
+    assert_eq!(model_service.hits(), 1);
+    assert_eq!(registry.grant(grant_id).expect("grant").budget_spent(), 2);
+
+    // --- Expired lease: reserve with a 1-tick lease, complete far past it.
+    let expiring = broker
+        .invoke(
+            &mut registry,
+            grant_id,
+            1,
+            &OperationToken::new("expire-296-token").expect("token"),
+            "model:complete",
+            &attempt_for(&model_spec, 8, vec![]),
+            10,
+            1,
+            CREDENTIAL_REF,
+        )
+        .expect("reservation within lease");
+    let (audit, _) = broker
+        .complete(
+            &mut registry,
+            expiring,
+            &wire_response("HTTP/1.1 200 OK", "{\"ok\":true}"),
+            40, // far past the 1-tick lease: expired, tombstoned
+        )
+        .expect("expiration known at lease creation; no deadline enforcement here");
+    // The occurred-but-uncharged settle is NAMED, not passed through.
+    assert_eq!(audit.settlement, Settlement::SettleFailed);
+    // Fail closed: the reservation for the sweep-tombstoned invocation is
+    // released to a settled tombstone with NO charge, so spent stays at the
+    // exactly-once value and nothing else borrowed the released headroom
+    // (the mcp tool was never allowed to slip in).
+    let g = registry.grant(grant_id).expect("grant");
+    assert_eq!(g.budget_spent(), 2);
+    assert_eq!(mcp_service.hits(), 0);
 }

@@ -23,11 +23,16 @@
 //!   fields), not a content scanner.
 //! - **Budgeted invocation.** Admission under the tool's connector spec,
 //!   then a reserved effect count against the grant's approved ceiling,
-//!   settled by `commit` on completion. A replayed token is the existing
-//!   idempotent `Retry` (the first decision stands; no double-count).
-//!   Exhaustion denies `InvocationDeny::BudgetExhausted` before dispatch.
-//!   Reservation happens after admission, so a connector denial consumes
-//!   nothing.
+//!   settled by `commit` on completion. Only a **fresh** reservation drives
+//!   a fresh dispatch: a re-presented token (`Retry` from `reserve`) is
+//!   refused as `InvocationDeny::DuplicateOperationToken` before anything
+//!   dispatches, so replay can never become a free external effect. At
+//!   `complete`, settlement requires a fresh `commit` — a swept lease
+//!   tombstone or any non-`Committed` registry answer is named
+//!   `Settlement::SettleFailed` (fail closed on an occurred-but-uncharged
+//!   exchange). Exhaustion denies `InvocationDeny::BudgetExhausted` before
+//!   dispatch. Reservation happens after admission, so a connector denial
+//!   consumes nothing.
 //! - **Credential-reflection gate.** The broker denies an attempt whose
 //!   declared headers carry the credential reference before any reservation
 //!   or dispatch. The credential is host-held and injected at dispatch only
@@ -81,6 +86,10 @@ pub enum InvocationDeny {
     WrongNode,
     /// The registration input was unusable.
     InvalidRegistration,
+    /// The operation token was already used by a previous invocation. The
+    /// first decision stands; this invocation never happened and dispatches
+    /// nothing.
+    DuplicateOperationToken,
     /// The connector spec refused the attempt; zero side effect.
     AtConnector(ConnectorError),
 }
@@ -316,7 +325,16 @@ impl AgentBroker {
             },
         );
         match reservation {
-            Ok(SpendOutcome::Reserved) | Ok(SpendOutcome::Retry) | Ok(SpendOutcome::Committed) => {}
+            // Only a fresh reservation may drive a fresh dispatch. A
+            // re-presented token (`Retry`) is refused: the first decision
+            // stands for the FIRST invocation, and this invocation never
+            // happened — any dispatch on `Retry` would be an uncharged
+            // external effect. (`Reserve` cannot return `Committed`; a
+            // hypothetical regression there is refused the same way.)
+            Ok(SpendOutcome::Reserved) => {}
+            Ok(SpendOutcome::Retry) | Ok(SpendOutcome::Committed) => {
+                return Err(InvocationDeny::DuplicateOperationToken);
+            }
             Err(GrantError::BudgetExhausted) => return Err(InvocationDeny::BudgetExhausted),
             Err(GrantError::GrantRevoked) => return Err(InvocationDeny::GrantRevoked),
             Err(GrantError::StaleEpoch) => return Err(InvocationDeny::StaleEpoch),
@@ -339,9 +357,12 @@ impl AgentBroker {
     /// bytes: consume the lease, validate the response contract, settle the
     /// reserved budget. The commit happens whenever the upstream exchange
     /// occurred — including rejected responses and timeouts — because the
-    /// external effect and its cost are facts the budget must record. A
-    /// commit refused by the registry (lease expired first, or revoke won
-    /// the race) fails closed: `Settlement::SettleFailed`.
+    /// external effect and its cost are facts the budget must record ONLY
+    /// if the registry actually charges it now: a fresh `commit` settles;
+    /// `Retry` (already settled, or a lease swept to a zero-charge
+    /// tombstone by expiry) names the occurred-but-uncharged case and fails
+    /// closed as `Settlement::SettleFailed` — it is never passed through as
+    /// an invisible success.
     pub fn complete(
         &mut self,
         registry: &mut GrantRegistry,
@@ -379,12 +400,16 @@ impl AgentBroker {
             Some(CompletionOutcome::TimedOut { .. }) => (Settlement::TimedOut, None),
             None => (Settlement::SettleFailed, None),
         };
-        let _ = &spec_digest;
-        // Settle the budget for the effect that occurred.
+        // Settle the budget for the effect that occurred. Only a fresh
+        // commit is a successful settle: `Retry` from commit means the
+        // lease's first decision was NOT a spend recorded now (it was
+        // already settled once or was swept to a zero-charge tombstone by
+        // lease expiry) — an occurred effect with no charge is exactly the
+        // fail-closed case, so it is named SettleFailed, not passed through.
         let settle = registry.commit(grant_id, epoch, &token, now);
         let settlement = match settle {
-            Ok(SpendOutcome::Committed) | Ok(SpendOutcome::Retry) => settlement,
-            Ok(SpendOutcome::Reserved) => settlement, // unreachable
+            Ok(SpendOutcome::Committed) => settlement,
+            Ok(SpendOutcome::Reserved) | Ok(SpendOutcome::Retry) => Settlement::SettleFailed,
             Err(_) => Settlement::SettleFailed,
         };
         Ok((
