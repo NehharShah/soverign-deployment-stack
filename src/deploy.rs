@@ -454,6 +454,7 @@ impl NodeDeployGate {
             nonce_value: submission.nonce.as_str().to_owned(),
             submission_digest: submission.submission_digest.clone(),
             identity_digest_value: submission.identity_digest.clone(),
+            principal_value: submission.principal.clone(),
         })
     }
 }
@@ -498,6 +499,7 @@ pub struct AdmittedDeploy {
     nonce_value: String,
     submission_digest: String,
     identity_digest_value: String,
+    principal_value: String,
 }
 
 impl AdmittedDeploy {
@@ -537,6 +539,18 @@ impl AdmittedDeploy {
     /// The digest over the admitted configuration.
     pub fn submission_digest(&self) -> &str {
         &self.submission_digest
+    }
+
+    /// The workload principal the node verified this admission for
+    /// (trusted runtime context for the #295 evidence envelope).
+    pub fn record_workload(&self) -> &str {
+        &self.principal_value
+    }
+
+    /// The identity-config digest the node verified (issue #291,
+    /// trusted runtime context for the #295 evidence envelope).
+    pub fn record_identity(&self) -> &str {
+        &self.identity_digest_value
     }
 
     /// The honest coverage label (INV-014).
