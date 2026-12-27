@@ -195,13 +195,17 @@ def main():
     require(join_token, f"no join token parsed from the server output: {token!r}")
 
     # 4. The workload registration, parented by the join-token agent.
+    workload_uid = str(os.getuid())
     run_checked(
         server_bin,
         [
             "entry", "create",
             "-parentID", f"spiffe://{TRUST_DOMAIN}/spire/agent/join_token/{join_token}",
             "-spiffeID", WORKLOAD_SPIFFE_ID,
-            "-selector", "unix:uid:0",
+            # The selector binds the identity to the PREPARING process:
+            # this very uid fetches the SVID below (host-fact vouching,
+            # not guest choice - the same rule the mapper enforces).
+            "-selector", f"unix:uid:{workload_uid}",
             "-socketPath", str(STATE / "spire-server.sock"),
         ],
     )
@@ -270,11 +274,18 @@ def main():
     #    unix:uid:0 workload selector registered above.
     svid_dir = STATE / "svids"
     svid_dir.mkdir(exist_ok=True)
-    time.sleep(2)
-    run_checked(
-        agent_bin,
-        ["api", "fetch", "x509", "-write", str(svid_dir), "-socketPath", str(STATE / "spire-agent.sock")],
-    )
+    fetch_args = ["api", "fetch", "x509", "-write", str(svid_dir), "-socketPath", str(STATE / "spire-agent.sock")]
+    deadline = time.monotonic() + 30
+    while True:
+        fetch_out, fetch_code = run_text(agent_bin, fetch_args)
+        if fetch_code == 0 and (svid_dir / "svid.0.pem").exists():
+            break
+        require(
+            time.monotonic() < deadline,
+            f"the live SVID fetch never succeeded ({fetch_out[-500:]}); agent log tail:\n"
+            + open(STATE / "spire-agent.log").read()[-2000:],
+        )
+        time.sleep(1)
     cert = (svid_dir / "svid.0.pem").read_text()
     require("BEGIN CERTIFICATE" in cert, "no live X.509-SVID written")
     bundle = (svid_dir / "bundle.0.pem").read_text()
