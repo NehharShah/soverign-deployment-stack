@@ -62,10 +62,11 @@ Signed-off lane: `issue-292-reference-deployment` from main@1c76d45 (after the #
      pre-state), updates (a different change digest that needs its
      OWN approval - the v1 approval grants nothing), and rolls back
      (re-approving the PREVIOUS pinned digest lands on exactly that
-     artifact) - no approval authority is ever minted by the
-     composition itself;
   2. unapproved drift is NAMED (FAILED-DRIFT, re-comparison proves
-     no silent convergence) and still gates new changes;
+     no silent convergence) and the approval discipline still governs
+     every apply (drift is reported, NOT an apply gate - asserted both
+     ways: unapproved denies, a properly approved change still applies
+     over the drifted record);
   3. loss of dependencies (canonical API gone -> FAILED-DRIFT
      without self-healing; teardown authority is separate and an
      approved-but-unrecorded destroy denies);

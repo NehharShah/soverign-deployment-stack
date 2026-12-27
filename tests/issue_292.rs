@@ -95,8 +95,11 @@ fn the_reference_composition_deploys_updates_and_rolls_back_without_creating_app
 
     // ROLLBACK: the customer re-approves the PREVIOUS pinned digest as
     // a new plan; no approval authority is created by the rollback
-    // itself (the v1 approval was consumed for v1; the rollback needs
-    // a fresh approval of the SAME digest).
+    // itself (approvals are not consumed - the provider's trust model
+    // funds re-apply of the SAME content; the rollback here is a
+    // deliberate re-approval of the prior digest, and the analogous
+    // RUNTIME lane below DOES require a fresh grant, because a grant
+    // tuple is immutable).
     surface.approve(approval(&v1));
     let record_rollback = surface.apply(&v1, 3).expect("applied the rollback");
     assert_eq!(
@@ -116,7 +119,7 @@ fn the_reference_composition_deploys_updates_and_rolls_back_without_creating_app
 }
 
 #[test]
-fn unapproved_drift_blocks_admission_and_is_named_never_converged() {
+fn unapproved_drift_is_named_failed_drift_and_never_silently_converged() {
     let mut surface = TerraformSurface::new();
     let v1 = plan(ARTIFACT_V1);
     surface.approve(approval(&v1));
@@ -124,18 +127,20 @@ fn unapproved_drift_blocks_admission_and_is_named_never_converged() {
 
     // Unapproved DRIFT (someone changes the canonical state outside
     // the gate): refresh NAMES the comparison and marks the record
-    // FAILED-DRIFT durably - no converge, no re-apply-by-tag.
-    let tampered = "sha256:9999999999999999999999999999999999999999999999999999999999999999";
+    // FAILED-DRIFT durably - no converge, no re-apply-by-tag. Drift is
+    // reported, NOT an apply gate (the provider's documented trust
+    // model): the enforcement here is the honest FAILED-DRIFT record
+    // and the unchanged approval discipline below, not suppression of
+    // applies.
+    let tampered = "1c3eeba4596cbfcd0f2ac98ae6b96e8d3355a9b1b7d1bcdbd7f2cffba7ff70a8";
     let report = surface.refresh(&record, Some(tampered)).expect("refresh");
     assert!(report.drifted());
     assert_eq!(report.health(), "FAILED-DRIFT");
-    assert!(report.drifted(), "the report carries the drift honestly");
 
-    // Drift never widens authority: a re-comparison against the SAME
+    // Drift never heals itself: a re-comparison against the SAME
     // tampered canonical state marks the record FAILED-DRIFT again -
-    // there is no silent convergence, and any DIFFERENT change (v2,
-    // a drifted operator's "fix") still needs its own outside
-    // approval.
+    // there is no silent convergence, and an UNAPPROVED change still
+    // denies on its own approval record.
     let again = surface
         .refresh(&record, Some(tampered))
         .expect("re-comparison works on the surfaced record");
@@ -143,8 +148,18 @@ fn unapproved_drift_blocks_admission_and_is_named_never_converged() {
     let v2 = plan(ARTIFACT_V2);
     match surface.apply(&v2, 2) {
         Err(TerraformError::ChangeNotApprovedDenied) => {}
-        other => panic!("the drifted state still gates new changes, got {other:?}"),
+        other => panic!("an unapproved change denies as always, got {other:?}"),
     }
+
+    // The honest semantic, stated and asserted: drift does NOT block a
+    // PROPERLY approved change from applying (approval is the gate,
+    // never the observed state) - a new approval of a different change
+    // still applies over the drifted record, and nothing about the
+    // drift minted or broadened any authority.
+    surface.approve(approval(&v2));
+    surface
+        .apply(&v2, 2)
+        .expect("the approval discipline governs, drift did not");
 }
 
 #[test]
@@ -566,7 +581,9 @@ fn loss_of_registry_idp_control_path_and_telemetry_denies_or_degrades_without_au
     assert_eq!(gate.admit(redirected).err(), Some(DeployError::WrongNode));
 
     // Telemetry sink loss A: no collector was ever bound - export
-    // refuses (a named class), signals stay buffered, and NO per-call
+    // refuses with the layer's generic malformed-signal class (the
+    // layer does not carry a dedicated no-collector variant; a
+    // possible follow-up), signals stay buffered, and NO per-call
     // destination exists to redirect into.
     let mut sinkless = TelemetryBuffer::new();
     sinkless
