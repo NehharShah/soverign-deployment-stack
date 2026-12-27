@@ -69,6 +69,19 @@
   Cloud reconciliation legs remain UNKNOWN/UNVERIFIED LIVE per the
   issue's own authorization boundary. Remaining: PR review + merge;
   then ascending #293-#296.
+- Completed 2026-12-27: issue #292 CLOSED (PR #343 squash-merged at
+  ac94fd9, verified head e883766; 1 CI repair attempt - Markdown lint
+  MD018/MD001/MD012). Fresh cold review verdict SHIP: 0 CRITICAL/0
+  HIGH, 1 MEDIUM (the drift limb's apply-gate overstatement) and 3 LOWs
+  - all resolved in the merge commit (drift renamed and made honest
+  both ways, non-consuming-approval comment fixed, telemetry
+  no-collector wording corrected, work-item-A label moved to DECLARED
+  in the INV-014 vocabulary). PR CI ALL GREEN at e883766; post-merge
+  main CI run 52062034065 ALL GREEN incl. Firecracker KVM, Cedar
+  versus OPA, TLA+, macOS/Windows and delivery. Remote branch deleted;
+  local branch left in the 2026-12-26 worktree. Live backlog:
+  #293-#296. NEXT: #293 (multi-node grant ownership and effect-budget
+  accounting).
 - History: 2026-12-20: P5 (CVE-2014-6271)
   EXECUTED on run 50608837239 (re-bundle after fresh review; 0 CRITICAL,
   1 HIGH + 1 MEDIUM resolved), bundle runs/issue213-report.json sha256
