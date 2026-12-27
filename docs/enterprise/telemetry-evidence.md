@@ -1,5 +1,11 @@
 # Telemetry and security-evidence retention (operator guide)
 
+Authenticity note: the envelope's integrity anchor is UNKEYED
+tamper-evidence over the closed field set. A holder of one sample
+envelope can forge a fully conforming one with a recomputed anchor; it
+is NOT an authenticity guarantee. Keyed signatures over envelopes are
+future work.
+
 Companion to `src/telemetry.rs` (the bounded OTLP-shaped OPERATIONAL
 channel) and `src/evidence_envelope.rs` (the independently retained
 SECURITY-evidence plane - issue #295). The two are separate surfaces:
@@ -18,7 +24,8 @@ identity-config digest (issue #291), `decision` (ALLOW | DENY only),
 `reason` (a bounded class, not a message), `scope`, honest `status` (the
 INV-014 vocabulary: enforced/observed/... - never a free label),
 bounded `outcome`, the bound collector `destination`, and an
-`integrity` digest over the closed field set. NOTHING else: no payload,
+`integrity` digest over the closed field set (destination included).
+The anchor is UNKEYED tamper-evidence, not authenticity. NOTHING else: no payload,
 no headers, no free text, no credential-shaped field anywhere
 (refused at construction and re-verified at the sink).
 
@@ -73,6 +80,6 @@ once at construction and no per-call destination exists.
  "integrity":"<64 hex>"}
 ```
 
-The verifier rejects: a corrupted field, a forged decision label, an
-added `payload` field, an unknown assurance status, and empty/absent
-evidence.
+The verifier rejects: a corrupted field (the anchor covers the entire
+closed field set), a forged decision label, an added `payload` field,
+an unknown assurance status, and empty/absent evidence.

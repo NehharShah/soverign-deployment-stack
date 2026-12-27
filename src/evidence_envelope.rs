@@ -236,7 +236,7 @@ impl EvidenceEnvelope {
             destination: destination.to_owned(),
             integrity: String::new(),
         };
-        envelope.integrity = hash_integrity(&body_of_envelope(&envelope));
+        envelope.integrity = hash_integrity(&integrity_body(&envelope));
         envelope.validate()?;
         Ok(envelope)
     }
@@ -244,7 +244,7 @@ impl EvidenceEnvelope {
     /// The structural hygiene everything must pass, shared by
     /// construction and verification.
     fn validate(&self) -> Result<(), EvidenceError> {
-        if self.integrity != hash_integrity(&body_of_envelope(self)) {
+        if self.integrity != hash_integrity(&integrity_body(self)) {
             return Err(EvidenceError::Malformed);
         }
         if self.envelope_version != ENVELOPE_VERSION {
@@ -261,6 +261,7 @@ impl EvidenceEnvelope {
             || !bounded_printable(&self.reason)
             || !bounded_printable(&self.outcome)
             || self.outcome.len() > MAX_VALUE_BYTES
+            || !bounded_printable(&self.destination)
         {
             return Err(EvidenceError::Malformed);
         }
@@ -325,9 +326,13 @@ fn hash_integrity(body: &str) -> String {
 
 /// The canonical body the integrity anchor covers: every closed field
 /// except the anchor itself.
-fn body_of_envelope(envelope: &EvidenceEnvelope) -> String {
+/// The canonical body the integrity anchor covers: EVERY closed field,
+/// destination included. The anchor is UNKEYED tamper-evidence over
+/// this set - a holder of one sample can forge a fully conforming
+/// envelope, so it is NOT an authenticity guarantee.
+pub fn integrity_body(envelope: &EvidenceEnvelope) -> String {
     format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
         envelope.envelope_version,
         envelope.run,
         envelope.kind.as_str(),
@@ -342,7 +347,13 @@ fn body_of_envelope(envelope: &EvidenceEnvelope) -> String {
         envelope.scope,
         envelope.status.as_str(),
         envelope.outcome,
+        envelope.destination,
     )
+}
+
+/// The anchor hash over a body document (the verifier's recomputation).
+pub fn integrity_hash(body: &str) -> String {
+    hash_integrity(body)
 }
 
 /// The customer-controlled COLLECTOR: one bound destination, an

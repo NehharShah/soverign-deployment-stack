@@ -488,7 +488,7 @@ fn the_offline_verifier_rejects_tampered_missing_and_vocabulary_violations() {
     let tampered = serde_json::to_string(&tampered).expect("reserialized");
     assert!(
         EvidenceVerifier::verify(tampered.as_str()).is_err(),
-        "a corrupted correlation digest fails the envelope shape"
+        "a corrupted field fails the integrity anchor (tamper-evidence, even before the shape checks)"
     );
 
     // TAMPERED DECISION: not in the pinned vocabulary.
@@ -496,8 +496,21 @@ fn the_offline_verifier_rejects_tampered_missing_and_vocabulary_violations() {
     widened["decision"] = serde_json::Value::String("ALLOWED-PROMOTED".to_owned());
     assert!(
         EvidenceVerifier::verify(serde_json::to_string(&widened).unwrap().as_str()).is_err(),
-        "a forged decision label refuses"
+        "a forged decision label refuses (integrity covers the closed field set)"
     );
+
+    // TAMPERED ASSURANCE STATUS: even before any field check, the
+    // vocabulary gate refuses - an unknown status is outside the
+    // INV-014 labels and cannot deserialize into the envelope.
+    let mut restamped: serde_json::Value = serde_json::from_str(&pristine).expect("parsed");
+    restamped["status"] = serde_json::Value::String("enhanced".to_owned());
+    let restamped_json = serde_json::to_string(&restamped).expect("reserialized");
+    let parse_result: Result<EvidenceEnvelope, _> = serde_json::from_str(&restamped_json);
+    assert!(
+        parse_result.is_err(),
+        "an unknown assurance status refuses to deserialize"
+    );
+    assert!(EvidenceVerifier::verify(&restamped_json).is_err());
 
     // MISSING EVIDENCE: an empty collector output is an ERROR, never a
     // success.
