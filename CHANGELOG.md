@@ -55,6 +55,12 @@ on a named commit, not that a live deployment outage was recovered.
   prefixes and basic-auth payloads in outbound header values, wired into the
   connector admission path with a named `DenyClass::CredentialPattern`
   (fail closed before any dispatch; no effect, no echoed material).
+- **Dockerfile-derived least-privilege egress rules** (#360):
+  `src/egress_rules.rs` parses a bounded, strict Dockerfile (FROM/EXPOSE/RUN,
+  first-only FROM, deduplicated ports) and derives the minimal host set
+  from recognized package managers — fixed known registries only, unrecognized
+  RUN lines recorded as UNKNOWN rather than invented; typed refusals that never
+  echo the Dockerfile content.
 
 ### Changed
 
