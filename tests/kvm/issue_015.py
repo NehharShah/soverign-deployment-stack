@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Local HTTP to real guest apps. Rust owns all ingress parsing and routing."""
+from harness_locator import harness; harness()
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -15,7 +16,6 @@ import issue_011 as transport
 from issue_013 import BridgeTests
 from host_endpoint import Endpoint
 
-sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
 from prepare_ingress import verify
 from prepare_gateway import verify as verify_gateway
 

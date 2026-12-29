@@ -1185,3 +1185,168 @@ impl VaultLeaseBroker {
         }
     }
 }
+
+/// The live wire: ONE transport the broker drives frame-by-frame. The
+/// implementer is a process or channel that talks to the REAL Vault
+/// server; the broker composes its exchanges over this seam instead of
+/// a fabricated response (issue #291 tranche 3). A transport failure
+/// is `VaultUnavailable` - there is no fallback, no retry loop and no
+/// offline path.
+pub trait VaultTransport {
+    /// Dispatch one already-validated wire frame; return Vault's raw
+    /// answer bytes for the broker to validate.
+    fn exchange(&mut self, frame: &[u8]) -> Result<Vec<u8>, VaultError>;
+}
+
+impl VaultLeaseBroker {
+    /// Live acquire: validate, dispatch the built REQUEST frame over
+    /// the transport, validate the answer through the EXACT same
+    /// response path as the two-phase acquire. Any transport failure
+    /// denies with VaultUnavailable and NO side effect.
+    pub fn live_acquire(
+        &mut self,
+        request: &VaultLeaseRequest,
+        transport: &mut dyn VaultTransport,
+        now: Instant,
+    ) -> AcquireOutcome {
+        match self.begin_acquire(request) {
+            AcquireResult::Requested { frame, .. } => {
+                let answer = match transport.exchange(&frame) {
+                    Ok(answer) => answer,
+                    Err(_) => {
+                        return AcquireOutcome::Denied {
+                            audit: self.audit(
+                                Decision::Deny,
+                                DenyClass::VaultUnavailable,
+                                Outcome::Dispatched,
+                            ),
+                            error: VaultError::VaultUnavailable,
+                        };
+                    }
+                };
+                self.complete_acquire(&answer, now)
+            }
+            AcquireResult::Denied { audit, error } => AcquireOutcome::Denied { audit, error },
+        }
+    }
+
+    /// The renewal dispatch wire frame for a live lease (the exact
+    /// frame `renew` would carry): fail-closed pre-checks first.
+    pub fn renew_dispatch(&self, lease: &VaultLease) -> Result<Vec<u8>, VaultError> {
+        if self.revoked.contains(&lease.lease_id) {
+            return Err(VaultError::LeaseRevoked);
+        }
+        if !lease.renewable() {
+            return Err(VaultError::NotRenewable);
+        }
+        let frame = serde_json::to_vec(&RenewRequestFrame {
+            v: PROTOCOL_VERSION,
+            kind: KIND_RENEW_REQUEST,
+            mount: lease.mount.as_str(),
+            role: lease.role.as_str(),
+            lease_id_hex: &hex_encode(&lease.lease_id),
+            ttl_ms: self.config.initial_ttl.as_millis() as u64,
+        })
+        .map_err(|_| VaultError::MalformedFrame)?;
+        if frame.len() > MAX_FRAME_BYTES {
+            return Err(VaultError::MalformedFrame);
+        }
+        Ok(frame)
+    }
+
+    /// Live renewal: dispatch pre-checked frame, validate via `renew`.
+    pub fn live_renew(
+        &mut self,
+        lease: &mut VaultLease,
+        transport: &mut dyn VaultTransport,
+        now: Instant,
+    ) -> RenewOutcome {
+        // The expiry gate is PRE-DISPATCH: a dead handle sends nothing
+        // to the broker's transport, exactly like the revoked-door
+        // check in renew_dispatch (live review LOW-1).
+        if now >= lease.expires_at() {
+            return RenewOutcome::Denied {
+                audit: self.audit(
+                    Decision::Deny,
+                    DenyClass::LeaseExpired,
+                    Outcome::NoSideEffect,
+                ),
+                error: VaultError::LeaseExpired,
+            };
+        }
+        let frame = match self.renew_dispatch(lease) {
+            Ok(frame) => frame,
+            Err(error) => {
+                return RenewOutcome::Denied {
+                    audit: self.audit(Decision::Deny, error.denial_class(), Outcome::NoSideEffect),
+                    error,
+                };
+            }
+        };
+        let answer = match transport.exchange(&frame) {
+            Ok(answer) => answer,
+            Err(_) => {
+                return RenewOutcome::Denied {
+                    audit: self.audit(
+                        Decision::Deny,
+                        DenyClass::VaultUnavailable,
+                        Outcome::Dispatched,
+                    ),
+                    error: VaultError::VaultUnavailable,
+                };
+            }
+        };
+        self.renew(lease, &answer, now)
+    }
+
+    /// The revocation dispatch wire frame for a live lease.
+    pub fn revoke_dispatch(&self, lease: &VaultLease) -> Result<Vec<u8>, VaultError> {
+        if self.revoked.contains(&lease.lease_id) {
+            return Err(VaultError::LeaseRevoked);
+        }
+        let frame = serde_json::to_vec(&RevokeRequestFrame {
+            v: PROTOCOL_VERSION,
+            kind: KIND_REVOKE_REQUEST,
+            mount: lease.mount.as_str(),
+            role: lease.role.as_str(),
+            lease_id_hex: &hex_encode(&lease.lease_id),
+        })
+        .map_err(|_| VaultError::MalformedFrame)?;
+        if frame.len() > MAX_FRAME_BYTES {
+            return Err(VaultError::MalformedFrame);
+        }
+        Ok(frame)
+    }
+
+    /// Live revocation: dispatch pre-checked frame, validate via
+    /// `revoke`.
+    pub fn live_revoke(
+        &mut self,
+        lease: &mut VaultLease,
+        transport: &mut dyn VaultTransport,
+    ) -> RevokeOutcome {
+        let frame = match self.revoke_dispatch(lease) {
+            Ok(frame) => frame,
+            Err(error) => {
+                return RevokeOutcome::Denied {
+                    audit: self.audit(Decision::Deny, error.denial_class(), Outcome::NoSideEffect),
+                    error,
+                };
+            }
+        };
+        let answer = match transport.exchange(&frame) {
+            Ok(answer) => answer,
+            Err(_) => {
+                return RevokeOutcome::Denied {
+                    audit: self.audit(
+                        Decision::Deny,
+                        DenyClass::VaultUnavailable,
+                        Outcome::Dispatched,
+                    ),
+                    error: VaultError::VaultUnavailable,
+                };
+            }
+        };
+        self.revoke(lease, &answer)
+    }
+}

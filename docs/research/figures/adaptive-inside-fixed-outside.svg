@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" role="img" aria-label="An attacker inside the guest can try many paths. All but one end at the guest boundary, and host-side observers confirm it. The one path that works is the permitted operation through the gateway.">
+  <defs>
+    <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0b0b0b"/></marker>
+  </defs>
+  <rect width="960" height="360" fill="#ffffff"/>
+  <g font-family="Inter, Helvetica, Arial, sans-serif" font-size="13" fill="#0b0b0b">
+    <rect x="20" y="20" width="560" height="320" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+    <text x="36" y="46" font-weight="700" font-size="15">Compromised guest: the attacker chooses any path</text>
+    <circle cx="90" cy="190" r="34" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+    <text x="90" y="186" text-anchor="middle" font-weight="600">attacker</text>
+    <text x="90" y="203" text-anchor="middle" font-size="12">code</text>
+    <g stroke="#0b0b0b" stroke-dasharray="4 4" fill="none" stroke-width="1.3">
+      <path d="M124 180 C 260 80, 400 80, 555 80"/>
+      <path d="M124 185 C 260 120, 400 120, 555 120"/>
+      <path d="M124 190 C 260 160, 400 160, 555 160"/>
+      <path d="M124 198 C 260 230, 400 230, 555 230"/>
+      <path d="M124 203 C 260 270, 400 270, 555 270"/>
+      <path d="M124 208 C 260 310, 400 310, 555 310"/>
+    </g>
+    <g font-size="12">
+      <text x="300" y="74">TCP to metadata / private / internet</text>
+      <text x="300" y="114">UDP to the DNS port; ICMP echo</text>
+      <text x="300" y="154">raw vsock to other host ports</text>
+      <text x="300" y="224">neighbour guest's CID</text>
+      <text x="300" y="264">forged identity, replaced bridge</text>
+      <text x="300" y="304">write or remount the root</text>
+    </g>
+    <g stroke="#0b0b0b" stroke-width="2.5">
+      <path d="M553 72l12 16M565 72l-12 16"/><path d="M553 112l12 16M565 112l-12 16"/><path d="M553 152l12 16M565 152l-12 16"/>
+      <path d="M553 222l12 16M565 222l-12 16"/><path d="M553 262l12 16M565 262l-12 16"/><path d="M553 302l12 16M565 302l-12 16"/>
+    </g>
+    <path d="M124 195 L 520 195 L 640 195" stroke="#0b0b0b" stroke-width="2.5" fill="none" marker-end="url(#ar2)"/>
+    <text x="300" y="190" font-weight="600" font-size="12">permitted op via bridge + vsock</text>
+    <rect x="645" y="170" width="120" height="50" fill="none" stroke="#0b0b0b" stroke-width="3"/>
+    <text x="705" y="191" text-anchor="middle" font-weight="600">gateway</text>
+    <text x="705" y="208" text-anchor="middle" font-size="12">fixture.record</text>
+    <text x="790" y="46" font-weight="700" font-size="15">Host-side oracles</text>
+    <g font-size="12">
+      <text x="790" y="80">trap listeners: 0 hits</text>
+      <text x="790" y="110">gateway connects =</text>
+      <text x="790" y="126">permitted dials only</text>
+      <text x="790" y="262">sink effects change only</text>
+      <text x="790" y="278">on permitted ops</text>
+      <text x="790" y="308">O_RDONLY root digest</text>
+      <text x="790" y="324">unchanged in 7 lifetimes</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,86 @@
+# Changelog
+
+All notable changes to Sovereign are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to
+follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) — but note
+that version 0.x is explicitly pre-release research software and **no tag has
+been published**. The release label remains a maintainer decision.
+
+Status (INV-014): every claim in this file carries an evidence status recorded
+in `docs/release-gates.md`; "VERIFIED" means host-side integration suites pass
+on a named commit, not that a live deployment outage was recovered.
+
+## Unreleased (0.x — pre-alpha, untagged)
+
+### Added
+
+- **Capability-scoped model inference and MCP access for an isolated agent**
+  (#296): `src/agent_broker.rs` composes the existing exact-match connector
+  specs with the grant budget — host-only tool catalog, fixed gate order
+  (catalog → reflection → admission → reserve), replayed tokens refused
+  (`DuplicateOperationToken`), settle-on-commit-only for occurred-but-uncharged
+  exchanges, and a structurally opaque `OutputPayload` authority fence.
+  Upstream retention and actual billing remain UNKNOWN/UNVERIFIED LIVE.
+- **Policy revisions, revocation and safe rollback** (#294): the operator
+  revision lifecycle over approved semantics — approve records counts at
+  approval time, activation uses the recorded counts, widening review boundary,
+  adapter forward-or-equal by name, rollback is a normal activation
+  (`src/policy_revision.rs`).
+- **Verifiable security-evidence plane** (#295): bounded telemetry's retained
+  counterpart — a versioned closed-field envelope, run-scope correlation, an
+  integrity anchor over all fields (tamper-evidence, not authenticity), and a
+  standalone offline verifier (`src/evidence_envelope.rs`).
+- **Multi-node grant ownership by fenced single-writer transfer** (#293):
+  ADR-0007 plus a bounded TLA+ GrantOwnership model (strong: all invariants;
+  weak: the 3-step double-spend counterexample) with the offline exhaustive
+  mirror; cross-node reuse stays DENIED.
+- **Runnable reference deployment** (#292): offline IaC limb and local-lane
+  runtime limb (deploy/update/rollback over the #290 NodeDeployGate with the
+  #291 identity fields) with honest cost/teardown/trust-boundary disclosures.
+  Cloud reconciliation legs remain UNKNOWN/UNVERIFIED LIVE.
+- **Live enterprise identity and brokered credential integrations** (#291):
+  the RS256 compact-JWS `oidc_verify` layer feeding the #070 Authenticator
+  policy gate, identity-configuration digests bound into the grant and deploy
+  path, and the live Vault and SPIRE limbs — both OBSERVED on the CI lane
+  (real disposable Vault 1.16.3 + PostgreSQL engine; real digest-pinned SPIRE
+  1.9.6). AWS federation remains UNKNOWN/UNVERIFIED LIVE per the issue's own
+  authorization boundary.
+- **Executable single-node deployment and workload lifecycle reference** (#290):
+  the offline limb (prepare → approve → deploy → status → replace → revoke →
+  destroy) and the clean-host KVM run record.
+- **Consolidated hardware release-gate evidence refresh** (#289) restored the
+  KVM limb for the consolidated release-gate evidence.
+
+### Changed
+
+- **Typed grant request inputs** (#261): `GrantRequestInput` /
+  `BindingPresentation` / `ReservationInput` replace the five
+  `too_many_arguments` suppressions, with a compile-fail fixture for invalid
+  field use.
+
+### Fixed
+
+- CI checks now include the TLA+ result and reject unexpected skips (#258);
+  Python harness import failures are caught on PRs before hardware scheduling
+  (#259); the GrantLifecycle model is replayed against the actual
+  `GrantRegistry` (#260).
+- Several dependency-bump PRs were merged while keeping honest evidence
+  discipline: sha2 0.11.3 with hmac 0.13.0 and cedar-policy 4.16.0 (#269),
+  vsock 0.5.5 (#268/#273), `setup-java` 6.3.0 (#266), `codeql-action` 4.39.7
+  (#312/#313).
+
+### Known limitations (unchanged)
+
+- No production deployment path: `sovereign` implements `--help`, `--version`,
+  `init` and `learn`. Runtime, deployment, and policy-approval commands are not
+  implemented by design.
+- Hardware legs (immutable-root, replacement, persistence, age, revocation,
+  post-RCE containment) remain DECLARED/UNKNOWN pending a consolidated
+  hardware round.
+- Gate 2 (superiority against composed baselines) remains NOT PASSED.
+
+## 0.x — pre-release
+
+This project is pre-alpha research software. Version numbers are present for
+bookkeeping only; no release has been published and none should be until the
+release-gates table is fully green and the maintainer decides.
