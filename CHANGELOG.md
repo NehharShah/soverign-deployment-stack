@@ -51,6 +51,19 @@ on a named commit, not that a live deployment outage was recovered.
 - **Consolidated hardware release-gate evidence refresh** (#289) restored the
   KVM limb for the consolidated release-gate evidence.
 
+- **HTTP-triggered sandbox execution service** (#355): the localhost-only
+  `sandboxd` binary (`src/bin/sandboxd.rs`, `src/sandbox.rs`) that launches
+  the jailed Firecracker microVM from the stack (`scripts/kvm/sandbox_launch.py`,
+  the same digest-verified pinned assets and jailed-launch idiom as the #10
+  harness), runs ONE untrusted snippet under a per-request policy, and streams
+  the sandboxed output back as NDJSON over a chunked stream. Strict request
+  parsing (unique keys, bounded depth), per-request policy envelope (hard
+  ceilings: 64 KiB snippet, 60 s wall deadline, 1 MiB console), head validation,
+  and fixed-status refusals that never echo user input. NO hardware limb has
+  been observed: on non-KVM hosts the helper refuses honestly (503, class
+  `hardware-prerequisites`) — this is a lightweight local single-node component,
+  not a production path.
+
 ### Changed
 
 - **Typed grant request inputs** (#261): `GrantRequestInput` /
