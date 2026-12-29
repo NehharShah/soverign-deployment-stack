@@ -72,7 +72,6 @@ on a named commit, not that a live deployment outage was recovered.
   from recognized package managers — fixed known registries only, unrecognized
   RUN lines recorded as UNKNOWN rather than invented; typed refusals that never
   echo the Dockerfile content.
-
 - **HTTP-triggered sandbox execution service** (#355): the localhost-only
   `sandboxd` binary (`src/bin/sandboxd.rs`, `src/sandbox.rs`) that launches
   the jailed Firecracker microVM from the stack (`scripts/kvm/sandbox_launch.py`,
