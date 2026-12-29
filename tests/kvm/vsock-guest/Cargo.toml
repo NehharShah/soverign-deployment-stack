@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 vsock = "=0.5.5"
-nix = { version = "=0.31.2", features = ["socket"] }
+nix = { version = "=0.32.0", features = ["socket"] }
 
 [profile.release]
 panic = "abort"

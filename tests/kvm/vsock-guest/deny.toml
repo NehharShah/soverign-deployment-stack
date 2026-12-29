@@ -16,6 +16,13 @@ confidence-threshold = 0.93
 multiple-versions = "deny"
 wildcards = "deny"
 
+# vsock 0.5.5 (exactly pinned) requires nix ^0.31.2, so the direct bump to
+# 0.32.0 leaves the transitive 0.31.x alongside it. Version-scoped: a third
+# nix version entering later fails the check and must be reviewed.
+[[bans.skip]]
+crate = "nix@0.31.4"
+reason = "vsock 0.5.5 (exactly pinned) requires nix ^0.31.2; the direct dep is bumped to 0.32.0; a third version is not skipped"
+
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
