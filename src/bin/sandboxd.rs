@@ -370,7 +370,7 @@ fn handle_connection(mut stream: TcpStream) {
         }
     };
 
-    let head = match sandbox::parse_head(&head) {
+    let head = match sandbox::parse_head(&head, "/v1/run") {
         Ok(head) => head,
         Err(refusal) => {
             let reason = reason_for(refusal.status);
