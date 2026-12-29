@@ -6,6 +6,7 @@
 //! operation, or authenticate evidence of enforcement. Policy evaluation, evidence
 //! verification and runtime enforcement are separate work.
 
+pub mod agent_broker;
 pub mod airgate;
 pub mod analyzer;
 pub mod authority;
@@ -24,6 +25,7 @@ pub mod devprofile;
 pub mod enforce;
 pub mod enforcement;
 pub mod evidence;
+pub mod evidence_envelope;
 pub mod grant;
 pub mod graph;
 pub mod identity;
@@ -35,10 +37,12 @@ pub mod lock;
 pub mod manifest;
 pub mod oci;
 pub mod oidc;
+pub mod oidc_verify;
 pub mod operator;
 pub mod pgbridge;
 pub mod pgreport;
 pub mod pgrole;
+pub mod policy_revision;
 pub mod provenance;
 pub mod provereport;
 pub mod provider;

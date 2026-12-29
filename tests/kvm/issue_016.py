@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Real guest outbound HTTP, observed with host connect traces in a private netns."""
+from harness_locator import harness; harness()
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -18,7 +19,6 @@ from issue_013 import BridgeTests
 from dial_trace import validate as validate_trace
 from probe_io import receive_exact
 
-sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
 from prepare_outbound import verify
 
 OBSERVATIONS = []

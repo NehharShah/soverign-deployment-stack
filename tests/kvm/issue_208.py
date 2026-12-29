@@ -8,6 +8,7 @@ as root with SOVEREIGN_KVM_TEST_HOST=1. A build failure on this host records
 X-BUILD and replaces scenario P1 — a local absence is never a skip.
 """
 
+from harness_locator import harness; harness()
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -17,7 +18,6 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from issue_010 import Machine, RECORDS, api, prerequisites, verify_assets
 import build_php_cgi

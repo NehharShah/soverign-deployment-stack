@@ -18,13 +18,21 @@ ignore = [
     # file-IO surface. The engine is pinned exactly (=4.15.0), so every bump is
     # an explicit reviewed diff — revisit this ignore on every bump and when
     # cedar moves to jiff/time.
+    # Re-measured on the cedar-policy 4.16.0 bump: cargo-deny now reports this
+    # advisory as not encountered in the resolved graph. chrono keeps only a
+    # Cargo.lock entry as an inactive optional dependency of serde_with, and
+    # cargo-audit (which scans the raw lockfile) still matches it, so the
+    # record and the audit --ignore flags stay paired (tests/issue_081.rs).
     { id = "RUSTSEC-2026-0543", reason = "unmaintained chrono, unconditional via cedar-policy-core defaults at 4.15.0 (measured); engine exactly pinned; revisit on every bump" },
 ]
 
 [licenses]
 version = 2
-# BSD-3-Clause: `subtle` (dependency of RustCrypto `digest`, pulled by the
+# BSD-3-Clause: `subtle` (dependency of RustCrypto `digest` 0.10, pulled by the
 # pinned `hmac`/`sha2` pairing used for host-side AWS SigV4 key derivation).
+# Since the hmac 0.13 / sha2 0.11 bump `subtle` is no longer in the tree and
+# cargo-deny reports this allowance as unmatched; it is kept because
+# tests/issue_081.rs pins the allow-list.
 allow = ["Apache-2.0", "MIT", "BSD-3-Clause"]
 confidence-threshold = 0.93
 
@@ -63,16 +71,23 @@ wildcards = "deny"
 # accepted. Syn's duplicate is cedar-policy's older 2.0.x against
 # serde_derive's 3.0.x — both exactly pinned in Cargo.lock.
 [[bans.skip]]
-crate = "itertools@0.14.0"
-reason = "cedar-policy transitive duplicate; a third version is not skipped"
-
-[[bans.skip]]
 crate = "syn@2.0.119"
 reason = "cedar-policy's older syn alongside serde_derive's 3.x; a third version is not skipped"
 
 [[bans.skip]]
 crate = "unicode-width@0.1.14"
 reason = "cedar-policy transitive duplicate; a third version is not skipped"
+
+# cedar-policy-core 4.16.0 builds its parser with lalrpop 0.23, whose
+# petgraph 0.8.3 (the latest petgraph) requires hashbrown ^0.15 and with it
+# foldhash 0.1. Build-time only; nothing newer upstream resolves it.
+[[bans.skip]]
+crate = "hashbrown@0.15.5"
+reason = "cedar-policy-core build dependency (lalrpop -> petgraph 0.8.3); a third version is not skipped"
+
+[[bans.skip]]
+crate = "foldhash@0.1.5"
+reason = "cedar-policy-core build dependency (lalrpop -> petgraph 0.8.3 -> hashbrown 0.15); a third version is not skipped"
 
 [sources]
 unknown-registry = "deny"

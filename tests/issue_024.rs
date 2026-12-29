@@ -4,8 +4,12 @@
 //! cloning, retargeting denies, stale epochs deny, and cross-node use is
 //! rejected (INV-004/005/006/011/012).
 
-use sovereign::grant::{DeploymentGrant, GrantError, GrantRegistry, GrantRequest};
+use sovereign::grant::{
+    BindingPresentation, DeploymentGrant, GrantError, GrantRegistry, GrantRequest,
+    GrantRequestInput,
+};
 
+const IDENTITY: &str = "eeddf1ceff6e6d41bba27de88f777ea49f37b2585cf67d95e5fd80f8b0888d94";
 const ARTIFACT: &str = "artifact-sha256";
 const POLICY: &str = "policy-sha256";
 const SCHEMA: &str = "schema-sha256";
@@ -15,11 +19,19 @@ const CREDENTIAL: &str = "vault://secrets/payments";
 const NODE: &str = "node-1";
 
 fn request(principal: &str) -> GrantRequest {
-    GrantRequest::new(
-        principal, ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
-        2,   // replica ceiling: two workloads may bind
-        100, // durable budget total
-    )
+    GrantRequest::new(GrantRequestInput {
+        principal,
+        identity_digest: IDENTITY,
+        artifact_digest: ARTIFACT,
+        policy_digest: POLICY,
+        schema_digest: SCHEMA,
+        adapter: ADAPTER,
+        provider_account: ACCOUNT,
+        credential_reference: CREDENTIAL,
+        node: NODE,
+        replica_ceiling: 2,
+        budget_total: 100,
+    })
     .expect("valid request")
 }
 
@@ -29,7 +41,18 @@ fn admit(
     principal: &str,
 ) -> Result<DeploymentGrant, GrantError> {
     registry.admit_instance(
-        grant_id, principal, ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
+        grant_id,
+        &BindingPresentation {
+            identity_digest: IDENTITY,
+            principal,
+            artifact_digest: ARTIFACT,
+            policy_digest: POLICY,
+            schema_digest: SCHEMA,
+            adapter: ADAPTER,
+            provider_account: ACCOUNT,
+            credential_reference: CREDENTIAL,
+            node: NODE,
+        },
     )
 }
 
@@ -39,7 +62,18 @@ fn replace(
     principal: &str,
 ) -> Result<DeploymentGrant, GrantError> {
     registry.replace_binding(
-        grant_id, principal, ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
+        grant_id,
+        &BindingPresentation {
+            identity_digest: IDENTITY,
+            principal,
+            artifact_digest: ARTIFACT,
+            policy_digest: POLICY,
+            schema_digest: SCHEMA,
+            adapter: ADAPTER,
+            provider_account: ACCOUNT,
+            credential_reference: CREDENTIAL,
+            node: NODE,
+        },
     )
 }
 
@@ -69,90 +103,119 @@ fn admission_binds_only_the_exact_tuple_and_node() {
     assert_eq!(
         registry.admit_instance(
             grant.grant_id(),
-            "payments",
-            ARTIFACT,
-            "policy-drift",
-            SCHEMA,
-            ADAPTER,
-            ACCOUNT,
-            CREDENTIAL,
-            NODE,
+            &BindingPresentation {
+                principal: "payments",
+                identity_digest: IDENTITY,
+                artifact_digest: ARTIFACT,
+                policy_digest: "policy-drift",
+                schema_digest: SCHEMA,
+                adapter: ADAPTER,
+                provider_account: ACCOUNT,
+                credential_reference: CREDENTIAL,
+                node: NODE
+            }
         ),
         Err(GrantError::DigestMismatch)
     );
     assert_eq!(
         registry.admit_instance(
             grant.grant_id(),
-            "payments",
-            "artifact-drift",
-            POLICY,
-            SCHEMA,
-            ADAPTER,
-            ACCOUNT,
-            CREDENTIAL,
-            NODE,
+            &BindingPresentation {
+                principal: "payments",
+                identity_digest: IDENTITY,
+                artifact_digest: "artifact-drift",
+                policy_digest: POLICY,
+                schema_digest: SCHEMA,
+                adapter: ADAPTER,
+                provider_account: ACCOUNT,
+                credential_reference: CREDENTIAL,
+                node: NODE
+            }
         ),
         Err(GrantError::DigestMismatch)
     );
     assert_eq!(
         registry.admit_instance(
             grant.grant_id(),
-            "payments",
-            ARTIFACT,
-            POLICY,
-            "schema-drift",
-            ADAPTER,
-            ACCOUNT,
-            CREDENTIAL,
-            NODE,
+            &BindingPresentation {
+                principal: "payments",
+                identity_digest: IDENTITY,
+                artifact_digest: ARTIFACT,
+                policy_digest: POLICY,
+                schema_digest: "schema-drift",
+                adapter: ADAPTER,
+                provider_account: ACCOUNT,
+                credential_reference: CREDENTIAL,
+                node: NODE
+            }
         ),
         Err(GrantError::DigestMismatch)
     );
     assert_eq!(
         registry.admit_instance(
             grant.grant_id(),
-            "payments",
-            ARTIFACT,
-            POLICY,
-            SCHEMA,
-            "adapter-drift",
-            ACCOUNT,
-            CREDENTIAL,
-            NODE,
+            &BindingPresentation {
+                principal: "payments",
+                identity_digest: IDENTITY,
+                artifact_digest: ARTIFACT,
+                policy_digest: POLICY,
+                schema_digest: SCHEMA,
+                adapter: "adapter-drift",
+                provider_account: ACCOUNT,
+                credential_reference: CREDENTIAL,
+                node: NODE
+            }
         ),
         Err(GrantError::DigestMismatch)
     );
     assert_eq!(
         registry.admit_instance(
             grant.grant_id(),
-            "attacker",
-            ARTIFACT,
-            POLICY,
-            SCHEMA,
-            ADAPTER,
-            ACCOUNT,
-            CREDENTIAL,
-            NODE,
+            &BindingPresentation {
+                principal: "attacker",
+                identity_digest: IDENTITY,
+                artifact_digest: ARTIFACT,
+                policy_digest: POLICY,
+                schema_digest: SCHEMA,
+                adapter: ADAPTER,
+                provider_account: ACCOUNT,
+                credential_reference: CREDENTIAL,
+                node: NODE
+            }
         ),
         Err(GrantError::PrincipalMismatch)
     );
     assert_eq!(
         registry.admit_instance(
             grant.grant_id(),
-            "payments",
-            ARTIFACT,
-            POLICY,
-            SCHEMA,
-            ADAPTER,
-            ACCOUNT,
-            CREDENTIAL,
-            "node-2",
+            &BindingPresentation {
+                principal: "payments",
+                identity_digest: IDENTITY,
+                artifact_digest: ARTIFACT,
+                policy_digest: POLICY,
+                schema_digest: SCHEMA,
+                adapter: ADAPTER,
+                provider_account: ACCOUNT,
+                credential_reference: CREDENTIAL,
+                node: "node-2"
+            }
         ),
         Err(GrantError::WrongNode)
     );
     assert_eq!(
         registry.admit_instance(
-            999, "payments", ARTIFACT, POLICY, SCHEMA, ADAPTER, ACCOUNT, CREDENTIAL, NODE,
+            999,
+            &BindingPresentation {
+                principal: "payments",
+                identity_digest: IDENTITY,
+                artifact_digest: ARTIFACT,
+                policy_digest: POLICY,
+                schema_digest: SCHEMA,
+                adapter: ADAPTER,
+                provider_account: ACCOUNT,
+                credential_reference: CREDENTIAL,
+                node: NODE
+            }
         ),
         Err(GrantError::NoSuchGrant)
     );
@@ -239,36 +302,38 @@ fn budget_exhaustion_denies_durably() {
 fn retargeting_the_account_or_credential_denies() {
     let mut registry = GrantRegistry::new();
     let grant = registry.approve(request("payments"));
-    let retargeted_account = GrantRequest::new(
-        "payments",
-        ARTIFACT,
-        POLICY,
-        SCHEMA,
-        ADAPTER,
-        "provider://attacker",
-        CREDENTIAL,
-        NODE,
-        2,
-        100,
-    )
+    let retargeted_account = GrantRequest::new(GrantRequestInput {
+        principal: "payments",
+        artifact_digest: ARTIFACT,
+        policy_digest: POLICY,
+        schema_digest: SCHEMA,
+        adapter: ADAPTER,
+        provider_account: "provider://attacker",
+        credential_reference: CREDENTIAL,
+        node: NODE,
+        replica_ceiling: 2,
+        budget_total: 100,
+        identity_digest: IDENTITY,
+    })
     .expect("valid request");
     assert_eq!(
         registry.retarget(grant.grant_id(), retargeted_account),
         Err(GrantError::TupleImmutable),
         "an ordinary controller retargeted the provider account under an unchanged grant"
     );
-    let retargeted_credential = GrantRequest::new(
-        "payments",
-        ARTIFACT,
-        POLICY,
-        SCHEMA,
-        ADAPTER,
-        ACCOUNT,
-        "vault://attacker/credentials",
-        NODE,
-        2,
-        100,
-    )
+    let retargeted_credential = GrantRequest::new(GrantRequestInput {
+        principal: "payments",
+        artifact_digest: ARTIFACT,
+        policy_digest: POLICY,
+        schema_digest: SCHEMA,
+        adapter: ADAPTER,
+        provider_account: ACCOUNT,
+        credential_reference: "vault://attacker/credentials",
+        node: NODE,
+        replica_ceiling: 2,
+        budget_total: 100,
+        identity_digest: IDENTITY,
+    })
     .expect("valid request");
     assert_eq!(
         registry.retarget(grant.grant_id(), retargeted_credential),
@@ -401,27 +466,45 @@ fn requests_are_validated_not_repaired() {
     ) in owned
     {
         assert!(
-            GrantRequest::new(
-                principal, artifact, policy, schema, adapter, account, credential, node, replicas,
-                budget
-            )
+            GrantRequest::new(GrantRequestInput {
+                principal: &principal,
+                artifact_digest: artifact,
+                policy_digest: policy,
+                schema_digest: schema,
+                adapter,
+                provider_account: account,
+                credential_reference: credential,
+                node,
+                replica_ceiling: replicas,
+                budget_total: budget,
+                identity_digest: IDENTITY,
+            })
             .is_err(),
             "accepted invalid request"
         );
     }
+    let p = "p".repeat(128);
+    let a = "a".repeat(128);
+    let pol = "p".repeat(128);
+    let sch = "s".repeat(128);
+    let ad = "ad".repeat(64);
+    let acct = "acct".repeat(32);
+    let cred = "cred".repeat(32);
+    let node = "node".repeat(32);
     assert!(
-        GrantRequest::new(
-            "p".repeat(128),
-            "a".repeat(128),
-            "p".repeat(128),
-            "s".repeat(128),
-            "ad".repeat(64),
-            "acct".repeat(32),
-            "cred".repeat(32),
-            "node".repeat(32),
-            1,
-            1
-        )
+        GrantRequest::new(GrantRequestInput {
+            principal: &p,
+            artifact_digest: &a,
+            policy_digest: &pol,
+            schema_digest: &sch,
+            adapter: &ad,
+            provider_account: &acct,
+            credential_reference: &cred,
+            node: &node,
+            replica_ceiling: 1,
+            budget_total: 1,
+            identity_digest: IDENTITY,
+        })
         .is_ok()
     );
 }
@@ -501,18 +584,19 @@ fn grants_are_never_confusable_across_ids() {
     let mut registry = GrantRegistry::new();
     let first = registry.approve(request("payments"));
     let second = registry.approve(
-        GrantRequest::new(
-            "billing",
-            ARTIFACT,
-            POLICY,
-            SCHEMA,
-            ADAPTER,
-            "provider://account-b",
-            "vault://secrets/billing",
-            "node-2",
-            1,
-            50,
-        )
+        GrantRequest::new(GrantRequestInput {
+            principal: "billing",
+            artifact_digest: ARTIFACT,
+            policy_digest: POLICY,
+            schema_digest: SCHEMA,
+            adapter: ADAPTER,
+            provider_account: "provider://account-b",
+            credential_reference: "vault://secrets/billing",
+            node: "node-2",
+            replica_ceiling: 1,
+            budget_total: 50,
+            identity_digest: IDENTITY,
+        })
         .expect("valid request"),
     );
     assert_ne!(first.grant_id(), second.grant_id());
@@ -523,14 +607,17 @@ fn grants_are_never_confusable_across_ids() {
     assert_eq!(
         registry.admit_instance(
             first.grant_id(),
-            "payments",
-            ARTIFACT,
-            POLICY,
-            SCHEMA,
-            ADAPTER,
-            ACCOUNT,
-            CREDENTIAL,
-            "node-2",
+            &BindingPresentation {
+                principal: "payments",
+                identity_digest: IDENTITY,
+                artifact_digest: ARTIFACT,
+                policy_digest: POLICY,
+                schema_digest: SCHEMA,
+                adapter: ADAPTER,
+                provider_account: ACCOUNT,
+                credential_reference: CREDENTIAL,
+                node: "node-2"
+            }
         ),
         Err(GrantError::WrongNode),
         "grant two's node leaked into grant one's admission"

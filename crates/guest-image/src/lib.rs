@@ -11,5 +11,8 @@ use sha2::{Digest, Sha256};
 
 /// Digest identifying exact artifact bytes, without implying provenance approval.
 pub fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }

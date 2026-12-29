@@ -529,6 +529,16 @@ fn run_tcp(port: &str, body: &[u8]) -> io::Result<String> {
 /// it. Every daemon inherits the same fixed environment as the CGI fixtures
 /// (LD_LIBRARY_PATH=/lib, PATH=/bin) — never anything from the host image.
 fn arm_daemon(argv: &str) -> io::Result<Child> {
+    // The bring-up ladder needs the armed argv on the console verbatim; a
+    // silent whitespace-split here once forced a whole dispatch cycle to be
+    // misread (issue #213 P7).
+    if let Ok(mut console) = std::fs::OpenOptions::new()
+        .append(true)
+        .open("/dev/console")
+    {
+        use std::io::Write as _;
+        let _ = writeln!(console, "arm_daemon: {argv}");
+    }
     let mut parts = argv.split_whitespace();
     let program = parts
         .next()
