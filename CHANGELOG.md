@@ -50,7 +50,6 @@ on a named commit, not that a live deployment outage was recovered.
   destroy) and the clean-host KVM run record.
 - **Consolidated hardware release-gate evidence refresh** (#289) restored the
   KVM limb for the consolidated release-gate evidence.
-
 - **HTTP-triggered sandbox execution service** (#355): the localhost-only
   `sandboxd` binary (`src/bin/sandboxd.rs`, `src/sandbox.rs`) that launches
   the jailed Firecracker microVM from the stack (`scripts/kvm/sandbox_launch.py`,
