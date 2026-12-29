@@ -50,6 +50,11 @@ on a named commit, not that a live deployment outage was recovered.
   destroy) and the clean-host KVM run record.
 - **Consolidated hardware release-gate evidence refresh** (#289) restored the
   KVM limb for the consolidated release-gate evidence.
+- **Outbound credential-pattern blocking** (#358): `src/secret_egress.rs`
+  detects OAuth bearer/token-shaped content, JWT-shaped material, known API-key
+  prefixes and basic-auth payloads in outbound header values, wired into the
+  connector admission path with a named `DenyClass::CredentialPattern`
+  (fail closed before any dispatch; no effect, no echoed material).
 
 ### Changed
 

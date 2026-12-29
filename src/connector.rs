@@ -598,6 +598,7 @@ pub enum DenyClass {
     DuplicateHeaders,
     UnsupportedHeaders,
     InvalidHeaderValue,
+    CredentialPattern,
     ConcurrencyExceeded,
     InvalidResponse,
     DuplicateResponseHeaders,
@@ -704,6 +705,7 @@ pub enum ConnectorError {
     DuplicateHeaders,
     UnsupportedHeaders,
     InvalidHeaderValue,
+    CredentialPattern,
     ConcurrencyExceeded,
     InvalidResponse,
     DuplicateResponseHeaders,
@@ -731,6 +733,7 @@ impl ConnectorError {
             Self::DuplicateHeaders => DenyClass::DuplicateHeaders,
             Self::UnsupportedHeaders => DenyClass::UnsupportedHeaders,
             Self::InvalidHeaderValue => DenyClass::InvalidHeaderValue,
+            Self::CredentialPattern => DenyClass::CredentialPattern,
             Self::ConcurrencyExceeded => DenyClass::ConcurrencyExceeded,
             Self::InvalidResponse => DenyClass::InvalidResponse,
             Self::DuplicateResponseHeaders => DenyClass::DuplicateResponseHeaders,
@@ -775,6 +778,10 @@ impl std::fmt::Display for ConnectorError {
                 write!(f, "the declared header semantics are not admitted")
             }
             Self::InvalidHeaderValue => write!(f, "a header name or value is invalid"),
+            Self::CredentialPattern => write!(
+                f,
+                "the attempt carries credential material outside the approved boundary"
+            ),
             Self::ConcurrencyExceeded => {
                 write!(f, "the concurrency bound is already exhausted")
             }
@@ -1123,6 +1130,14 @@ impl RestrictedConnector {
             if !valid_header_value(value) {
                 return deny(ConnectorError::InvalidHeaderValue);
             }
+        }
+
+        // Credential-pattern blocking (issue #358): a header that carries
+        // token-, JWT- or basic-auth-shaped content is refused before any
+        // dispatch, fail closed.
+        if let Some(class) = crate::secret_egress::scan_headers(&attempt.headers) {
+            let _ = class;
+            return deny(ConnectorError::CredentialPattern);
         }
 
         // Concurrency bound.

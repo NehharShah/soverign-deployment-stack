@@ -49,6 +49,7 @@ pub mod provider;
 pub mod revisions;
 pub mod s3;
 pub mod sbom;
+pub mod secret_egress;
 pub mod secrets;
 pub mod spiffe;
 pub(crate) mod strictjson;
