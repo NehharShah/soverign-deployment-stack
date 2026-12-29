@@ -10,18 +10,18 @@
 //! deepest consumer schema (SPDX/SLSA digest maps parse at level 7-8);
 //! it is a measured bound, not aspirational.
 
-pub(crate) const MAX_JSON_DEPTH: usize = 8;
+pub const MAX_JSON_DEPTH: usize = 8;
 
 /// Why a strict-JSON parse refused. Only two shapes exist: the input is
 /// not well-formed JSON within the subset, or an object carried the
 /// same key twice (the cross-parser ambiguity that must refuse).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StrictError {
+pub enum StrictError {
     Malformed,
     DuplicateKey,
 }
 
-pub(crate) struct StrictValue {
+pub struct StrictValue {
     pub object: Vec<(String, StrictValue)>,
     pub array: Vec<StrictValue>,
     pub string: Option<String>,
@@ -30,11 +30,11 @@ pub(crate) struct StrictValue {
 }
 
 impl StrictValue {
-    pub(crate) fn is_null(&self) -> bool {
+    pub fn is_null(&self) -> bool {
         self.null
     }
 
-    pub(crate) fn object(&self) -> Option<&[(String, StrictValue)]> {
+    pub fn object(&self) -> Option<&[(String, StrictValue)]> {
         if !self.null && self.array.is_empty() && self.string.is_none() && self.number.is_none() {
             Some(&self.object)
         } else {
@@ -42,7 +42,7 @@ impl StrictValue {
         }
     }
 
-    pub(crate) fn array(&self) -> Option<&[StrictValue]> {
+    pub fn array(&self) -> Option<&[StrictValue]> {
         if !self.null && self.object.is_empty() && self.string.is_none() && self.number.is_none() {
             Some(&self.array)
         } else {
@@ -50,15 +50,15 @@ impl StrictValue {
         }
     }
 
-    pub(crate) fn string(&self) -> Option<&str> {
+    pub fn string(&self) -> Option<&str> {
         self.string.as_deref()
     }
 
-    pub(crate) fn unsigned(&self) -> Option<u64> {
+    pub fn unsigned(&self) -> Option<u64> {
         self.number
     }
 
-    pub(crate) fn field<'v>(&'v self, name: &str) -> Option<&'v StrictValue> {
+    pub fn field<'v>(&'v self, name: &str) -> Option<&'v StrictValue> {
         self.object
             .iter()
             .find(|(key, _)| key == name)
@@ -66,14 +66,14 @@ impl StrictValue {
     }
 }
 
-pub(crate) struct StrictParser<'a> {
+pub struct StrictParser<'a> {
     bytes: &'a [u8],
     position: usize,
     depth: usize,
 }
 
 impl<'a> StrictParser<'a> {
-    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+    pub fn new(bytes: &'a [u8]) -> Self {
         Self {
             bytes,
             position: 0,
@@ -81,7 +81,7 @@ impl<'a> StrictParser<'a> {
         }
     }
 
-    pub(crate) fn parse_document(mut self) -> Result<StrictValue, StrictError> {
+    pub fn parse_document(mut self) -> Result<StrictValue, StrictError> {
         let value = self.parse_value()?;
         self.skip_ws();
         if self.position != self.bytes.len() {
