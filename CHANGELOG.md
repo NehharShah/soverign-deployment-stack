@@ -50,6 +50,12 @@ on a named commit, not that a live deployment outage was recovered.
   destroy) and the clean-host KVM run record.
 - **Consolidated hardware release-gate evidence refresh** (#289) restored the
   KVM limb for the consolidated release-gate evidence.
+- **Workload policy-as-code generator** (#357): `src/policy_generator.rs`
+  parses a bounded, unique-key declarative spec (`workload` + `bounds`),
+  derives the least-privilege resource envelope (never wider than the hard
+  ceilings 64 KiB/60 s/1 MiB), re-validates at derivation time, and emits a
+  provenance artifact carrying a sha256 digest of the spec — no spec content
+  is ever echoed in a refusal.
 
 ### Changed
 
