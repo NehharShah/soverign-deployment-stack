@@ -28,6 +28,15 @@ sha2 = "=0.11.3"
 # official AWS SigV4 test suite vectors (see tests/issue_032.rs and
 # docs/evidence/032.md).
 hmac = "=0.13.0"
+# Pinned exactly (work item 291, the OIDC IdP integration layer): real
+# RS256 ID-token signature verification is the RustCrypto RSA core +
+# the base64 engine already in the trusted tree (0.23.1, the same
+# version the cedar chain pulls). No AWS SDK, no jsonwebtoken engine:
+# the same audited-pairing philosophy as the SigV4 note above.
+# 0.10 is the digest-0.11 generation (RustCrypto): it consumes the SAME
+# pinned sha2 0.11 tree — no duplicate hash engine enters the lockfile.
+rsa = { version = "=0.10.0", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
+base64 = "=0.23.1"
 serde = "=1.0.230"
 serde_json = "=1.0.157"
 # Pinned exactly (same version the transport crate uses): strict hostile-

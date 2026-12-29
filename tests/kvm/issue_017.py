@@ -10,6 +10,7 @@ not by itself claim containment of that compromise. Requires a disposable KVM ho
 run scripts/kvm/prepare_rce.py first, then execute as root with
 SOVEREIGN_KVM_TEST_HOST=1. Absence of hardware is a failure, never a skip.
 """
+from harness_locator import harness; harness()
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -24,7 +25,6 @@ import issue_010 as launch
 import issue_011 as transport
 import issue_015 as ingress
 
-sys.path.insert(0, str(launch.ROOT / 'scripts/kvm'))
 from prepare_rce import verify as verify_rce
 from prepare_ingress import verify as verify_ingress
 from prepare_gateway import verify as verify_gateway

@@ -22,9 +22,12 @@ jobs:
     # The scenario set (issues 010-018 plus the Gate-1/2 legs) needs more
     # than the previous 15, and the M3 bundle (P5+P7+P4 builds and legs)
     # reached past the previous 35 (run 50749683578 cancelled at 35m16s,
-    # bare "cancelled" not a failure); an exhausted timeout is reported as
-    # a bare "cancelled", not as failure.
-    timeout-minutes: 50
+    # bare "cancelled" not a failure); the P6 lane adds the samba deb
+    # imports and four more guest legs on top of the 50-minute budget
+    # (runs 50946859250/50959899448 measured ~35-40m with the P6 import
+    # lane alone); an exhausted timeout is reported as a bare
+    # "cancelled", not as failure.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,7 +102,13 @@ jobs:
         run: |
           python3 scripts/kvm/build_p4_openssl.py
           python3 scripts/kvm/build_p4_openssl.py openssl-1.0.1g
-      - name: Reproduce P5 CVE-2014-6271, P7 CVE-2019-10149 and P4 CVE-2014-0160 end-to-end with the patched controls
+      - name: Build the P6 samba pair (CVE-2017-7494)
+        run: |
+          python3 scripts/kvm/import_p6_samba.py
+          python3 scripts/kvm/import_p6_samba.py fixed
+      - name: Build the P6 instruments (payload module and SMB1 client)
+        run: python3 scripts/kvm/build_p6_module.py
+      - name: Reproduce P5 CVE-2014-6271, P7 CVE-2019-10149, P4 CVE-2014-0160 and P6 CVE-2017-7494 end-to-end with the patched controls
         run: |
           sudo env SOVEREIGN_KVM_TEST_HOST=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" python3 tests/kvm/issue_213.py
       - name: Test containment after genuine guest RCE
@@ -134,6 +143,19 @@ jobs:
           command -v strace
           command -v ip
           sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_062.py
+      - name: Exercise the composed single-node deployment lifecycle (issue 290)
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 python3 tests/kvm/issue_290.py
+      - name: Prepare the disposable live-Vault fixtures (issue 291 tranche 3)
+        run: python3 scripts/kvm/prepare_vault.py
+      - name: Drive the live VaultLeaseBroker exchanges against the real disposable Vault (issue 291 tranche 3)
+        run: |
+          sudo env SOVEREIGN_291_LIVE=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" cargo test --locked --test issue_291b -- --ignored --nocapture
+      - name: Prepare the disposable live-SPIRE fixtures (issue 291 tranche 4)
+        run: |
+          python3 scripts/kvm/prepare_spire.py
+      - name: Drive the live SPIFFE mapper against the real disposable SPIRE (issue 291 tranche 4)
+        run: |
+          sudo env SOVEREIGN_291_SPIRE=1 PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" cargo test --locked --test issue_291c -- --ignored --nocapture
       - name: Retain experiment evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -319,6 +341,19 @@ jobs:
       - run: ./scripts/setup.sh
       - run: ./scripts/dependencies.sh
 
+  harness-import:
+    name: Harness imports and offline discovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Activate pinned toolchain
+        run: rustup show active-toolchain
+      - run: python3 scripts/ci_checks.py --self-test
+      - run: python3 scripts/check_imports.py
+
   delivery:
     name: Verify delivery
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -328,18 +363,16 @@ jobs:
   checks:
     name: CI checks
     if: ${{ always() }}
-    needs: [rust-lint, repository-lint, test, dependencies, kvm, policy-engines, test-platforms, delivery]
+    needs: [harness-import, rust-lint, repository-lint, test, dependencies, kvm, policy-engines, t-model, test-platforms, delivery]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Require every check to succeed
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PY'
-          import json, os
-          results = json.loads(os.environ['RESULTS'])
-          failed = [name for name, job in results.items() if job['result'] not in ('success', 'skipped')]
-          if failed:
-              raise SystemExit('Failed, skipped or cancelled checks: ' + ', '.join(failed))
-          PY
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: python3 scripts/ci_checks.py

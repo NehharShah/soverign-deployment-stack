@@ -205,6 +205,39 @@ impl IdpPolicy {
     pub fn roles(&self) -> &RoleMap {
         &self.roles
     }
+
+    /// The canonical digest over the WHOLE identity policy (issuer,
+    /// audience and every mapped role with its scopes, in BTreeMap
+    /// order). Any configuration change - an issuer switch, an
+    /// audience change, a role added, a scope changed - MOVES this
+    /// digest, so an approval or an evidence record that binds it
+    /// cannot silently outlive the configuration it was granted
+    /// under (issue #291: identity/provider config changes are
+    /// reflected in grant/evidence digests).
+    pub fn digest(&self) -> String {
+        use sha2::{Digest as _, Sha256};
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"issuer\x1f");
+        bytes.extend_from_slice(self.issuer.as_bytes());
+        bytes.push(0x1f);
+        bytes.extend_from_slice(b"audience\x1f");
+        bytes.extend_from_slice(self.audience.as_bytes());
+        bytes.push(0x1f);
+        for (role, scopes) in self.roles.roles.iter() {
+            bytes.extend_from_slice(b"role\x1f");
+            bytes.extend_from_slice(role.as_bytes());
+            bytes.extend_from_slice(b"\x1escopes\x1e");
+            for scope in scopes {
+                bytes.extend_from_slice(scope.as_bytes());
+                bytes.push(0x1e);
+            }
+            bytes.push(0x1f);
+        }
+        Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
 }
 
 /// The issuer must be an https URL shape (the IdP contract), not a
