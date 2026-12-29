@@ -56,6 +56,11 @@ on a named commit, not that a live deployment outage was recovered.
   ceilings 64 KiB/60 s/1 MiB), re-validates at derivation time, and emits a
   provenance artifact carrying a sha256 digest of the spec — no spec content
   is ever echoed in a refusal.
+- **Outbound credential-pattern blocking** (#358): `src/secret_egress.rs`
+  detects OAuth bearer/token-shaped content, JWT-shaped material, known API-key
+  prefixes and basic-auth payloads in outbound header values, wired into the
+  connector admission path with a named `DenyClass::CredentialPattern`
+  (fail closed before any dispatch; no effect, no echoed material).
 
 ### Changed
 
