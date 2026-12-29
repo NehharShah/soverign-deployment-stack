@@ -8,6 +8,7 @@
 
 pub mod agent_broker;
 pub mod airgate;
+pub mod alerter;
 pub mod analyzer;
 pub mod authority;
 pub mod aws;

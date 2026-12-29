@@ -61,6 +61,11 @@ on a named commit, not that a live deployment outage was recovered.
   prefixes and basic-auth payloads in outbound header values, wired into the
   connector admission path with a named `DenyClass::CredentialPattern`
   (fail closed before any dispatch; no effect, no echoed material).
+- **Violation alerting** (#359): `src/alerter.rs` emits bounded
+  SIEM-compatible JSON feed records on policy violations (fixed field set,
+  never carrying credential material) and builds the HTTPS webhook POST —
+  localhost-only sink, refusal of empty/over-bound/control-carrying fields,
+  no clock or freshness assumption.
 - **Dockerfile-derived least-privilege egress rules** (#360):
   `src/egress_rules.rs` parses a bounded, strict Dockerfile (FROM/EXPOSE/RUN,
   first-only FROM, deduplicated ports) and derives the minimal host set
