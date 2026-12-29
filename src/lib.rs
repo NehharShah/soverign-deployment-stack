@@ -23,6 +23,7 @@ pub mod cosign;
 pub mod decider;
 pub mod deploy;
 pub mod devprofile;
+pub mod egress_rules;
 pub mod enforce;
 pub mod enforcement;
 pub mod evidence;
