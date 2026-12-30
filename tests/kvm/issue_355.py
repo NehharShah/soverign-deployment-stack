@@ -31,6 +31,7 @@ that no console or event text carries the snippet marker.
 INV-001/005/010/011/012/014/015.
 """
 from harness_locator import harness; harness()
+from pathlib import Path
 from datetime import datetime, timezone
 import glob
 import json
@@ -78,9 +79,21 @@ class HelperMismatch(AssertionError):
     messages, never snippet material)."""
 
 
-def assert_helper_success(case, proc, events, seconds):
+def console_tail(work, limit=3000):
+    """The guest console tail for diagnostics. Never snippet material in
+    a healthy guest; redact defensively anyway."""
+    path = os.path.join(work, "console.log")
+    try:
+        data = Path(path).read_bytes()[-limit:]
+    except OSError as error:
+        return f"<console unavailable: {error!r}>"
+    return data.decode("utf-8", errors="replace").replace("six-times-seven", "[snippet-output]")
+
+
+def assert_helper_success(case, proc, events, seconds, work):
     context = "".join(
         f"\nstdout: {proc.stdout[-1500:]}\nstderr: {proc.stderr[-1500:]}"
+        f"\nconsole tail:\n{console_tail(work)}"
         if proc.returncode != 0 else
         f"\nlast events: {json.dumps(events[-3:])}"
     )
@@ -109,7 +122,7 @@ class SandboxLiveLaunchTests(unittest.TestCase):
         proc, events, seconds, work = run_helper(snippet, {
             "max_snippet_bytes": 4096, "max_seconds": 60,
             "max_console_bytes": 65536})
-        assert_helper_success(self, proc, events, seconds)
+        assert_helper_success(self, proc, events, seconds, work)
         accepted = events[0]
         self.assertEqual(accepted["type"], "accepted")
         self.assertEqual(len(accepted["run_id"]), 32)
@@ -132,7 +145,7 @@ class SandboxLiveLaunchTests(unittest.TestCase):
             "while :; do /bin/busybox sleep 3600; done\n", {
                 "max_snippet_bytes": 4096, "max_seconds": 1,
                 "max_console_bytes": 65536}, timeout=300)
-        assert_helper_success(self, proc, events, seconds)
+        assert_helper_success(self, proc, events, seconds, work)
         exits = [ev for ev in events if ev["type"] == "exit"]
         self.assertEqual(len(exits), 1)
         self.assertEqual(exits[0]["reason"], "deadline")
@@ -148,7 +161,7 @@ class SandboxLiveLaunchTests(unittest.TestCase):
             "for i in $(seq 1 200); do echo overflow-line-$i; done;", {
                 "max_snippet_bytes": 4096, "max_seconds": 30,
                 "max_console_bytes": 1})
-        assert_helper_success(self, proc, events, seconds)
+        assert_helper_success(self, proc, events, seconds, work)
         exits = [ev for ev in events if ev["type"] == "exit"]
         self.assertEqual(len(exits), 1)
         self.assertEqual(exits[0]["reason"], "cap")
