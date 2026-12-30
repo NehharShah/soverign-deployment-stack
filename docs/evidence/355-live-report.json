@@ -1,0 +1,44 @@
+{
+  "commit": "d6ebbf2298db02d0581ce067f1d4c9cb4e5b1ed2",
+  "timestamp": "2026-12-30T11:46:42.722135+00:00",
+  "kernel": "7.0.0-1020-azure",
+  "tests_run": 4,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "assets": {
+    "firecracker": "99ad0f5cd0514a88aad0e9ae8cfdb3cc3b4ab9d190e1194602406c786b5de7a5",
+    "jailer": "65ef226e96f0ceda55ba643f445801ef2cc0ea667ef67cad8ac4f406c9c8434f",
+    "vmlinux": "da5e0041fb31fcc7337026da9e2b64fb7694b4eed760cc9b5e8fe54e52fa8188",
+    "initramfs.cpio": "94ab33f2bbda523e2b5d2053467ee0ecc97b8f9cbc45bec18c74a9d5aa56c472"
+  },
+  "observations": [
+    {
+      "observation": "live_snippet_streams_and_terminates",
+      "timestamp": "2026-12-30T11:46:39.845853+00:00",
+      "initramfs_sha256": "2f5864f17a17202d09f44c7fa84db55a5dbe6f1d3d8562311cd2d5721b403ed1",
+      "console_lines": 262,
+      "seconds": 1.31
+    },
+    {
+      "observation": "livewall_deadline_bounded",
+      "timestamp": "2026-12-30T11:46:41.790644+00:00",
+      "seconds": 1.94
+    },
+    {
+      "observation": "live_console_cap_bounded",
+      "timestamp": "2026-12-30T11:46:42.633938+00:00",
+      "console_lines": 0
+    },
+    {
+      "observation": "malformed_policy_refused_without_launch",
+      "timestamp": "2026-12-30T11:46:42.720399+00:00"
+    }
+  ],
+  "leftovers": {
+    "vmm_processes": 0,
+    "scratch_dirs": 0
+  },
+  "diagnostics": [],
+  "scope": "single live jailed-launch limb of the HTTP-triggered sandbox service on disposable KVM hardware; the HTTP service relay (sandboxd) and the enforcement-widening engine limbs of issues #357/#358 remain offline-VERIFIED, not live-OBSERVED"
+}

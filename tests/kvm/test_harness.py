@@ -1,5 +1,6 @@
 """Hardware-independent negative checks; these do not count as guest execution."""
 
+import hashlib
 import importlib.util
 from pathlib import Path
 import socket
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 def load(name, path):
@@ -20,9 +22,54 @@ def load(name, path):
 ROOT = Path(__file__).resolve().parents[2]
 harness = load("issue_010", ROOT / "tests/kvm/issue_010.py")
 prepare = load("prepare", ROOT / "scripts/kvm/prepare.py")
+sandbox_launch = load("sandbox_launch", ROOT / "scripts/kvm/sandbox_launch.py")
 
 
 class HarnessTests(unittest.TestCase):
+
+    def test_sandbox_helper_builds_a_deterministic_initramfs_with_name_data_extras(self):
+        # Regression (KVM dispatch 52698696114): the #355 helper passed
+        # (name, mode, data, uid, gid) tuples where prepare.initramfs
+        # unpacks (name, data) — every build failed, masked by the
+        # helper's blanket "initramfs build failed" refusal.
+        scripts_root = str(ROOT / "scripts" / "kvm")
+        if scripts_root not in sys.path:
+            sys.path.insert(0, scripts_root)
+        self.assertRaises(ValueError, prepare.initramfs, b"busybox", b"init",
+                          extras=[("snippet.sh", 0o644, b"data", 0, 0)])
+        archive = prepare.initramfs(
+            b"busybox-bytes", sandbox_launch.generate_init(),
+            extras=[("snippet.sh", b"echo hi\n")])
+        self.assertIn(b"snippet.sh", archive)
+        self.assertIn(b"echo hi\n", archive)
+        with tempfile.TemporaryDirectory() as work:
+            snippet = Path(work) / "snippet"
+            snippet.write_bytes(b"echo hi\n")
+            with mock.patch.object(sandbox_launch, "load_busybox",
+                                   lambda: b"busybox-bytes"):
+                image_path, digest = sandbox_launch.build_initramfs(work, snippet)
+            self.assertEqual(len(digest), 64)
+            written = Path(image_path).read_bytes()
+            self.assertEqual(written, archive)
+            self.assertEqual(hashlib.sha256(written).hexdigest(), digest)
+            self.assertEqual(oct(Path(image_path).stat().st_mode & 0o777), oct(0o600))
+
+    def test_sandbox_helper_readiness_marker_survives_serial_onlcr(self):
+        # Regression (KVM dispatch 52719309046): the guest's serial tty rewrites
+        # LF to CRLF (ONLCR), so a newline-terminated readiness marker never
+        # matches in the console stream (the #10 harness matches the bare marker).
+        self.assertNotIn(b"\n", sandbox_launch.READY_MARKER)
+        self.assertNotIn(b"\r", sandbox_launch.READY_MARKER)
+        with tempfile.TemporaryDirectory() as directory:
+            console = Path(directory) / "console.log"
+            console.write_bytes(b"[ 0.49] kernel line\r\n"
+                                b"SOVEREIGN_SANDBOX_READY\r\n")
+            self.assertTrue(sandbox_launch.wait_for_marker(
+                console, sandbox_launch.READY_MARKER, timeout=1))
+            console.write_bytes(b"[ 0.49] kernel line\r\n")
+            self.assertFalse(sandbox_launch.wait_for_marker(
+                console, sandbox_launch.READY_MARKER, timeout=0.1))
+
     def test_cancellation_survives_a_simultaneous_cleanup_failure(self):
         with self.assertRaises(harness.HarnessInterrupted) as caught, harness.handle_interrupts():
             with harness.defer_interrupts():
