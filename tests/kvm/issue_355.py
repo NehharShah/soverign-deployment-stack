@@ -112,7 +112,9 @@ def vmm_threads():
 
 
 def scratch_dirs():
-    return glob.glob("/tmp/sv355-*")
+    """The helper's VMM scratch bases (sv355-<random>), excluding the
+    lane's own sv355-lane-* work dirs."""
+    return [d for d in glob.glob("/tmp/sv355-*") if "lane" not in d]
 
 
 class SandboxLiveLaunchTests(unittest.TestCase):

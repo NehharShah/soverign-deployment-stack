@@ -71,7 +71,9 @@ CONSOLE_CEILING = 1024 * 1024
 LINE_CAP = 8192
 SOCKET_TIMEOUT = 45
 READY_TIMEOUT = 60
-READY_MARKER = b"SOVEREIGN_SANDBOX_READY\n"
+# No trailing newline: the guest's serial tty applies ONLCR (\n -> \r\n),
+# the same reason the #10 harness's readiness probe matches the bare marker.
+READY_MARKER = b"SOVEREIGN_SANDBOX_READY"
 DONE_MARKER_PREFIX = b"SOVEREIGN_SANDBOX_DONE code="
 QUIET_TIMEOUT = 0.3
 EGRESS_HOST_CEILING = 8

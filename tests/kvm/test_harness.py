@@ -54,6 +54,14 @@ class HarnessTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(written).hexdigest(), digest)
             self.assertEqual(oct(Path(image_path).stat().st_mode & 0o777), oct(0o600))
 
+    def test_sandbox_helper_readiness_marker_survives_serial_onlcr(self):
+        # Regression (KVM dispatch 52719309046): the guest's serial tty rewrites
+        # LF to CRLF (ONLCR), so a newline-terminated readiness marker never
+        # matches in the console stream (the #10 harness matches the bare marker).
+        self.assertNotIn(b"\n", sandbox_launch.READY_MARKER)
+        self.assertNotIn(b"\r", sandbox_launch.READY_MARKER)
+        self.assertIn(b"SOVEREIGN_SANDBOX_READY", sandbox_launch.READY_MARKER)
+
     def test_cancellation_survives_a_simultaneous_cleanup_failure(self):
         with self.assertRaises(harness.HarnessInterrupted) as caught, harness.handle_interrupts():
             with harness.defer_interrupts():
