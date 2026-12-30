@@ -60,7 +60,15 @@ class HarnessTests(unittest.TestCase):
         # matches in the console stream (the #10 harness matches the bare marker).
         self.assertNotIn(b"\n", sandbox_launch.READY_MARKER)
         self.assertNotIn(b"\r", sandbox_launch.READY_MARKER)
-        self.assertIn(b"SOVEREIGN_SANDBOX_READY", sandbox_launch.READY_MARKER)
+        with tempfile.TemporaryDirectory() as directory:
+            console = Path(directory) / "console.log"
+            console.write_bytes(b"[ 0.49] kernel line\r\n"
+                                b"SOVEREIGN_SANDBOX_READY\r\n")
+            self.assertTrue(sandbox_launch.wait_for_marker(
+                console, sandbox_launch.READY_MARKER, timeout=1))
+            console.write_bytes(b"[ 0.49] kernel line\r\n")
+            self.assertFalse(sandbox_launch.wait_for_marker(
+                console, sandbox_launch.READY_MARKER, timeout=0.1))
 
     def test_cancellation_survives_a_simultaneous_cleanup_failure(self):
         with self.assertRaises(harness.HarnessInterrupted) as caught, harness.handle_interrupts():

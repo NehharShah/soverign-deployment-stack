@@ -13,7 +13,9 @@ demands:
   generated pinned-busybox initramfs, executes the snippet and streams
   its output back as NDJSON console events.
 - TERMINAL MARKING: the stream ends with exactly one typed exit event
-  carrying the snippet's real exit code (reason "done").
+  (reason "done"); its code is the code the guest attests via the
+  in-band SOVEREIGN_SANDBOX_DONE control token, not a host-verified
+  value (the guest is untrusted per INV-001).
 - BOUNDED RELAY: a wall deadline terminates an endless snippet (reason
   "deadline") and the console cap terminates an overflowing one (reason
   "cap"); the guest's output beyond the cap is discarded, never
