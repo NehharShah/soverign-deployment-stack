@@ -163,7 +163,8 @@ class SandboxLiveLaunchTests(unittest.TestCase):
         procs_before = vmm_threads()
         dirs_before = scratch_dirs()
         proc, events, seconds, work = run_helper(
-            "echo never-runs\n", {"max_snippet_bytes": 0})
+            "echo never-runs\n",
+            {"max_snippet_bytes": 0, "max_seconds": 60, "max_console_bytes": 65536})
         self.assertEqual(proc.returncode, 2, proc.stderr[-2000:])
         self.assertEqual(len(events), 1, "only the refused event emitted")
         self.assertEqual(events[0]["type"], "refused")

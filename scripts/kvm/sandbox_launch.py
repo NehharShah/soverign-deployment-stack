@@ -207,9 +207,9 @@ def build_initramfs(work, snippet_path):
         refuse("launch-failed", "snippet exceeds the maximum accepted size")
     init = generate_init()
     image = prepare.initramfs(
-        busybox, init, extras=[("snippet.sh", 0o644, snippet, 0, 0)])
+        busybox, init, extras=[("snippet.sh", snippet)])
     # Determinism check: the same build twice must be byte-identical.
-    if prepare.initramfs(busybox, init, extras=[("snippet.sh", 0o644, snippet, 0, 0)]) != image:
+    if prepare.initramfs(busybox, init, extras=[("snippet.sh", snippet)]) != image:
         refuse("launch-failed", "initramfs build is not deterministic")
     image_path = Path(work) / "initramfs.cpio"
     image_path.write_bytes(image)
