@@ -74,6 +74,8 @@ READY_TIMEOUT = 60
 READY_MARKER = b"SOVEREIGN_SANDBOX_READY\n"
 DONE_MARKER_PREFIX = b"SOVEREIGN_SANDBOX_DONE code="
 QUIET_TIMEOUT = 0.3
+EGRESS_HOST_CEILING = 8
+EGRESS_HOST_LENGTH_CEILING = 253
 
 
 def refuse(cls, message):
@@ -342,6 +344,47 @@ def parse_args():
     return parser.parse_args()
 
 
+def valid_egress_host(host):
+    """Bare hostname: labels of 1-63 chars, lowercase ASCII, no scheme,
+    path, port, userinfo or wildcard. Canonical form only."""
+    if not isinstance(host, str) or len(host) == 0 or len(host) > EGRESS_HOST_LENGTH_CEILING:
+        return False
+    if host.endswith(".") or ":" in host or "/" in host or "@" in host or "*" in host:
+        return False
+    labels = host.split(".")
+    if not labels or len(labels) > 63:
+        return False
+    for label in labels:
+        if not label or len(label) > 63:
+            return False
+        if label.startswith("-") or label.endswith("-"):
+            return False
+        for c in label:
+            if not ("a" <= c <= "z" or "0" <= c <= "9" or c == "-"):
+                return False
+    return True
+
+
+def validate_egress_hosts(egress):
+    """Validate and canonicalize an egress allowlist when the lane carries
+    one. Returns the sorted, deduplicated list. The launch remains
+    networkless (no network devices): this is a launch-time declaration
+    check, never a network claim."""
+    if egress is None:
+        return []
+    if not isinstance(egress, list):
+        refuse("launch-failed", "policy egress_hosts is not an array")
+    list_hosts = []
+    for host in egress:
+        if not valid_egress_host(host):
+            refuse("launch-failed", "policy egress_hosts is malformed")
+        list_hosts.append(host)
+    list_hosts = sorted(set(list_hosts))
+    if len(list_hosts) > EGRESS_HOST_CEILING:
+        refuse("launch-failed", "policy egress_hosts out of range")
+    return list_hosts
+
+
 def read_policy(path):
     try:
         policy = json.loads(Path(path).read_text())
@@ -361,8 +404,10 @@ def read_policy(path):
         refuse("launch-failed", "policy max_seconds out of range")
     if not (1 <= max_console <= CONSOLE_CEILING):
         refuse("launch-failed", "policy max_console_bytes out of range")
-    return {"max_snippet_bytes": max_snippet, "max_seconds": max_seconds,
-            "max_console_bytes": max_console}
+    egress_hosts = validate_egress_hosts(policy.get("egress_hosts"))
+    result = {"max_snippet_bytes": max_snippet, "max_seconds": max_seconds,
+              "max_console_bytes": max_console, "egress_hosts": egress_hosts}
+    return result
 
 
 def stream_console(machine, policy, deadline):

@@ -84,6 +84,21 @@ on a named commit, not that a live deployment outage was recovered.
   been observed: on non-KVM hosts the helper refuses honestly (503, class
   `hardware-prerequisites`) — this is a lightweight local single-node component,
   not a production path.
+- **HTTP-triggered inference service** (#365): the localhost-only `inferend`
+  binary (`src/bin/inferend.rs`, `src/inference.rs`) that serves
+  `POST /v1/infer` — a bounded, strict prompt contract with a resource
+  envelope and a custom egress-policy declaration (bare-hostname HTTPS
+  allowlist, at most 8 hosts, validated at parse time and re-validated by
+  the shared launch helper at launch time) — launches the same jailed
+  Firecracker microVM and streams the sandboxed output back as NDJSON over
+  a chunked stream. Strict parsing (unique keys, bounded depth), unknown-key
+  refusal at any level, and fixed-status refusals that never echo user
+  input. The launch remains networkless by construction: the egress policy
+  is a validated, recorded declaration of what a live launch would
+  constrain a guest to, NOT evidence of a live model call. NO hardware
+  limb has been observed: on non-KVM hosts the service relays the helper's
+  refusal as HTTP 503 (class `hardware-prerequisites`) — this is a
+  lightweight local single-node component, not a production path.
 
 ### Changed
 

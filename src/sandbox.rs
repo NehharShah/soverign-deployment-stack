@@ -223,10 +223,12 @@ fn head_refusal(class: &'static str, status: u16, message: &'static str) -> Head
     }
 }
 
-/// Parse and validate a bounded HTTP request head. Only `POST /v1/run` on
-/// HTTP/1.1 with a content-type of `application/json` is admitted; every
-/// other shape is refused with a fixed class.
-pub fn parse_head(bytes: &[u8]) -> Result<Head, HeadRefusal> {
+/// Parse and validate a bounded HTTP request head. Only `POST` to the
+/// expected path on HTTP/1.1 with a content-type of `application/json` is
+/// admitted; every other shape is refused with a fixed class. The expected
+/// path is a parameter so the sandbox and inference lanes share the
+/// framework without sharing the contract.
+pub fn parse_head(bytes: &[u8], expected_path: &str) -> Result<Head, HeadRefusal> {
     if bytes.len() as u64 > HEAD_CEILING {
         return Err(head_refusal(
             "head_too_large",
@@ -271,7 +273,7 @@ pub fn parse_head(bytes: &[u8]) -> Result<Head, HeadRefusal> {
         ));
     }
     let path = request.path.unwrap_or("");
-    if path != "/v1/run" {
+    if path != expected_path {
         return Err(head_refusal("not_found", 404, "unknown path"));
     }
 

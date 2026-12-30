@@ -214,7 +214,7 @@ fn head_parses_valid_post_request() {
         "POST /v1/run HTTP/1.1",
         "Content-Type: application/json\r\nContent-Length: 10\r\n",
     );
-    let head = sandbox::parse_head(&bytes).unwrap();
+    let head = sandbox::parse_head(&bytes, "/v1/run").unwrap();
     assert_eq!(head.content_length, 10);
     assert_eq!(head.content_type, "application/json");
     assert!(!head.expect_continue);
@@ -226,7 +226,10 @@ fn head_refuses_wrong_method() {
         "GET /v1/run HTTP/1.1",
         "Content-Type: application/json\r\nContent-Length: 10\r\n",
     );
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 405);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        405
+    );
 }
 
 #[test]
@@ -235,7 +238,10 @@ fn head_refuses_wrong_path() {
         "POST /v2/run HTTP/1.1",
         "Content-Type: application/json\r\nContent-Length: 10\r\n",
     );
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 404);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        404
+    );
 }
 
 #[test]
@@ -244,7 +250,10 @@ fn head_refuses_wrong_version() {
         "POST /v1/run HTTP/1.0",
         "Content-Type: application/json\r\nContent-Length: 10\r\n",
     );
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 400);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        400
+    );
 }
 
 #[test]
@@ -253,13 +262,19 @@ fn head_refuses_missing_content_length() {
         "POST /v1/run HTTP/1.1",
         "Content-Type: application/json\r\n",
     );
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 411);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        411
+    );
 }
 
 #[test]
 fn head_refuses_missing_content_type() {
     let bytes = head_of("POST /v1/run HTTP/1.1", "Content-Length: 10\r\n");
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 415);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        415
+    );
 }
 
 #[test]
@@ -268,7 +283,10 @@ fn head_refuses_wrong_content_type() {
         "POST /v1/run HTTP/1.1",
         "Content-Type: text/plain\r\nContent-Length: 10\r\n",
     );
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 415);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        415
+    );
 }
 
 #[test]
@@ -277,7 +295,10 @@ fn head_refuses_duplicate_content_length() {
         "POST /v1/run HTTP/1.1",
         "Content-Type: application/json\r\nContent-Length: 1\r\nContent-Length: 2\r\n",
     );
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 400);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        400
+    );
 }
 
 #[test]
@@ -286,7 +307,10 @@ fn head_refuses_unknown_header() {
         "POST /v1/run HTTP/1.1",
         "Content-Type: application/json\r\nContent-Length: 10\r\nX-Secret: v\r\n",
     );
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 400);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        400
+    );
 }
 
 #[test]
@@ -295,7 +319,10 @@ fn head_refuses_unsupported_connection() {
         "POST /v1/run HTTP/1.1",
         "Content-Type: application/json\r\nContent-Length: 10\r\nConnection: keep-alive\r\n",
     );
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 400);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        400
+    );
 }
 
 #[test]
@@ -304,7 +331,7 @@ fn head_accepts_close_connection_and_expect() {
         "POST /v1/run HTTP/1.1",
         "Content-Type: application/json\r\nContent-Length: 10\r\nConnection: close\r\nExpect: 100-continue\r\n",
     );
-    let head = sandbox::parse_head(&bytes).unwrap();
+    let head = sandbox::parse_head(&bytes, "/v1/run").unwrap();
     assert!(head.expect_continue);
 }
 
@@ -314,7 +341,10 @@ fn head_refuses_expect_anything_else() {
         "POST /v1/run HTTP/1.1",
         "Content-Type: application/json\r\nContent-Length: 10\r\nExpect: 500\r\n",
     );
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 400);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        400
+    );
 }
 
 #[test]
@@ -323,7 +353,10 @@ fn head_refuses_oversized_body() {
         "POST /v1/run HTTP/1.1",
         "Content-Type: application/json\r\nContent-Length: 200000\r\n",
     );
-    assert_eq!(sandbox::parse_head(&bytes).unwrap_err().status, 413);
+    assert_eq!(
+        sandbox::parse_head(&bytes, "/v1/run").unwrap_err().status,
+        413
+    );
 }
 
 // ── Framing and listen validation ──────────────────────────────────
