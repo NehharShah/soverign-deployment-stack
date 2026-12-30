@@ -31,6 +31,7 @@ pub mod evidence_envelope;
 pub mod grant;
 pub mod graph;
 pub mod identity;
+pub mod inference;
 pub mod injection;
 pub mod jsonreport;
 pub mod learn;
