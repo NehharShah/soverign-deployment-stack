@@ -48,7 +48,7 @@ HELPER = sandbox_launch.__file__
 
 def run_helper(snippet_body, policy, timeout=120):
     """Run the launch helper exactly as the service binary does (the
-    documented argv) and return (events, procedure_seconds)."""
+    documented argv) and return (proc, events, seconds, work)."""
     import tempfile
     work = tempfile.mkdtemp(prefix="sv355-lane-")
     snippet_path = os.path.join(work, "snippet")
@@ -61,9 +61,34 @@ def run_helper(snippet_body, policy, timeout=120):
     proc = subprocess.run(
         [sys.executable, HELPER, "--snippet", snippet_path,
          "--policy", policy_path, "--work", work],
-        capture_output=True, timeout=timeout)
-    return (proc, [json.loads(line) for line in proc.stdout.splitlines()
-                   if line.strip()], time.monotonic() - started, work)
+        capture_output=True, timeout=timeout, text=True)
+    events = []
+    for line in proc.stdout.splitlines():
+        if line.strip():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                events.append({"type": "unparsable", "line": line[:400]})
+    return (proc, events, time.monotonic() - started, work)
+
+
+class HelperMismatch(AssertionError):
+    """Carries the helper's full event stream, stdout and stderr so a
+    remote failure is diagnosable from the CI log (the events are static
+    messages, never snippet material)."""
+
+
+def assert_helper_success(case, proc, events, seconds):
+    context = "".join(
+        f"\nstdout: {proc.stdout[-1500:]}\nstderr: {proc.stderr[-1500:]}"
+        if proc.returncode != 0 else
+        f"\nlast events: {json.dumps(events[-3:])}"
+    )
+    why = f"helper returncode {proc.returncode} in {seconds:.1f}s{context}"
+    case.assertEqual(proc.returncode, 0, why)
+    for ev in events:
+        case.assertIn(ev.get("type"),
+                      ["accepted", "console", "truncated", "exit", "refused"])
 
 
 def vmm_threads():
@@ -84,7 +109,7 @@ class SandboxLiveLaunchTests(unittest.TestCase):
         proc, events, seconds, work = run_helper(snippet, {
             "max_snippet_bytes": 4096, "max_seconds": 60,
             "max_console_bytes": 65536})
-        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        assert_helper_success(self, proc, events, seconds)
         accepted = events[0]
         self.assertEqual(accepted["type"], "accepted")
         self.assertEqual(len(accepted["run_id"]), 32)
@@ -107,7 +132,7 @@ class SandboxLiveLaunchTests(unittest.TestCase):
             "while :; do /bin/busybox sleep 3600; done\n", {
                 "max_snippet_bytes": 4096, "max_seconds": 1,
                 "max_console_bytes": 65536}, timeout=300)
-        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        assert_helper_success(self, proc, events, seconds)
         exits = [ev for ev in events if ev["type"] == "exit"]
         self.assertEqual(len(exits), 1)
         self.assertEqual(exits[0]["reason"], "deadline")
@@ -123,7 +148,7 @@ class SandboxLiveLaunchTests(unittest.TestCase):
             "for i in $(seq 1 200); do echo overflow-line-$i; done;", {
                 "max_snippet_bytes": 4096, "max_seconds": 30,
                 "max_console_bytes": 1})
-        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        assert_helper_success(self, proc, events, seconds)
         exits = [ev for ev in events if ev["type"] == "exit"]
         self.assertEqual(len(exits), 1)
         self.assertEqual(exits[0]["reason"], "cap")
