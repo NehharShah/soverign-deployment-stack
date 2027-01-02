@@ -139,8 +139,12 @@ class CredentialEgressTests(BridgeTests):
         self.assert_reply(self.guest, self.bridge(self.guest, message), message)
         self.assertEqual(len(self.sink.requests), before + 1)
 
-    def refused(self, send):
-        """Every shape is refused, with its reason, and nothing is dialed."""
+    def refused(self, send, reply):
+        """Every shape is refused, with its reason, and nothing is dialed.
+
+        The guest-side reply alone proves little (a dead channel looks like the
+        genuine bridge's failure), so the host's record is checked per attempt.
+        """
         connections = len(self.sink.requests)
         stats = self.guest[1].stats()['gateway']
         reasons = self.audit()['reasons']
@@ -148,10 +152,10 @@ class CredentialEgressTests(BridgeTests):
                                        ('CredentialPattern/payload', 'payload', PAYLOADS)]:
             for value in values:
                 with self.subTest(surface=surface, shape=values.index(value)):
-                    self.assertEqual(send(self.attempt(**{field: value})), (0, b'DENIED'))
-            reasons[surface] = reasons.get(surface, 0) + len(values)
+                    self.assertEqual(send(self.attempt(**{field: value})), reply)
+                    reasons[surface] = reasons.get(surface, 0) + 1
+                    self.assertEqual(self.audit()['reasons'], reasons)
         after = self.guest[1].stats()['gateway']
-        self.assertEqual(self.audit()['reasons'], reasons)
         self.assertEqual(after['denied'], stats['denied'] + len(HEADERS) + len(PAYLOADS))
         self.assertEqual(after['dispatched'], stats['dispatched'])
         self.assertEqual(len(self.sink.requests), connections)
@@ -183,7 +187,8 @@ class CredentialEgressTests(BridgeTests):
         # The path works for this guest before and after, so a refusal is the
         # policy and not a dead channel.
         self.permitted()
-        self.refused(lambda message: self.bridge(self.guest, message))
+        # The genuine bridge turns DENIED into a failed exit with no output.
+        self.refused(lambda message: self.bridge(self.guest, message), (1, b''))
         self.permitted(payload='λ' * 16)
         self.assert_no_credential_escaped()
         self.record('credentials_refused', refused=len(HEADERS) + len(PAYLOADS), permitted=2)
@@ -195,7 +200,8 @@ class CredentialEgressTests(BridgeTests):
             return self.bridge(self.guest, json.dumps(
                 dict(version=1, principal='alpha', cid=3, message=message)))
 
-        self.refused(hostile)
+        # The hostile sender relays the host's raw reply.
+        self.refused(hostile, (0, b'DENIED'))
         message = self.attempt()
         self.assert_reply(self.guest, hostile(message), message)
         self.assertEqual(len(self.sink.requests), 1)
