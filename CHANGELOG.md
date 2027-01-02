@@ -60,7 +60,11 @@ on a named commit, not that a live deployment outage was recovered.
   detects OAuth bearer/token-shaped content, JWT-shaped material, known API-key
   prefixes and basic-auth payloads in outbound header values, wired into the
   connector admission path with a named `DenyClass::CredentialPattern`
-  (fail closed before any dispatch; no effect, no echoed material).
+  (fail closed before any dispatch; no effect, no echoed material). Body scans
+  now also catch `Bearer <token>` and `key=<token>` shapes and bodies with
+  invalid UTF-8, and multi-byte guest text no longer panics the scanner. A KVM
+  lane (`tests/kvm/issue_358.py`) drives the refusal from a real guest over
+  vsock. Encoded credentials are still not detected.
 - **Violation alerting** (#359): `src/alerter.rs` emits bounded
   SIEM-compatible JSON feed records on policy violations (fixed field set,
   never carrying credential material) and builds the HTTPS webhook POST —

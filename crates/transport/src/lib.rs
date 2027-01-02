@@ -5,6 +5,8 @@
 //! identity provider or authorization gateway. Other platforms are unsupported.
 
 #[cfg(target_os = "linux")]
+pub mod connector_fixture;
+#[cfg(target_os = "linux")]
 mod endpoint;
 #[cfg(target_os = "linux")]
 pub mod frame;

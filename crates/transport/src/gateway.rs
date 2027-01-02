@@ -2,6 +2,7 @@
 //! declarations and evidence metadata never act as admission decisions.
 //!
 //! This is not a production connector, policy compiler or signed approval verifier.
+use crate::connector_fixture::ConnectorFixture;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sovereign::authority::{Capability, Constraint, Operation, Resource};
@@ -19,9 +20,9 @@ fn denied() -> io::Error {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResourceClaim {
-    namespace: String,
-    owner: String,
-    name: String,
+    pub(crate) namespace: String,
+    pub(crate) owner: String,
+    pub(crate) name: String,
 }
 
 #[derive(Deserialize)]
@@ -190,11 +191,22 @@ pub struct GatewayStats {
 #[derive(Default)]
 pub(crate) struct Gateway {
     policy: Option<FixturePolicy>,
+    connector: Option<ConnectorFixture>,
 }
 
 impl Gateway {
     pub(crate) fn new(policy: Option<FixturePolicy>) -> Self {
-        Self { policy }
+        Self {
+            policy,
+            connector: None,
+        }
+    }
+
+    pub(crate) fn connector(fixture: ConnectorFixture) -> Self {
+        Self {
+            policy: None,
+            connector: Some(fixture),
+        }
     }
 
     pub(crate) fn invoke(
@@ -204,6 +216,9 @@ impl Gateway {
         generation: &str,
         stats: &mut GatewayStats,
     ) -> io::Result<()> {
+        if let Some(connector) = &self.connector {
+            return connector.invoke(message, principal, generation, stats);
+        }
         let authorized = self.policy.as_ref().ok_or_else(denied).and_then(|policy| {
             policy
                 .authorize(message, principal, generation)

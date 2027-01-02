@@ -134,6 +134,69 @@ fn body_scan_finds_token_inside_jsonish_text() {
     assert_eq!(scan_body(body), Some(SecretClass::ApiKey));
 }
 
+#[test]
+fn guest_text_never_panics_the_scanner() {
+    // Byte-offset slicing used to split a multi-byte character here.
+    for text in [
+        "λλλλλλλλλλ",
+        "beareλ abcdefghijkl",
+        "basiλ abcdefgh",
+        "😀😀😀😀",
+    ] {
+        assert_eq!(scan_value(text), None, "value: {text}");
+        assert_eq!(scan_body(text.as_bytes()), None, "body: {text}");
+    }
+}
+
+#[test]
+fn body_scan_finds_common_exfiltration_shapes() {
+    for (body, class) in [
+        (
+            "Authorization: Bearer abcdEFGH12345678",
+            SecretClass::Bearer,
+        ),
+        (
+            "authorization=basic dXNlcjpwYXNzd29yZA==",
+            SecretClass::BasicAuth,
+        ),
+        ("token=ghp_abcdefghijklmnop", SecretClass::ApiKey),
+        ("a=1&key=AKIA1234567890ABCDEF", SecretClass::ApiKey),
+        ("{\"k\":[sk-abcdefghijklmnop]}", SecretClass::ApiKey),
+    ] {
+        assert_eq!(scan_body(body.as_bytes()), Some(class), "body: {body}");
+    }
+    // One invalid byte must not exempt the rest of the body.
+    assert_eq!(
+        scan_body(b"\xff ghp_abcdefghijklmnop"),
+        Some(SecretClass::ApiKey)
+    );
+    // Prose around the scheme words is not a credential.
+    for body in [
+        "token validation failed",
+        "Basic Authentication is disabled",
+        "the bearer certificate expired",
+        "basic 42",
+    ] {
+        assert_eq!(scan_body(body.as_bytes()), None, "body: {body}");
+    }
+}
+
+#[test]
+fn header_scan_finds_a_token_behind_a_parameter() {
+    let headers = vec![(
+        "content-type".to_owned(),
+        "text/plain;x=ghp_abcdefghijklmnop".to_owned(),
+    )];
+    assert_eq!(scan_headers(&headers), Some(SecretClass::ApiKey));
+}
+
+#[test]
+fn encoded_credentials_are_a_known_miss() {
+    // base64("ghp_abcdefghijklmnop"): a shape gate cannot see through an
+    // encoding. Pinned so the documented limit stays visible.
+    assert_eq!(scan_body(b"Z2hwX2FiY2RlZmdoaWprbG1ub3A="), None);
+}
+
 // ── Connector admission wiring ──────────────────────────────────
 
 #[test]
