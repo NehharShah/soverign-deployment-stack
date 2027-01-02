@@ -69,6 +69,10 @@ jobs:
           command -v strace
           command -v ip
           sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_016.py
+      - name: Build the connector driver (issue 358)
+        run: python3 scripts/kvm/prepare_connector.py
+      - name: Refuse credential exfiltration from a live guest (issue 358)
+        run: sudo env SOVEREIGN_KVM_TEST_HOST=1 unshare --net python3 tests/kvm/issue_358.py
       - name: Build the guest image with the pinned vulnerable PHP fixture
         run: python3 scripts/kvm/prepare_rce.py
       - name: Exploit the vulnerable PHP guest and check the patched control

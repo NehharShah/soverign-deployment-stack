@@ -1,4 +1,5 @@
 use crate::{
+    connector_fixture::ConnectorFixture,
     frame,
     gateway::{FixturePolicy, Gateway, GatewayStats},
 };
@@ -162,6 +163,19 @@ impl Endpoint {
             return Err(invalid("policy workload does not match launch binding"));
         }
         Self::bind_mode(path, binding, Some(Gateway::new(policy)))
+    }
+
+    /// Route every guest attempt through the restricted connector before any
+    /// dial. Local fixture evidence only, like `bind_gateway`.
+    pub fn bind_connector(
+        path: &Path,
+        binding: Binding,
+        fixture: ConnectorFixture,
+    ) -> io::Result<Self> {
+        if fixture.workload() != binding.principal {
+            return Err(invalid("connector workload does not match launch binding"));
+        }
+        Self::bind_mode(path, binding, Some(Gateway::connector(fixture)))
     }
 
     fn bind_mode(path: &Path, binding: Binding, gateway: Option<Gateway>) -> io::Result<Self> {

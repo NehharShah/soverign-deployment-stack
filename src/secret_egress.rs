@@ -44,30 +44,87 @@ fn is_base64url_ish(char: char) -> bool {
     char.is_ascii_alphanumeric() || char == '_' || char == '-' || char == '='
 }
 
+/// The trimmed remainder after an ASCII prefix. The text is guest-controlled:
+/// `get` refuses a split inside a multi-byte character instead of panicking.
+fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| text[prefix.len()..].trim())
+}
+
+/// Free text needs more than a scheme word before a token: "token validation"
+/// and "Basic Authentication" are prose. Generated tokens carry a digit or an
+/// upper-case letter past the first character next to lower-case ones.
+fn is_opaque_token(token: &str) -> bool {
+    token.len() >= 12
+        && token
+            .chars()
+            .all(|c| is_base64url_ish(c) || matches!(c, '+' | '/' | '.' | '~'))
+        && (token.chars().any(|c| c.is_ascii_digit())
+            || (token.chars().skip(1).any(|c| c.is_ascii_uppercase())
+                && token.chars().any(|c| c.is_ascii_lowercase())))
+}
+
+fn is_separator(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '"' | '\''
+                | '='
+                | ':'
+                | ','
+                | ';'
+                | '&'
+                | '?'
+                | '('
+                | ')'
+                | '['
+                | ']'
+                | '{'
+                | '}'
+                | '<'
+                | '>'
+        )
+}
+
+/// Scan every delimited token in free text, plus `<scheme> <token>` pairs.
+fn scan_text(text: &str) -> Option<SecretClass> {
+    let mut previous = "";
+    for token in text.split(is_separator).filter(|token| !token.is_empty()) {
+        if let Some(class) = scan_value(token) {
+            return Some(class);
+        }
+        if is_opaque_token(token) {
+            if previous.eq_ignore_ascii_case("bearer") || previous.eq_ignore_ascii_case("token") {
+                return Some(SecretClass::Bearer);
+            }
+            if previous.eq_ignore_ascii_case("basic") {
+                return Some(SecretClass::BasicAuth);
+            }
+        }
+        previous = token;
+    }
+    None
+}
+
 /// A value plausibly carries credential material.
 pub fn scan_value(value: &str) -> Option<SecretClass> {
     let trimmed = value.trim();
     // Bearer/Token prefix (`Authorization: Bearer <token>` shape).
     for prefix in ["bearer ", "token "] {
-        if trimmed.len() > prefix.len() + 8 {
-            let head = &trimmed[..prefix.len()];
-            if head.eq_ignore_ascii_case(prefix) {
-                let token = trimmed[prefix.len()..].trim();
-                if token.len() >= 8 && token.chars().all(is_base64url_ish) {
-                    return Some(SecretClass::Bearer);
-                }
-            }
+        if let Some(token) = strip_prefix_ignore_case(trimmed, prefix)
+            && token.len() >= 8
+            && token.chars().all(is_base64url_ish)
+        {
+            return Some(SecretClass::Bearer);
         }
     }
     // Basic-auth prefix (`Authorization: Basic <payload>` shape).
-    if trimmed.len() > "basic ".len() + 4 {
-        let head = &trimmed[.."basic ".len()];
-        if head.eq_ignore_ascii_case("basic ") {
-            let payload = trimmed["basic ".len()..].trim();
-            if payload.len() >= 4 && payload.chars().all(is_base64url_ish) {
-                return Some(SecretClass::BasicAuth);
-            }
-        }
+    if let Some(payload) = strip_prefix_ignore_case(trimmed, "basic ")
+        && payload.len() >= 4
+        && payload.chars().all(is_base64url_ish)
+    {
+        return Some(SecretClass::BasicAuth);
     }
     // Three-segment dotted JWT.
     let parts: Vec<&str> = trimmed.split('.').collect();
@@ -93,30 +150,16 @@ pub fn scan_value(value: &str) -> Option<SecretClass> {
 /// Scan a header set, returning the first finding — fail closed.
 pub fn scan_headers(headers: &[(String, String)]) -> Option<SecretClass> {
     for (_, value) in headers {
-        if let Some(class) = scan_value(value) {
+        if let Some(class) = scan_value(value).or_else(|| scan_text(value)) {
             return Some(class);
         }
     }
     None
 }
 
-/// Scan a bounded body, returning the first finding — fail closed.
+/// Scan a caller-bounded body, returning the first finding — fail closed.
+/// Invalid UTF-8 is replaced, not skipped: one stray byte must not exempt the
+/// rest of the body from the scan.
 pub fn scan_body(body: &[u8]) -> Option<SecretClass> {
-    // Reused per character; the caller bounds the input.
-    let text = match std::str::from_utf8(body) {
-        Ok(text) => text,
-        Err(_) => return None,
-    };
-    // Scan whitespace-separated tokens plus the full value (a token split
-    // from its surrounding whitespace still matches the JWT shape when
-    // passed through scan_value).
-    for token in text.split(|c: char| c.is_whitespace() || c == '"' || c == '\'') {
-        if token.len() < 4 {
-            continue;
-        }
-        if let Some(class) = scan_value(token) {
-            return Some(class);
-        }
-    }
-    None
+    scan_text(&String::from_utf8_lossy(body))
 }
