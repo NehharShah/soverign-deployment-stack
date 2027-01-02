@@ -34,6 +34,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_feed_bound(1 << 16)
+    }
+
+    fn with_feed_bound(max_bytes: u64) -> Self {
         let directory = std::env::temp_dir().join(format!(
             "sv-connector-{}-{}",
             std::process::id(),
@@ -46,8 +50,9 @@ impl Fixture {
             .unwrap()
             .uid();
         let binding = Binding::for_process("alpha".into(), 3, std::process::id(), uid).unwrap();
-        let fixture =
-            ConnectorFixture::accept_local("alpha", listener.local_addr().unwrap()).unwrap();
+        let fixture = ConnectorFixture::accept_local("alpha", listener.local_addr().unwrap())
+            .unwrap()
+            .with_alert_feed(directory.join("alerts.jsonl"), max_bytes);
         let audit = fixture.audit();
         let endpoint =
             Endpoint::bind_connector(&directory.join("endpoint"), binding, fixture).unwrap();
@@ -107,6 +112,14 @@ impl Fixture {
             }
             panic!("no connection reached the sink");
         })
+    }
+
+    fn alerts(&self) -> Vec<Value> {
+        fs::read_to_string(self.directory.join("alerts.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
     }
 
     fn reason(&self, name: &str) -> u64 {
@@ -214,4 +227,59 @@ fn only_a_loopback_sink_is_accepted() {
     for address in ["10.0.0.1:80", "127.0.0.1:0"] {
         assert!(ConnectorFixture::accept_local("alpha", address.parse().unwrap()).is_err());
     }
+}
+
+#[test]
+fn every_refusal_raises_one_alert_without_guest_material() {
+    let fixture = Fixture::new();
+    let sink = fixture.serve(OK);
+    assert_ne!(fixture.call(&fixture.attempt()), b"DENIED");
+    sink.join().unwrap();
+    assert!(
+        fixture.alerts().is_empty(),
+        "a permitted attempt is no alert"
+    );
+    let cases = [
+        (
+            "payload",
+            json!("token=ghp_fixturefixture"),
+            "CredentialPattern/payload",
+        ),
+        ("headers", json!([["accept", JWT]]), "CredentialPattern"),
+        ("host", json!("guest-marker.test"), "HostMismatch"),
+        ("method", json!("GUEST-MARKER"), "MethodMismatch"),
+        ("generation", json!("guest-marker"), "BindingMismatch"),
+        ("guest-marker", json!(1), "Malformed"),
+        ("target", json!(""), "InvalidAttempt"),
+    ];
+    for (field, value, class) in &cases {
+        let mut attempt = fixture.attempt();
+        attempt[*field] = value.clone();
+        assert_eq!(fixture.call(&attempt), b"DENIED", "{field}");
+        let alerts = fixture.alerts();
+        let alert = alerts.last().unwrap();
+        assert_eq!(alert["class"], *class, "{field}");
+        assert_eq!(alert["principal"], "alpha");
+        assert_eq!(alert["type"], "policy_violation");
+    }
+    assert_eq!(fixture.alerts().len(), cases.len());
+    assert_eq!(fixture.audit.snapshot().alerts_emitted, cases.len() as u64);
+    let feed = fs::read_to_string(fixture.directory.join("alerts.jsonl")).unwrap();
+    for guest in ["fixturefixture", JWT, "guest-marker", "GUEST-MARKER"] {
+        assert!(!feed.contains(guest), "guest material in the feed: {guest}");
+    }
+}
+
+#[test]
+fn a_full_feed_never_admits_an_attempt() {
+    let fixture = Fixture::with_feed_bound(300);
+    let mut attempt = fixture.attempt();
+    attempt["payload"] = json!("ghp_fixturefixture");
+    for _ in 0..3 {
+        assert_eq!(fixture.call(&attempt), b"DENIED");
+    }
+    fixture.assert_no_connection();
+    assert_eq!(fixture.alerts().len(), 1, "the feed is bounded, not torn");
+    let audit = fixture.audit.snapshot();
+    assert_eq!((audit.alerts_emitted, audit.alerts_failed), (1, 2));
 }

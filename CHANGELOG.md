@@ -69,7 +69,9 @@ on a named commit, not that a live deployment outage was recovered.
   SIEM-compatible JSON feed records on policy violations (fixed field set,
   never carrying credential material) and builds the HTTPS webhook POST —
   localhost-only sink, refusal of empty/over-bound/control-carrying fields,
-  no clock or freshness assumption.
+  no clock or freshness assumption. Connector refusals in the guest-transport
+  fixture now raise one alert each, and a KVM lane (`tests/kvm/issue_359.py`)
+  drives them from an exploited in-guest service.
 - **Dockerfile-derived least-privilege egress rules** (#360):
   `src/egress_rules.rs` parses a bounded, strict Dockerfile (FROM/EXPOSE/RUN,
   first-only FROM, deduplicated ports) and derives the minimal host set

@@ -42,6 +42,7 @@ test-kvm:
     unshare --net python3 tests/kvm/issue_016.py
     unshare --net python3 tests/kvm/issue_358.py
     python3 tests/kvm/issue_017.py
+    unshare --net python3 tests/kvm/issue_359.py
     unshare --net python3 tests/kvm/issue_018.py
     python3 tests/kvm/issue_044.py
     unshare --net python3 tests/kvm/issue_045.py
